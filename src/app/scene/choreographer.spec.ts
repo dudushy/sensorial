@@ -17,11 +17,11 @@ describe('passos de dança', () => {
 
   it.each(MOVE_KINDS)('%s começa e termina em pé e parado', (kind) => {
     for (const progress of [0, 1]) {
-      const pose = poseOf({ kind, direction: 1, amount: 1 }, progress, room, 200);
+      const pose = poseOf({ kind, direction: 1, axis: 'z', amount: 1 }, progress, room, 200);
       expect(pose.dx).toBeCloseTo(0);
       expect(pose.dy).toBeCloseTo(0);
-      expect(Math.sin(pose.angle)).toBeCloseTo(0);
-      expect(Math.cos(pose.angle)).toBeCloseTo(1);
+      expect(Math.sin(pose.angle + pose.turn)).toBeCloseTo(0);
+      expect(Math.cos(pose.angle + pose.turn)).toBeCloseTo(1);
       expect(pose.scaleX).toBeCloseTo(1);
       expect(pose.scaleY).toBeCloseTo(1);
     }
@@ -31,13 +31,14 @@ describe('passos de dança', () => {
     // Passo mais curto possível: 8 batidas no andamento mais rápido (84 BPM).
     const seconds = (8 * 60) / 84;
     const steps = 500;
-    let previous = poseOf({ kind, direction: 1, amount: 1 }, 0, room, 200);
+    let previous = poseOf({ kind, direction: 1, axis: 'z', amount: 1 }, 0, room, 200);
     for (let step = 1; step <= steps; step++) {
-      const pose = poseOf({ kind, direction: 1, amount: 1 }, step / steps, room, 200);
+      const pose = poseOf({ kind, direction: 1, axis: 'z', amount: 1 }, step / steps, room, 200);
       expect(Math.abs(pose.dx)).toBeLessThanOrEqual(room.x + 1e-6);
       expect(-pose.dy).toBeLessThanOrEqual(room.up + 1e-6);
       expect(pose.dy).toBeLessThanOrEqual(1e-6);
-      const degrees = (Math.abs(pose.angle - previous.angle) * 180) / Math.PI;
+      const degrees =
+        (Math.abs(pose.angle + pose.turn - previous.angle - previous.turn) * 180) / Math.PI;
       expect(degrees / (seconds / steps)).toBeLessThan(125);
       previous = pose;
     }

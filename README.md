@@ -1,6 +1,6 @@
 # Sensorial Fruits
 
-Um show sem fim de frutas com rosto feliz, que dançam e dão cambalhotas de 360° em câmera lenta em um fundo preto, com música infantil calma. Feito para abrir na TV ou no celular, em tela cheia, e deixar tocando.
+Um show sem fim de frutas 3D com rosto feliz, que dançam e dão cambalhotas de 360° em câmera lenta em um fundo preto, com música infantil calma. Feito para abrir na TV ou no celular, em tela cheia, e deixar tocando.
 
 **No ar:** https://sensorial.dudushy.dev
 
@@ -15,16 +15,17 @@ Tudo é sorteado e desenhado na hora; não há vídeo, imagem nem arquivo de áu
 
 - **Linha do tempo** (`src/app/show`): cenas de 5 a 10 minutos, uma atrás da outra, cada uma com andamento próprio. Dança e música usam o mesmo relógio.
 - **Coreografia** (`src/app/scene/choreographer.ts`): a cada 30 a 60 segundos sorteia uma formação (`formations.ts`), um jeito de o grupo combinar os passos e os passos (`moves.ts`). As frutas caminham de uma formação para a outra sem parar de dançar, então não há corte.
-- **Frutas** (`fruits.ts` e `looks.ts`): 20 espécies, com cor, proporção, rosto e enfeite sorteados. Toda fruta que sai da tela volta como outra.
+- **Frutas** (`fruits.ts`, `faces.ts` e `looks.ts`): 20 espécies em 3D, modeladas em código e desenhadas com WebGL ([three.js](https://threejs.org)), com cor, proporção, rosto e enfeite sorteados. Toda fruta que sai da tela volta como outra.
 - **Fundo** (`ambience.ts`): partículas discretas que mudam com a cena.
 - **Música** (`src/app/music`): `composer.ts` inventa melodia, harmonia, forma, tom e instrumentos; `synth.ts` toca com Web Audio.
+- **Aparelho lento:** se os quadros demoram, a resolução cai sozinha para manter o movimento fluido.
 - **Acessibilidade:** com "reduzir movimento" ligado no aparelho, as frutas não giram e quase não saem do lugar.
 
-Para criar uma fruta, acrescente um item em `FRUITS`, dentro de um círculo de raio 100. Para criar um passo, acrescente uma função em `MOVES` que comece e termine com a fruta em pé e parada.
+Para criar uma fruta, acrescente um item em `FRUITS`, dentro de uma esfera de raio 100. Para criar um passo, acrescente uma função em `MOVES` que comece e termine com a fruta em pé e parada.
 
 ## Desenvolvimento
 
-Node 26, Angular e [`@shyland-dev/ui`](https://www.npmjs.com/package/@shyland-dev/ui).
+Node 26, Angular, three.js e [`@shyland-dev/ui`](https://www.npmjs.com/package/@shyland-dev/ui).
 
 ```bash
 npm install

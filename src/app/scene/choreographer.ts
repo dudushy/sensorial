@@ -53,6 +53,7 @@ export interface FruitOnStage {
   y: number;
   size: number;
   pose: Pose;
+  axis: Move['axis'];
   /** Progresso do passo atual, de 0 a 1. */
   progress: number;
 }
@@ -138,6 +139,7 @@ export class Choreographer {
           y: home.y,
           size,
           pose: poseOf(actor.move, progress, home.room, size),
+          axis: actor.move.axis,
           progress,
         });
       }

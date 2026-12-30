@@ -10,7 +10,10 @@ export interface Room {
 export interface Pose {
   dx: number;
   dy: number;
+  /** Inclinação para os lados, em radianos. */
   angle: number;
+  /** Volta completa, no eixo sorteado para o passo. */
+  turn: number;
   scaleX: number;
   scaleY: number;
 }
@@ -18,6 +21,8 @@ export interface Pose {
 export interface Move {
   kind: MoveKind;
   direction: 1 | -1;
+  /** Eixo da volta completa: x é cambalhota, y é pirueta e z é estrelinha. */
+  axis: 'x' | 'y' | 'z';
   /** Intensidade, de 0 a 1. */
   amount: number;
 }
@@ -62,7 +67,7 @@ const MOVES = {
     const { height, air, squash } = jump(progress, 0.1);
     return {
       dy: -room.up * height * amount,
-      angle: direction * TURN * smooth(air),
+      turn: direction * TURN * smooth(air),
       ...squashed(squash * 0.13),
     };
   },
@@ -72,19 +77,19 @@ const MOVES = {
     return {
       dx: direction * room.x * sin(PI * smooth(air)),
       dy: -room.up * height * amount,
-      angle: direction * TURN * smooth(air),
+      turn: direction * TURN * smooth(air),
       ...squashed(squash * 0.12),
     };
   },
   /** Gira no lugar. */
   spin: (progress, _room, _size, { direction }) => {
     const shrink = 1 - 0.07 * sin(PI * progress);
-    return { angle: direction * TURN * smooth(progress), scaleX: shrink, scaleY: shrink };
+    return { turn: direction * TURN * smooth(progress), scaleX: shrink, scaleY: shrink };
   },
   /** Rola para o lado e volta. */
   roll: (progress, room, _size, { direction }) => ({
     dx: direction * room.x * sin(PI * smooth(progress)),
-    angle: direction * TURN * smooth(progress),
+    turn: direction * TURN * smooth(progress),
   }),
   /** Faz um círculo no ar enquanto gira. */
   loop: (progress, room, _size, { direction, amount }) => {
@@ -92,7 +97,7 @@ const MOVES = {
     return {
       dx: direction * room.x * sin(turn) * amount,
       dy: (-room.up / 2) * (1 - cos(turn)) * amount,
-      angle: direction * turn,
+      turn: direction * turn,
     };
   },
   /** Faz um círculo no ar sem girar. */
@@ -158,6 +163,8 @@ export function randomMove(random: Random): Move {
   return {
     kind: random.pick(random.chance(0.62) ? FAVORITES : MOVE_KINDS),
     direction: random.chance(0.5) ? 1 : -1,
+    // Com mais frequência no eixo em que o rosto fica sempre à vista.
+    axis: random.pick(['z', 'z', 'x', 'x', 'y'] as const),
     amount: random.range(0.6, 1),
   };
 }
@@ -168,6 +175,7 @@ export function poseOf(move: Move, progress: number, room: Room, size: number): 
     dx: 0,
     dy: 0,
     angle: 0,
+    turn: 0,
     scaleX: 1,
     scaleY: 1,
     ...perform(progress, room, size, move),

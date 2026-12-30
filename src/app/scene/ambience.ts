@@ -1,125 +1,110 @@
+import {
+  BoxGeometry,
+  BufferGeometry,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  SphereGeometry,
+  TorusGeometry,
+} from 'three';
 import { Bag, Random } from '../show/random';
+import { heartShape, starShape } from './accessories';
+import { slab } from './geometry';
 
 type Kind = 'stars' | 'bubbles' | 'petals' | 'hearts' | 'confetti';
 const KINDS: Kind[] = ['stars', 'bubbles', 'petals', 'hearts', 'confetti'];
 
 const PARTICLES = 26;
 /** Discretas: a atração são as frutas. */
-const MAX_OPACITY = 0.38;
+const MAX_OPACITY = 0.36;
 
 interface Particle {
-  kind: Kind;
+  mesh: Mesh<BufferGeometry, MeshBasicMaterial>;
   x: number;
   y: number;
   speedX: number;
   speedY: number;
   size: number;
   spin: number;
-  hue: number;
   bornAt: number;
   life: number;
 }
-
-const STAR = new Path2D(
-  'M0 -1 L0.26 -0.3 L1 -0.26 L0.42 0.2 L0.62 0.92 L0 0.5 L-0.62 0.92 L-0.42 0.2 L-1 -0.26 L-0.26 -0.3 Z',
-);
-const HEART = new Path2D('M0 0.9 C-1.5 -0.2 -0.8 -1.1 0 -0.45 C0.8 -1.1 1.5 -0.2 0 0.9 Z');
-const PETAL = new Path2D('M0 -1 C0.8 -0.5 0.7 0.6 0 1 C-0.7 0.6 -0.8 -0.5 0 -1 Z');
 
 /**
  * Partículas ao fundo. Cada uma nasce e some aos poucos; na troca de cena,
  * só as que nascem depois mudam de tipo, então o clima muda sem corte.
  */
 export class Ambience {
+  readonly root = new Group();
+  private readonly shapes: Record<Kind, BufferGeometry> = {
+    stars: slab(starShape(1), 0.5, '#ffffff', 0.1),
+    hearts: slab(heartShape(0.85), 0.6, '#ffffff', 0.15),
+    petals: new SphereGeometry(1, 12, 8).scale(0.55, 1, 0.16),
+    confetti: new BoxGeometry(1.3, 1.3, 0.2),
+    bubbles: new TorusGeometry(1.2, 0.1, 6, 28),
+  };
   private readonly bag: Bag<Kind>;
+  private readonly particles: Particle[];
   private kind: Kind;
   private hue: number;
   private sceneIndex = 0;
-  private readonly particles: Particle[];
 
   constructor(private readonly random: Random) {
+    this.root.renderOrder = -1;
     this.bag = new Bag(random, KINDS);
     this.kind = this.bag.draw();
-    this.hue = random.range(0, 360);
+    this.hue = random.range(0, 1);
     this.particles = Array.from({ length: PARTICLES }, () => {
-      const particle = this.create(0);
+      const material = new MeshBasicMaterial({ transparent: true, depthTest: false });
+      const mesh = new Mesh(this.shapes[this.kind], material);
+      this.root.add(mesh);
+      const particle = { mesh } as Particle;
+      this.renew(particle, 0);
       particle.bornAt = -random.range(0, particle.life);
       return particle;
     });
   }
 
-  draw(
-    context: CanvasRenderingContext2D,
-    seconds: number,
-    sceneIndex: number,
-    width: number,
-    height: number,
-  ): void {
+  update(seconds: number, sceneIndex: number, width: number, height: number): void {
     if (sceneIndex !== this.sceneIndex) {
       this.sceneIndex = sceneIndex;
       this.kind = this.bag.draw();
-      this.hue = this.random.range(0, 360);
+      this.hue = this.random.range(0, 1);
     }
     const unit = Math.min(width, height);
 
-    this.particles.forEach((particle, index) => {
-      if (seconds > particle.bornAt + particle.life) {
-        this.particles[index] = particle = this.create(seconds);
-      }
-      const age = seconds - particle.bornAt;
-      context.save();
-      context.translate(
-        particle.x * width + particle.speedX * age * unit,
-        particle.y * height + particle.speedY * age * unit,
+    for (const particle of this.particles) {
+      if (seconds > particle.bornAt + particle.life) this.renew(particle, seconds);
+      const { mesh, x, y, speedX, speedY, size, spin, bornAt, life } = particle;
+      const age = seconds - bornAt;
+      mesh.position.set(
+        (x - 0.5) * width + speedX * age * unit,
+        (y - 0.5) * height + speedY * age * unit,
+        0,
       );
-      context.rotate(particle.spin * age);
-      context.scale(particle.size * unit, particle.size * unit);
-      context.globalAlpha = MAX_OPACITY * Math.sin((Math.PI * age) / particle.life);
-      this.paint(context, particle);
-      context.restore();
-    });
+      mesh.rotation.set(spin * age, spin * age * 0.7, spin * age * 0.4);
+      mesh.scale.setScalar(size * unit);
+      mesh.material.opacity = MAX_OPACITY * Math.sin((Math.PI * age) / life);
+    }
   }
 
-  private create(bornAt: number): Particle {
+  private renew(particle: Particle, bornAt: number): void {
     const { random, kind } = this;
     const rising = kind === 'bubbles' || kind === 'hearts';
-    const speed = kind === 'stars' ? 0 : random.range(0.008, 0.022);
-    return {
-      kind,
+    const still = kind === 'stars';
+    const speed = still ? 0 : random.range(0.008, 0.022);
+    const hue = kind === 'confetti' ? random.range(0, 1) : this.hue + random.range(-0.07, 0.07);
+    Object.assign(particle, {
       x: random.range(0, 1),
       y: random.range(0, 1),
-      speedX: kind === 'stars' ? 0 : random.range(-0.005, 0.005),
-      speedY: rising ? -speed : speed,
+      speedX: still ? 0 : random.range(-0.005, 0.005),
+      speedY: rising ? speed : -speed,
       size: random.range(0.006, 0.017),
-      spin: kind === 'petals' || kind === 'confetti' ? random.range(-0.4, 0.4) : 0,
-      hue: kind === 'confetti' ? random.range(0, 360) : this.hue + random.range(-25, 25),
+      spin: kind === 'bubbles' ? 0 : random.range(-0.4, 0.4),
       bornAt,
       life: random.range(10, 24),
-    };
-  }
-
-  private paint(context: CanvasRenderingContext2D, { kind, hue }: Particle): void {
-    context.fillStyle = `hsl(${hue} 90% 72%)`;
-    switch (kind) {
-      case 'stars':
-        context.fill(STAR);
-        break;
-      case 'hearts':
-        context.fill(HEART);
-        break;
-      case 'petals':
-        context.fill(PETAL);
-        break;
-      case 'confetti':
-        context.fillRect(-0.7, -0.7, 1.4, 1.4);
-        break;
-      case 'bubbles':
-        context.strokeStyle = `hsl(${hue} 90% 78%)`;
-        context.lineWidth = 0.2;
-        context.beginPath();
-        context.arc(0, 0, 1.3, 0, Math.PI * 2);
-        context.stroke();
-        break;
-    }
+    });
+    particle.mesh.geometry = this.shapes[kind];
+    particle.mesh.material.color.setHSL(((hue % 1) + 1) % 1, 0.9, 0.7);
   }
 }
