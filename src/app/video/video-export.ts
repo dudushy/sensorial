@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import {
   ButtonComponent,
   FormFieldComponent,
@@ -35,6 +44,8 @@ const waiting = (seconds: number): string =>
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class VideoExport {
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
   protected readonly studio = inject(VideoStudio);
   protected readonly limits = MINUTES;
   protected readonly minutes = signal(3);
@@ -59,6 +70,11 @@ export class VideoExport {
     void this.studio.formats().then((names) => {
       this.formats.set(names.map((name) => ({ name, label: FORMATS[name].label })));
       if (names.length && !names.includes(this.format())) this.format.set(names[0]);
+      // Quem volta com o vídeo pronto quer o botão de baixar, que fica no fim do painel.
+      if (!this.studio.result()) return;
+      afterNextRender(() => this.host.nativeElement.scrollIntoView({ block: 'end' }), {
+        injector: this.injector,
+      });
     });
   }
 
