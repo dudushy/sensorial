@@ -37,7 +37,11 @@ npm run build
 
 ## Publicação
 
-Worker só com arquivos estáticos na Cloudflare, configurado em `wrangler.jsonc`:
+Worker só com arquivos estáticos na Cloudflare, configurado em `wrangler.jsonc`. Todo push na `main` roda os testes e, se passarem, publica (`.github/workflows/ci.yml`).
+
+O deploy usa dois secrets do repositório: `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN` (token criado com o modelo **Edit Cloudflare Workers**, limitado à conta e ao domínio do site).
+
+Para publicar da própria máquina:
 
 ```bash
 npx wrangler login   # só na primeira vez
