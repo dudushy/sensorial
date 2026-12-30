@@ -8,6 +8,7 @@ import {
   MAX_ACTORS,
   Spot,
 } from './formations';
+import { colorClash } from './colors';
 import { Look, createLook } from './looks';
 import { Family, castFor } from './cast';
 import { FAVORITES, MOVE_ENERGY, Move, Pose, RESTING, poseOf, randomMove, smooth } from './moves';
@@ -96,6 +97,9 @@ export interface Performer {
   progress: number;
 }
 
+/** Quantos da fila disputam a vaga pela cor. */
+const COLOR_CHOICES = 6;
+
 /**
  * Monta o show sem fim: sorteia formação, elenco e passos, e leva os personagens
  * de uma dança para a outra sem corte.
@@ -103,12 +107,14 @@ export interface Performer {
 export class Choreographer {
   /** Densidade do palco: abaixo de 1 limita quantos personagens dançam; acima, prefere muitos. */
   density = 1;
-  private readonly actors: Actor[];
+  private readonly actors: Actor[] = [];
   private readonly formationBag: Bag<FormationKind>;
   private readonly ensembleBag: Bag<Ensemble>;
   private readonly vigorBag: Bag<number>;
   private measured?: { movement: number; beat: number };
-  private castBag: Bag<Family>;
+  /** Famílias da cena que ainda não entraram nesta rodada. */
+  private cast: Family[] = [];
+  private queue: Family[] = [];
   private sceneIndex = 0;
   private current: Dance;
   private previous?: Dance;
@@ -124,18 +130,20 @@ export class Choreographer {
     this.formationBag = new Bag(random, FORMATION_KINDS);
     this.ensembleBag = new Bag(random, ENSEMBLES);
     this.vigorBag = new Bag(random, VIGORS);
-    this.castBag = this.createCast();
+    this.gatherCast();
     this.current = this.createDance(0);
-    this.actors = Array.from({ length: MAX_ACTORS }, (_, index) => ({
-      look: this.drawLook(),
-      slot: index < this.current.formation.count ? index : -1,
-      previousSlot: -1,
-      wing: { x: -width, y: height / 2, size: 1, room: { x: 0, up: 0 } },
-      move: randomMove(random),
-      moveStart: 0,
-      moveBeats: 0,
-      offstage: true,
-    }));
+    for (let index = 0; index < MAX_ACTORS; index++) {
+      this.actors.push({
+        look: this.drawLook(),
+        slot: index < this.current.formation.count ? index : -1,
+        previousSlot: -1,
+        wing: { x: -width, y: height / 2, size: 1, room: { x: 0, up: 0 } },
+        move: randomMove(random),
+        moveStart: 0,
+        moveBeats: 0,
+        offstage: true,
+      });
+    }
   }
 
   get formationKind(): FormationKind {
@@ -191,7 +199,7 @@ export class Choreographer {
     const scene = this.timeline.sceneAt(beat);
     if (scene.index !== this.sceneIndex) {
       this.sceneIndex = scene.index;
-      this.castBag = this.createCast();
+      this.gatherCast();
     }
     while (beat >= this.current.endBeat) this.nextDance(this.current.endBeat);
 
@@ -203,7 +211,7 @@ export class Choreographer {
       const offstage = this.isOffstage(home);
       if (offstage) {
         // Troca escondida: quem volta é sempre outro.
-        if (!actor.offstage) actor.look = this.drawLook();
+        if (!actor.offstage) actor.look = this.drawLook(actor);
       } else {
         energy += MOVE_ENERGY[actor.move.kind] * (0.6 + 0.4 * actor.move.amount);
         const progress = (beat - actor.moveStart) / actor.moveBeats;
@@ -237,13 +245,36 @@ export class Choreographer {
     };
   }
 
-  private createCast(): Bag<Family> {
-    return new Bag(this.random, castFor(this.random));
+  private gatherCast(): void {
+    this.cast = castFor(this.random);
+    this.queue = [];
   }
 
-  /** Um da família, em uma das versões: inteiro, cortado, descascado... */
-  private drawLook(): Look {
-    return createLook(this.random, this.random.pick(this.castBag.draw().members));
+  /**
+   * O próximo da fila, em uma das versões: inteiro, cortado, descascado... Entre os primeiros,
+   * entra o de cor mais diferente de quem já está no palco.
+   */
+  private drawLook(leaving?: Actor): Look {
+    const { random } = this;
+    if (this.queue.length < COLOR_CHOICES) {
+      const waiting = new Set(this.queue);
+      const again = this.cast.filter((family) => !waiting.has(family));
+      this.queue.push(...random.shuffle(again));
+    }
+    const others = this.actors.filter((actor) => actor !== leaving);
+    const crowded = (look: Look) =>
+      others.reduce(
+        (sum, { look: other, slot }) =>
+          sum + colorClash(look.hue, other.hue) * (slot < 0 ? 0.3 : 1),
+        0,
+      );
+    const choices = this.queue.slice(0, COLOR_CHOICES).map((family) => {
+      const look = createLook(random, random.pick(family.members));
+      return { family, look, clash: crowded(look) };
+    });
+    const best = choices.reduce((one, other) => (other.clash < one.clash ? other : one));
+    this.queue.splice(this.queue.indexOf(best.family), 1);
+    return best.look;
   }
 
   private createDance(startBeat: number): Dance {

@@ -16,6 +16,7 @@ import {
   Vector2,
 } from 'three';
 import { Random } from '../show/random';
+import { contrastingHue } from './colors';
 import { sliceDepth } from './depth';
 import { dustMotes } from './dust';
 import { smooth } from './moves';
@@ -41,6 +42,8 @@ interface Lamp {
   light: SpotLight;
   beam: Mesh<PlaneGeometry, ShaderMaterial>;
   color: Color;
+  /** Matiz, em graus. */
+  hue: number;
   /** Posições de 0 a 1 na tela. */
   from: number;
   x: number;
@@ -143,7 +146,7 @@ export class StageLights {
   readonly back = new Group();
   readonly lens = new Group();
   readonly wall: Mesh<PlaneGeometry, MeshLambertMaterial>;
-  private readonly lamps: Lamp[];
+  private readonly lamps: Lamp[] = [];
   private readonly flares: InstancedMesh;
   private readonly ghosts: InstancedMesh;
   private readonly plane = new PlaneGeometry(1, 1);
@@ -180,7 +183,7 @@ export class StageLights {
     // Sem holofote não há o que mostrar: nem gasta uma tela inteira de pixels.
     this.back.visible = this.lens.visible = count > 0;
 
-    this.lamps = Array.from({ length: count }, (_, index) => {
+    for (let index = 0; index < count; index++) {
       const light = new SpotLight('#ffffff', 0, 0, 0.3, 0.75, 0);
       light.castShadow = shadowSize > 0;
       light.shadow.mapSize.setScalar(shadowSize || 1);
@@ -196,8 +199,8 @@ export class StageLights {
       const lamp = { light, beam, color: new Color() } as Lamp;
       // A primeira acende logo no começo; as outras, aos poucos.
       this.aim(lamp, index * 9 + 1);
-      return lamp;
-    });
+      this.lamps.push(lamp);
+    }
 
     this.flares = new InstancedMesh(this.quad, lensMaterial(true), count);
     this.ghosts = new InstancedMesh(this.quad, lensMaterial(false), count * GHOSTS.length);
@@ -300,7 +303,10 @@ export class StageLights {
     lamp.drift = random.range(0, Math.PI * 2);
     lamp.onAt = onAt;
     lamp.offAt = onAt + random.range(...ON_SECONDS);
-    lamp.color.setHSL(random.range(0, 1), 0.85, random.range(0.62, 0.75));
+    // Cada holofote de uma cor bem diferente das outras.
+    const others = this.lamps.filter((other) => other !== lamp).map(({ hue }) => hue);
+    lamp.hue = contrastingHue(random, others);
+    lamp.color.setHSL(lamp.hue / 360, 0.9, random.range(0.6, 0.7));
   }
 
   private placeLamp(

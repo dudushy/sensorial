@@ -154,7 +154,7 @@ describe('elenco', () => {
       expect(cast.length).toBeGreaterThanOrEqual(8);
       themes.add(new Set(cast.map(({ category }) => category)).size);
     }
-    expect(themes.has(1)).toBe(true);
+    expect(Math.min(...themes)).toBe(2);
     expect(Math.max(...themes)).toBeGreaterThan(4);
   });
 });

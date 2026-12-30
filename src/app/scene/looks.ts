@@ -3,11 +3,14 @@ import { Outfit, createOutfit } from './accessories';
 import { FaceStyle, MOUTHS } from './faces';
 import { CHARACTERS } from './cast';
 import { Markings, createMarkings } from './markings';
+import { TONES } from './tones';
 
 /** Aparência única de um personagem: espécie, cor, rosto e acessórios. */
 export interface Look {
   species: number;
   hueShift: number;
+  /** Matiz que mais aparece, em graus; `null` em quem é branco, cinza ou preto. */
+  hue: number | null;
   brightness: number;
   /** Gotinhas de orvalho na casca, de 0 a 1. */
   dew: number;
@@ -20,10 +23,13 @@ export interface Look {
 }
 
 export function createLook(random: Random, species: number): Look {
-  const { hues, clean } = CHARACTERS[species];
+  const { name, hues, clean } = CHARACTERS[species];
+  const hueShift = random.pick(hues) + random.range(-10, 10);
+  const tone = TONES[name] ?? null;
   return {
     species,
-    hueShift: random.pick(hues) + random.range(-10, 10),
+    hueShift,
+    hue: tone === null ? null : (tone + hueShift + 360) % 360,
     brightness: random.range(0.92, 1),
     dew: !clean && random.chance(0.28) ? 1 : 0,
     scale: random.range(0.84, 1),

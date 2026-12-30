@@ -35,24 +35,23 @@ const TURN = Math.PI * 2;
 
 const MODELS = TOY_KINDS.flatMap((kind) => TOYS[kind].models.map((_, model) => ({ kind, model })));
 
-const RAINBOW = [0, 0.08, 0.15, 0.35, 0.52, 0.62, 0.78, 0.9];
-/** Combinações de cores, em matizes de 0 a 1. O arco-íris sai mais vezes. */
-const PALETTES: number[][] = [
-  RAINBOW,
-  RAINBOW,
-  RAINBOW,
-  [0.86, 0.92, 0.98, 0.78],
-  [0.48, 0.54, 0.6, 0.68],
-  [0.02, 0.07, 0.12, 0.16],
-  [0.25, 0.33, 0.42, 0.16],
-  [0.52, 0.92, 0.15],
-  [0.74, 0.44, 0.1],
+/** O arco-íris inteiro, em matizes de 0 a 1, com passos que o olho vê como iguais. */
+const RAINBOW = [0, 0.07, 0.14, 0.33, 0.48, 0.58, 0.72, 0.83, 0.92];
+interface Palette {
+  saturation: [min: number, max: number];
+  lightness: [min: number, max: number];
+}
+/** Jeitos de colorir: a cada clima muda a saturação e a claridade, nunca a variedade. */
+const PALETTES: Palette[] = [
+  { saturation: [0.85, 1], lightness: [0.48, 0.58] },
+  { saturation: [0.85, 1], lightness: [0.62, 0.7] },
+  { saturation: [0.7, 1], lightness: [0.46, 0.7] },
 ];
 
 /** O que está caindo, subindo e voando em um trecho do show. */
 interface Weather {
   kinds: ToyKind[];
-  palette: number[];
+  palette: Palette;
   /** Brisa para os lados, em alturas de tela por segundo. */
   wind: number;
   until: number;
@@ -237,7 +236,9 @@ export class Ambience {
     front: new Map<string, InstancedMesh>(),
   };
   private readonly bag: Bag<ToyKind>;
-  private readonly paletteBag: Bag<number[]>;
+  private readonly paletteBag: Bag<Weather['palette']>;
+  /** Um saco de cores: antes de repetir uma, saem todas as outras. */
+  private readonly hueBag: Bag<number>;
   private readonly particles: Particle[];
   private weather: Weather;
 
@@ -250,6 +251,7 @@ export class Ambience {
   constructor(private readonly random: Random) {
     this.bag = new Bag(random, TOY_KINDS);
     this.paletteBag = new Bag(random, PALETTES);
+    this.hueBag = new Bag(random, RAINBOW);
     this.weather = this.createWeather(0);
 
     this.back.renderOrder = -1;
@@ -463,9 +465,9 @@ export class Ambience {
         random.range(-0.35, 0.35),
       ),
       color: new Color().setHSL(
-        (random.pick(weather.palette) + random.range(-0.025, 0.025) + 1) % 1,
-        random.range(0.8, 1),
-        lightness ?? random.range(0.46, 0.58),
+        (this.hueBag.draw() + random.range(-0.025, 0.025) + 1) % 1,
+        random.range(...weather.palette.saturation),
+        lightness ?? random.range(...weather.palette.lightness),
       ),
       bornAt,
       life: crosses ? crossing : random.range(9, 20),

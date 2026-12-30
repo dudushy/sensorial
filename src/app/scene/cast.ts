@@ -33,10 +33,13 @@ export const FAMILIES: Family[] = CATEGORIES.flatMap((characters, category) => {
 /** Quantas famílias entram em cada cena. */
 const CAST_SIZE = [12, 18] as const;
 
-/** Elenco de uma cena: às vezes tudo misturado, às vezes só um ou dois assuntos. */
+/**
+ * Elenco de uma cena: às vezes tudo misturado, às vezes só dois ou três assuntos. Um só deixaria
+ * a tela de uma cor: as comidas, por exemplo, são quase todas douradas.
+ */
 export function castFor(random: Random): Family[] {
   const themes = random.shuffle(CATEGORIES.map((_, category) => category));
-  const count = random.chance(0.5) ? themes.length : random.int(1, 2);
+  const count = random.chance(0.5) ? themes.length : random.int(2, 3);
   const chosen = new Set(themes.slice(0, count));
   const families = FAMILIES.filter(({ category }) => chosen.has(category));
   return random.shuffle(families).slice(0, random.int(...CAST_SIZE));
