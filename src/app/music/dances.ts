@@ -1,22 +1,15 @@
 import type { Genre } from './genres';
-
-/** Tercinas: na valsa, cada batida da partitura é um compasso inteiro de três tempos. */
-const THIRD = 1 / 3;
-const threes = (...beats: number[]) => beats.flatMap((beat) => [beat + THIRD, beat + 2 * THIRD]);
-const WHOLE = [0, 1, 2, 3];
-const EIGHTHS = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5];
-const OFFBEATS = [0.5, 1.5, 2.5, 3.5];
-const SIXTEENTHS = Array.from({ length: 16 }, (_, index) => index / 4);
-
-/** Os três sons do acorde juntos, nestas batidas. */
-const chords = (beats: number[], from = 0): [number, number, number][] =>
-  beats.flatMap((beat) => [0, 1, 2].map((voice): [number, number, number] => [beat, voice, from]));
+import { EIGHTHS, OFFBEATS, SIXTEENTHS, THIRD, WHOLE, chords, threes } from './patterns';
 
 /** Estilos com bateria cheia, para as danças de grupo mais agitadas. */
 export const LIVELY: Genre[] = [
   {
     name: 'funk',
-    energy: 0.7,
+    label: 'Funk',
+    style: 'pop',
+    energy: 0.76,
+    tempo: [106, 116],
+    minor: 0.35,
     swing: [0.5, 0.58],
     rhythms: [
       [0.25, 0.5, 0.25, 0.5, 0.5, 0.25, 0.75, 1],
@@ -46,7 +39,11 @@ export const LIVELY: Genre[] = [
   },
   {
     name: 'salsa',
-    energy: 0.78,
+    label: 'Salsa',
+    style: 'latin',
+    energy: 0.84,
+    tempo: [112, 122],
+    minor: 0.4,
     swing: [0.5],
     rhythms: [
       [0.75, 0.75, 1, 0.5, 0.5, 0.5],
@@ -100,7 +97,11 @@ export const LIVELY: Genre[] = [
   },
   {
     name: 'rock',
-    energy: 0.86,
+    label: 'Rock clássico',
+    style: 'rock',
+    energy: 0.88,
+    tempo: [116, 126],
+    minor: 0.2,
     swing: [0.5],
     rhythms: [
       [0.5, 0.5, 0.5, 0.5, 1, 1],
@@ -123,7 +124,11 @@ export const LIVELY: Genre[] = [
   },
   {
     name: 'frevo',
+    label: 'Frevo',
+    style: 'brazil',
     energy: 0.95,
+    tempo: [122, 128],
+    minor: 0.3,
     swing: [0.5],
     rhythms: [
       [0.25, 0.25, 0.5, 0.25, 0.25, 0.5, 0.5, 0.5, 1],
@@ -159,8 +164,13 @@ export const LIVELY: Genre[] = [
 export const STAGE_DANCES: Genre[] = [
   {
     name: 'tango',
+    label: 'Tango',
+    style: 'latin',
     dance: 'tango',
-    energy: 0.72,
+    energy: 0.74,
+    tempo: [114, 122],
+    minor: 0.75,
+    diatonic: true,
     swing: [0.5],
     rhythms: [
       [0.5, 0.5, 0.5, 0.5, 1, 1],
@@ -189,8 +199,13 @@ export const STAGE_DANCES: Genre[] = [
   },
   {
     name: 'milonga',
+    label: 'Milonga',
+    style: 'latin',
     dance: 'tango',
     energy: 0.8,
+    tempo: [112, 120],
+    minor: 0.6,
+    diatonic: true,
     swing: [0.5],
     rhythms: [
       [0.75, 0.75, 0.5, 0.75, 0.75, 0.5],
@@ -219,8 +234,13 @@ export const STAGE_DANCES: Genre[] = [
   },
   {
     name: 'waltz',
+    label: 'Valsa',
+    style: 'classical',
     dance: 'waltz',
-    energy: 0.46,
+    energy: 0.58,
+    tempo: [62, 68],
+    triple: true,
+    diatonic: true,
     swing: [0.5],
     rhythms: [
       [2 * THIRD, THIRD, 2 * THIRD, THIRD, 1, 1],
@@ -248,8 +268,12 @@ export const STAGE_DANCES: Genre[] = [
   },
   {
     name: 'ballet',
+    label: 'Balé',
+    style: 'classical',
     dance: 'ballet',
-    energy: 0.5,
+    energy: 0.6,
+    tempo: [98, 108],
+    diatonic: true,
     swing: [0.5],
     rhythms: [
       [0.5, 0.5, 0.5, 0.5, 1, 1],

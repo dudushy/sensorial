@@ -1,5 +1,6 @@
 import type { Random } from './random';
-import { Act, Cue, Scene, Score } from './score';
+import type { MusicStyle } from '../music/styles';
+import { Act, Cue, Request, Scene, LOOKAHEAD_BEATS, Score, wrapUp } from './score';
 
 /** Última de uma lista em ordem que já começou. */
 const latest = <T>(items: readonly T[], started: (item: T) => boolean): T => {
@@ -13,9 +14,28 @@ export class Timeline {
   private readonly scenes: Scene[] = [];
   private readonly score: Score;
 
-  constructor(random: Random, mood?: number, ending?: number) {
-    this.score = new Score(random, mood, ending);
+  constructor(random: Random, request?: Request) {
+    this.score = new Score(random, request);
     this.scenes.push(this.score.write(0, 0, 0));
+  }
+
+  /**
+   * Muda os estilos de música. Se o que toca agora não está entre eles, a música se despede em
+   * poucos compassos, com o passo final e o último acorde, e a próxima já é do estilo novo.
+   */
+  tune(styles: readonly MusicStyle[], seconds: number): void {
+    this.score.choose(styles);
+    const now = this.beatAt(seconds);
+    // Perto do fim, o áudio já agendou o começo da próxima, que então também fica.
+    const current = this.sceneAt(now + LOOKAHEAD_BEATS);
+    if (!this.score.plays(current.genre)) wrapUp(current, now);
+    // As que ainda não começaram são reescritas quando chegar a vez delas.
+    this.scenes.splice(this.scenes.indexOf(current) + 1);
+  }
+
+  /** Se o que toca está se despedindo para dar lugar a um estilo que a pessoa escolheu. */
+  isChanging(seconds: number): boolean {
+    return !this.score.plays(this.sceneAt(this.beatAt(seconds)).genre);
   }
 
   beatAt(seconds: number): number {

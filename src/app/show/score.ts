@@ -1,3 +1,7 @@
+import { GENRES, Genre } from '../music/genres';
+import { AUTOMATIC, MusicStyle, STYLE_KEYS } from '../music/styles';
+import { Groove, createGroove } from '../music/variation';
+import { Hits, hitsOf } from './pulse';
 import { Bag, Random } from './random';
 
 /** A dança e a música andam em frases de 8 batidas. */
@@ -32,6 +36,11 @@ export interface Cue {
 /** Uma cena é uma música inteira: o elenco entra na introdução e sai no final. */
 export interface Scene {
   index: number;
+  genre: Genre;
+  /** Batida e baixo só desta música. */
+  groove: Groove;
+  /** Os tempos fortes que se ouvem: luzes e objetos pulsam neles. */
+  hits: Hits;
   /** Do ninar (0) à festa (1). */
   energy: number;
   club: boolean;
@@ -52,6 +61,38 @@ export interface Scene {
 type Plan = [role: Role | `${Role}+`, share: number][];
 
 const SONGS: Plan[] = [
+  // Abre já no refrão.
+  [
+    ['chorus+', 0.5],
+    ['verse', 0.45],
+    ['verse+', 0.6],
+    ['chorus', 0.8],
+    ['bridge', 0.5],
+    ['verse+', 0.7],
+    ['chorus+', 0.95],
+    ['chorus', 1],
+  ],
+  // Cresce sem parar, sem respiro no meio.
+  [
+    ['verse+', 0.3],
+    ['verse+', 0.5],
+    ['chorus', 0.65],
+    ['verse', 0.7],
+    ['chorus+', 0.85],
+    ['bridge', 0.8],
+    ['chorus+', 1],
+  ],
+  // Duas pontes, com um tema novo em cada volta.
+  [
+    ['verse+', 0.4],
+    ['chorus+', 0.7],
+    ['bridge', 0.5],
+    ['chorus', 0.75],
+    ['verse+', 0.6],
+    ['bridge', 0.45],
+    ['chorus+', 0.95],
+    ['chorus', 1],
+  ],
   [
     ['verse+', 0.3],
     ['verse', 0.42],
@@ -126,32 +167,13 @@ const BEATS: Record<Role, number> = {
   // Uma frase para o passo final, a caminhada para fora e o último acorde soando.
   outro: 24,
 };
+/** O áudio é agendado um pouco antes de tocar: o que já foi não pode mudar. */
+export const LOOKAHEAD_BEATS = 10;
 /** Frase final antes de o elenco sair. */
 const BOW_BEATS = PHRASE_BEATS;
+/** Despedida de quem trocou de estilo e está esperando: só o tempo de o elenco sair. */
+const SHORT_OUTRO_BEATS = TRANSITION_BEATS;
 
-/** Climas das músicas, em rodízio: quase todas animadas, com um respiro de vez em quando. */
-const ENERGIES = [0.18, 0.36, 0.5, 0.6, 0.68, 0.74, 0.8, 0.86, 0.92, 0.96, 1];
-/** Daqui para cima, pode ser música de pista. */
-const CLUB_ENERGY = 0.65;
-/** Danças de salão e de teatro: em que climas cabem e com que frequência. */
-const SPECIAL_DANCES: { dance: DanceStyle; from: number; to: number; chance: number }[] = [
-  { dance: 'waltz', from: 0.3, to: 0.62, chance: 0.4 },
-  { dance: 'ballet', from: 0.3, to: 0.7, chance: 0.4 },
-  { dance: 'tango', from: 0.55, to: 0.88, chance: 0.3 },
-];
-
-/**
- * Batidas por minuto, da música mais calma à mais animada. A pista soa no dobro do que está
- * escrito, e cada batida da valsa é um compasso inteiro de três tempos.
- */
-const TEMPO: Record<DanceStyle | 'club', readonly [number, number]> = {
-  party: [98, 126],
-  club: [66, 75],
-  tango: [112, 120],
-  waltz: [58, 64],
-  ballet: [86, 98],
-};
-const TEMPO_VARIATION = 1.5;
 /** Quanto a música acelera da introdução ao auge. */
 const PUSH = { start: 0.95, peak: 1.04, end: 0.88 };
 
@@ -196,31 +218,75 @@ function fit(plan: Plan, length: number): Plan {
   }
 }
 
+/** O que a pessoa, um vídeo ou um teste pede da partitura. */
+export interface Request {
+  /** Estilos de música; vazio é a mistura animada. */
+  styles?: readonly MusicStyle[];
+  /** Clima fixo, do ninar (0) à festa (1). */
+  mood?: number;
+  /** Instante em que uma música tem que acabar, para um vídeo ter fim. */
+  ending?: number;
+}
+
+/** Quantos gêneros disputam um clima fixo, e a que distância dele podem estar. */
+const NEAR = { count: 8, distance: 0.12 };
+/** Quem abre o show não é nem o ninar nem a festa. */
+const OPENING = { least: 0.6, most: 0.88, tries: 12 };
+const ENERGY_VARIATION = 0.04;
+
 /** Escreve a partitura que a música e a dança seguem juntas. */
 export class Score {
-  private readonly energies: Bag<number>;
   private readonly songs: Bag<Plan>;
   private readonly clubSongs: Bag<Plan>;
-  private last = NaN;
+  private styles!: Bag<Bag<Genre>>;
+  private repertoire!: Set<Genre>;
+  private last?: Genre;
 
   constructor(
     private readonly random: Random,
-    /** Clima fixo, para quem quer só um. */
-    private readonly mood?: number,
-    /** Instante em que uma música tem que acabar, para um vídeo ter fim. */
-    private readonly ending = Infinity,
+    private readonly request: Request = {},
   ) {
-    this.energies = new Bag(random, ENERGIES);
     this.songs = new Bag(random, SONGS);
     this.clubSongs = new Bag(random, CLUB_SONGS);
+    this.choose(request.styles ?? []);
+  }
+
+  /** Muda os estilos das próximas músicas. */
+  choose(styles: readonly MusicStyle[]): void {
+    const { random } = this;
+    const allowed = this.genresFor(styles);
+    this.repertoire = new Set(allowed);
+    // Um rodízio de estilos, e em cada um o dos gêneros: estilo com mais gêneros não toca mais.
+    const groups = STYLE_KEYS.map((key) => allowed.filter(({ style }) => style === key));
+    this.styles = new Bag(
+      random,
+      groups.filter(({ length }) => length).map((genres) => new Bag(random, genres)),
+    );
+  }
+
+  /** Se o gênero está entre os que podem tocar. */
+  plays(genre: Genre): boolean {
+    return this.repertoire.has(genre);
+  }
+
+  private genresFor(styles: readonly MusicStyle[]): Genre[] {
+    const { mood } = this.request;
+    if (mood !== undefined) {
+      const away = ({ energy }: Genre) => Math.abs(energy - mood);
+      const sorted = [...GENRES].sort((a, b) => away(a) - away(b)).slice(0, NEAR.count);
+      return sorted.filter((genre, index) => !index || away(genre) < NEAR.distance);
+    }
+    if (styles.length) return GENRES.filter(({ style }) => styles.includes(style));
+    return GENRES.filter(({ energy }) => energy >= AUTOMATIC.least && energy <= AUTOMATIC.most);
   }
 
   write(index: number, startBeat: number, startSeconds: number): Scene {
     const { random } = this;
-    const energy = this.mood ?? this.drawEnergy();
-    this.last = energy;
-    const dance = this.drawDance(energy);
-    const club = dance === 'party' && energy >= CLUB_ENERGY && random.chance(0.55);
+    const genre = this.drawGenre();
+    const spread = random.range(-ENERGY_VARIATION, ENERGY_VARIATION);
+    const energy = this.request.mood ?? Math.min(1, Math.max(0, genre.energy + spread));
+    const dance = genre.dance ?? 'party';
+    const club = !!genre.club;
     let plan: Plan = [
       ['intro', 0.15],
       ...(club ? this.clubSongs : this.songs).draw(),
@@ -228,15 +294,23 @@ export class Score {
     ];
     const peak = between(0.3, 1, energy);
     const floor = peak * 0.4;
-    let tempo =
-      between(...TEMPO[club ? 'club' : dance], energy) +
-      random.range(-TEMPO_VARIATION, TEMPO_VARIATION);
+    let tempo = random.range(...genre.tempo);
 
-    const left = this.ending - startSeconds;
+    const left = (this.request.ending ?? Infinity) - startSeconds;
     // A música depois do fim começa nele, a menos de um arredondamento.
     if (left > 1 && left - lengthOf(plan) / tempo < SHORTEST_SONG_SECONDS) {
-      plan = fit(plan, left * tempo);
-      tempo = lengthOf(plan) / left;
+      // Entre os andamentos do gênero, o que precisa de menos ajuste para acabar na hora.
+      const whole = plan;
+      const [low, high] = genre.tempo;
+      const fits = [tempo, low, between(low, high, 0.5), high].map((wanted) => {
+        const fitted = fit(whole, left * wanted);
+        const needed = lengthOf(fitted) / left;
+        const miss = Math.max(low / needed, needed / high, 1);
+        return { fitted, needed, miss };
+      });
+      const best = fits.reduce((one, other) => (other.miss < one.miss ? other : one));
+      plan = best.fitted;
+      tempo = best.needed;
     }
 
     const acts: Act[] = [];
@@ -264,26 +338,55 @@ export class Score {
     }
     const beats = beat - startBeat;
     const pulse = club ? 2 : 1;
-    return { index, energy, club, dance, pulse, startBeat, startSeconds, beats, acts, cues };
+    const groove = createGroove(genre, random);
+    const hits = hitsOf(genre, groove);
+    return {
+      ...{ index, genre, groove, hits, energy, club, dance, pulse },
+      ...{ startBeat, startSeconds, beats, acts, cues },
+    };
   }
 
-  private drawDance(energy: number): DanceStyle {
-    const { random } = this;
-    const special = random
-      .shuffle(SPECIAL_DANCES)
-      .find(({ from, to, chance }) => energy >= from && energy <= to && random.chance(chance));
-    return special?.dance ?? 'party';
-  }
-
-  /** Uma música bem diferente da anterior deixa a troca de cena clara. */
-  private drawEnergy(): number {
-    let energy = this.energies.draw();
-    // Quem abre o show não é nem o ninar nem a festa.
-    while (Number.isNaN(this.last) && (energy < 0.55 || energy > 0.9))
-      energy = this.energies.draw();
-    for (let tries = 0; tries < 3 && Math.abs(energy - this.last) < 0.15; tries++) {
-      energy = this.energies.draw();
+  private drawGenre(): Genre {
+    let genre = this.styles.draw().draw();
+    const { least, most, tries } = OPENING;
+    const wrong = () =>
+      this.last ? genre === this.last : genre.energy < least || genre.energy > most;
+    if (this.request.mood === undefined) {
+      for (let turn = 0; turn < tries && wrong(); turn++) genre = this.styles.draw().draw();
     }
-    return energy;
+    this.last = genre;
+    return genre;
   }
+}
+
+/**
+ * Encerra uma música antes da hora: a parte atual acaba em `beat`, e dali o elenco se despede
+ * em uma versão curta do final. `now` é a batida que se ouve: as deixas que já passaram ficam.
+ */
+export function wrapUp(scene: Scene, now: number): void {
+  const heard = Math.max(now, scene.startBeat);
+  const cues = scene.cues.filter((cue) => cue.beat <= heard);
+  const arriving = cues[cues.length - 1].act;
+  // Já estão saindo.
+  if (!arriving) return;
+  const phrases = Math.ceil((now + LOOKAHEAD_BEATS - scene.startBeat) / PHRASE_BEATS);
+  // Quem está a caminho chega ao lugar antes de se despedir.
+  const beat = Math.max(
+    scene.startBeat + phrases * PHRASE_BEATS,
+    arriving.startBeat + PHRASE_BEATS,
+  );
+  const outro = scene.acts[scene.acts.length - 1];
+  if (beat >= outro.startBeat) return;
+  const acts = scene.acts.filter((act) => act.startBeat < beat);
+  const last = acts[acts.length - 1];
+  last.beats = beat - last.startBeat;
+  Object.assign(outro, {
+    startBeat: beat,
+    beats: SHORT_OUTRO_BEATS,
+    secondsPerBeat: last.secondsPerBeat,
+    startSeconds: last.startSeconds + last.beats * last.secondsPerBeat,
+  });
+  scene.acts = [...acts, outro];
+  scene.cues = [...cues, { beat }];
+  scene.beats = beat + outro.beats - scene.startBeat;
 }

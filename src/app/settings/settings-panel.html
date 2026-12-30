@@ -1,6 +1,36 @@
 <shy-card>
   <div class="fields">
     <p class="reading">{{ performance() }}</p>
+    <div class="field" role="group" aria-labelledby="music-label">
+      <span class="label" id="music-label">{{ musicLabel() }}</span>
+      <div class="styles">
+        <button
+          shyButton
+          type="button"
+          size="sm"
+          [variant]="settings.styles().length ? 'outline' : 'solid'"
+          [attr.aria-pressed]="!settings.styles().length"
+          (click)="settings.automate('music')"
+        >
+          Auto
+        </button>
+        @for (style of styles(); track style.key) {
+          <button
+            shyButton
+            type="button"
+            size="sm"
+            [variant]="style.chosen ? 'solid' : 'outline'"
+            [attr.aria-pressed]="style.chosen"
+            (click)="toggleStyle(style.key)"
+          >
+            {{ style.name }}
+          </button>
+        }
+      </div>
+      @if (song(); as name) {
+        <p class="reading">Tocando: {{ name }}</p>
+      }
+    </div>
     <div class="field">
       <span class="label">{{ qualityLabel() }}</span>
       <shy-segmented

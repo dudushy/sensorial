@@ -10,6 +10,11 @@ const FADE_SECONDS = 1;
 /** Diferença tolerada entre o relógio do show e o do áudio antes de realinhar. */
 const MAX_DRIFT_SECONDS = 0.06;
 
+/** Atraso entre o relógio do áudio e o alto-falante, quando o navegador o conhece. */
+const MAX_DELAY_SECONDS = 0.4;
+const delayOf = ({ outputLatency }: AudioContext): number =>
+  Math.min(MAX_DELAY_SECONDS, Math.max(0, outputLatency || 0));
+
 /** Toca a música sem fim, na mesma batida da dança. */
 export class MusicPlayer {
   private readonly composer: Composer;
@@ -104,7 +109,8 @@ export class MusicPlayer {
     const now = context.currentTime;
     // Com o show mais lento, um segundo dele dura mais no relógio do áudio.
     const { speed } = clock;
-    const origin = now - clock.seconds / speed;
+    // TV e fone sem fio atrasam o som: ele sai antes, para chegar junto com a dança.
+    const origin = now - clock.seconds / speed - delayOf(context);
     if (Math.abs(origin - this.showOrigin) > MAX_DRIFT_SECONDS) this.showOrigin = origin;
 
     const horizon = now + LOOKAHEAD_SECONDS;

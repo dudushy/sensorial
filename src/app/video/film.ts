@@ -1,3 +1,4 @@
+import type { MusicStyle } from '../music/styles';
 import { Random } from '../show/random';
 import { Timeline } from '../show/timeline';
 
@@ -34,6 +35,8 @@ export const bytesOf = (seconds: number, { bitrate }: Format): number =>
 /** Roteiro: a mesma semente dá a mesma partitura para a imagem e para o som. */
 export interface Plan {
   seed: number;
+  /** Estilos de música do vídeo; vazio é a mistura automática. */
+  styles: readonly MusicStyle[];
   seconds: number;
   /** A música acaba aqui; daqui em diante, o que ainda soa se apaga até o fim. */
   fadeFrom: number;
@@ -44,14 +47,19 @@ const TAIL_SECONDS = 1.6;
 const OPENING_SECONDS = 0.8;
 
 /** A última música é escrita para acabar junto com o vídeo. */
-export const planFilm = (minutes: number, seed: number): Plan => ({
+export const planFilm = (
+  minutes: number,
+  seed: number,
+  styles: readonly MusicStyle[] = [],
+): Plan => ({
   seed,
+  styles,
   seconds: minutes * 60,
   fadeFrom: minutes * 60 - TAIL_SECONDS,
 });
 
-export const timelineOf = ({ seed, fadeFrom }: Plan): Timeline =>
-  new Timeline(Random.seeded(seed), undefined, fadeFrom);
+export const timelineOf = ({ seed, styles, fadeFrom }: Plan): Timeline =>
+  new Timeline(Random.seeded(seed), { styles, ending: fadeFrom });
 
 const smooth = (x: number) => {
   const t = Math.min(1, Math.max(0, x));

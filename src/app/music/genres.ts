@@ -1,12 +1,26 @@
 import type { Club } from './club';
 import type { DanceStyle } from '../show/score';
 import type { Backing, Instrument, Lead } from './composer';
+import { ACOUSTIC } from './acoustic';
 import { LIVELY, STAGE_DANCES } from './dances';
+import { MODERN } from './modern';
+import {
+  EIGHTHS,
+  HOOKS,
+  OFFBEATS,
+  SIXTEENTHS,
+  SKIPPING,
+  SLOW,
+  SYNCOPATED,
+  WALKING,
+  arpeggio,
+} from './patterns';
+import type { MusicStyle } from './styles';
 
 /** Nota do acompanhamento: [batida, voz do acorde, movimento mínimo para entrar]. */
-type Strum = [beat: number, voice: number, from?: number];
+export type Strum = [beat: number, voice: number, from?: number];
 /** Baixo: [batida, duração, nota do acorde (0 tônica, 2 quinta), movimento mínimo]. */
-type BassNote = [beat: number, beats: number, voice: number, from?: number];
+export type BassNote = [beat: number, beats: number, voice: number, from?: number];
 /** Batida: [instrumento, batidas do compasso, nota, volume, movimento mínimo]. */
 export type Drum = [
   instrument: Instrument,
@@ -19,10 +33,26 @@ export type Drum = [
 /** Jeito de tocar uma música, do mais calmo ao mais animado. */
 export interface Genre {
   name: string;
+  /** Nome que aparece nos ajustes enquanto ele toca. */
+  label: string;
+  style: MusicStyle;
   /** Dança para a qual foi escrito; sem isto, serve para a festa. */
   dance?: DanceStyle;
   /** Movimento da tela que combina com ele, de 0 a 1. */
   energy: number;
+  /**
+   * Batidas por minuto, do mais lento ao mais rápido. A pista soa no dobro do que está escrito,
+   * e cada batida da valsa é um compasso inteiro de três tempos.
+   */
+  tempo: readonly [number, number];
+  /** Chance de a música sair em tom menor; sem isto, é sempre maior. */
+  minor?: number;
+  /** Melodia com as sete notas da escala, para correr de degrau em degrau. */
+  diatonic?: boolean;
+  /** Acordes com sétima, sem a tônica, que fica com o baixo. */
+  rich?: boolean;
+  /** Cada batida se divide em três. */
+  triple?: boolean;
   /** Onde cai a segunda metade da batida: 0,5 é reto, 0,67 balança. */
   swing: number[];
   rhythms: number[][];
@@ -36,64 +66,18 @@ export interface Genre {
   club?: Club;
 }
 
-const EIGHTHS = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5];
-const OFFBEATS = [0.5, 1.5, 2.5, 3.5];
-const SIXTEENTHS = Array.from({ length: 16 }, (_, index) => index / 4);
-
-const SLOW = [
-  [2, 2],
-  [3, 1],
-  [2, 1, 1],
-  [1, 1, 2],
-  [1.5, 0.5, 2],
-  [1, 2, 1],
-];
-const WALKING = [
-  [1, 1, 1, 1],
-  [1, 1, 0.5, 0.5, 1],
-  [1.5, 0.5, 1, 1],
-  [2, 1, 1],
-  [0.5, 0.5, 1, 0.5, 0.5, 1],
-  [1, 0.5, 0.5, 1, 1],
-  [0.5, 0.5, 1, 2],
-];
-const SKIPPING = [
-  [0.5, 0.5, 0.5, 0.5, 1, 1],
-  [0.75, 0.25, 0.5, 0.5, 1, 1],
-  [0.5, 0.5, 1, 0.5, 0.5, 0.5, 0.5],
-  [1, 0.5, 0.5, 0.5, 0.5, 1],
-  [0.5, 0.25, 0.25, 0.5, 0.5, 0.5, 0.5, 1],
-];
-const SYNCOPATED = [
-  [0.75, 0.75, 0.5, 0.75, 0.75, 0.5],
-  [0.25, 0.5, 0.25, 0.5, 0.5, 1, 1],
-  [0.75, 0.75, 0.5, 1, 1],
-  [0.5, 0.75, 0.75, 0.5, 0.5, 1],
-  [0.25, 0.5, 0.25, 1, 0.25, 0.5, 0.25, 1],
-];
-
-/** Refrão chiclete: notas curtas, com pausas nas mesmas posições. */
-const HOOKS = [
-  [0.75, 0.75, 0.5, 0.5, 0.5, 1],
-  [0.5, 0.25, 0.25, 0.5, 0.5, 0.75, 0.75, 0.5],
-  [0.75, 0.75, 1, 0.75, 0.75],
-  [0.25, 0.25, 0.5, 0.75, 0.25, 0.5, 0.5, 1],
-  [0.5, 0.5, 0.75, 0.75, 0.5, 1],
-];
-const ARPEGGIO = [0, 1, 2, 1, 0, 2, 1, 2];
-const arpeggio = (step: number, from = 0): Strum[] =>
-  Array.from({ length: 4 / step }, (_, index): Strum => [
-    index * step,
-    ARPEGGIO[index % ARPEGGIO.length],
-    index % 2 ? from : 0,
-  ]);
-
 export const GENRES: Genre[] = [
   ...LIVELY,
   ...STAGE_DANCES,
+  ...ACOUSTIC,
+  ...MODERN,
   {
     name: 'lullaby',
+    label: 'Canção de ninar',
+    style: 'calm',
     energy: 0.08,
+    tempo: [84, 92],
+
     swing: [0.5],
     rhythms: SLOW,
     leads: ['musicBox', 'flute', 'bells', 'ocarina'],
@@ -117,7 +101,11 @@ export const GENRES: Genre[] = [
   },
   {
     name: 'dream',
+    label: 'Sonho',
+    style: 'calm',
     energy: 0.24,
+    tempo: [90, 98],
+
     swing: [0.5, 0.6],
     rhythms: [...SLOW, ...WALKING],
     leads: ['kalimba', 'musicBox', 'ocarina', 'bells'],
@@ -151,7 +139,11 @@ export const GENRES: Genre[] = [
   },
   {
     name: 'stroll',
+    label: 'Passeio',
+    style: 'calm',
     energy: 0.38,
+    tempo: [100, 108],
+
     swing: [0.6, 0.667],
     rhythms: WALKING,
     leads: ['xylophone', 'flute', 'kalimba', 'whistle'],
@@ -184,7 +176,12 @@ export const GENRES: Genre[] = [
   },
   {
     name: 'bossa',
-    energy: 0.5,
+    label: 'Bossa nova',
+    style: 'brazil',
+    energy: 0.52,
+    tempo: [104, 112],
+    minor: 0.2,
+    rich: true,
     swing: [0.5],
     rhythms: [...WALKING, ...SYNCOPATED],
     leads: ['flute', 'whistle', 'kalimba', 'ocarina'],
@@ -223,7 +220,11 @@ export const GENRES: Genre[] = [
   },
   {
     name: 'reggae',
-    energy: 0.6,
+    label: 'Reggae',
+    style: 'latin',
+    energy: 0.62,
+    tempo: [104, 112],
+
     swing: [0.5, 0.6],
     rhythms: [...WALKING, ...SKIPPING],
     leads: ['ocarina', 'accordion', 'xylophone', 'whistle'],
@@ -255,7 +256,11 @@ export const GENRES: Genre[] = [
   },
   {
     name: 'march',
-    energy: 0.66,
+    label: 'Marchinha',
+    style: 'kids',
+    energy: 0.7,
+    tempo: [112, 120],
+
     swing: [0.5, 0.667],
     rhythms: SKIPPING,
     leads: ['whistle', 'xylophone', 'flute', 'bells'],
@@ -288,7 +293,11 @@ export const GENRES: Genre[] = [
   },
   {
     name: 'baiao',
-    energy: 0.74,
+    label: 'Baião',
+    style: 'brazil',
+    energy: 0.76,
+    tempo: [108, 116],
+    minor: 0.25,
     swing: [0.5],
     rhythms: [...SYNCOPATED, ...SKIPPING],
     leads: ['accordion', 'flute', 'whistle', 'ocarina'],
@@ -322,7 +331,11 @@ export const GENRES: Genre[] = [
   },
   {
     name: 'samba',
-    energy: 0.82,
+    label: 'Samba',
+    style: 'brazil',
+    energy: 0.84,
+    tempo: [112, 120],
+    minor: 0.2,
     swing: [0.5],
     rhythms: SYNCOPATED,
     leads: ['whistle', 'flute', 'xylophone', 'kalimba'],
@@ -361,7 +374,11 @@ export const GENRES: Genre[] = [
   },
   {
     name: 'party',
+    label: 'Festinha',
+    style: 'kids',
     energy: 0.9,
+    tempo: [118, 128],
+
     swing: [0.5],
     rhythms: [...SKIPPING, ...SYNCOPATED],
     leads: ['xylophone', 'accordion', 'whistle', 'musicBox'],
@@ -412,7 +429,11 @@ export const GENRES: Genre[] = [
   // Daqui para baixo, pista de dança. A 75 batidas por minuto, o dobro é o andamento do pop.
   {
     name: 'synthPop',
-    energy: 0.6,
+    label: 'Synth-pop',
+    style: 'pop',
+    energy: 0.74,
+    tempo: [61, 65],
+    minor: 0.3,
     swing: [0.5],
     rhythms: [...WALKING, ...HOOKS],
     leads: ['squareLead', 'vox', 'synthPluck', 'bells'],
@@ -469,7 +490,11 @@ export const GENRES: Genre[] = [
   },
   {
     name: 'disco',
-    energy: 0.72,
+    label: 'Disco',
+    style: 'pop',
+    energy: 0.78,
+    tempo: [59, 63],
+    minor: 0.35,
     swing: [0.5],
     rhythms: [...HOOKS, ...SYNCOPATED],
     leads: ['vox', 'squareLead', 'whistle', 'xylophone'],
@@ -556,7 +581,11 @@ export const GENRES: Genre[] = [
   },
   {
     name: 'futureBass',
-    energy: 0.82,
+    label: 'Future bass',
+    style: 'electronic',
+    energy: 0.84,
+    tempo: [70, 76],
+    minor: 0.25,
     swing: [0.5],
     rhythms: [...HOOKS, ...SKIPPING],
     leads: ['vox', 'bells', 'synthPluck', 'kalimba'],
@@ -626,7 +655,11 @@ export const GENRES: Genre[] = [
   },
   {
     name: 'drumAndBass',
-    energy: 0.92,
+    label: 'Drum and bass',
+    style: 'electronic',
+    energy: 0.94,
+    tempo: [80, 85],
+    minor: 0.5,
     swing: [0.5],
     rhythms: [...WALKING, ...HOOKS],
     leads: ['bells', 'vox', 'flute', 'squareLead'],
@@ -683,7 +716,11 @@ export const GENRES: Genre[] = [
   },
   {
     name: 'dubstep',
+    label: 'Dubstep',
+    style: 'electronic',
     energy: 1,
+    tempo: [70, 74],
+    minor: 0.5,
     swing: [0.5],
     rhythms: [...HOOKS, ...SYNCOPATED],
     leads: ['vox', 'bells', 'squareLead', 'musicBox'],

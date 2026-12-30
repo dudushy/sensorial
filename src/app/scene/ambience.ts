@@ -57,11 +57,25 @@ const PALETTES: Palette[] = [
 ];
 
 /** O que está caindo, subindo e voando em um trecho do show: poucos tipos, para ter um tema. */
+/** O que a música está fazendo agora. */
+export interface MusicCue {
+  beat: number;
+  /** Tempo forte, de 0 a 1. */
+  accent: number;
+  /** Muda quando a música passa para outra parte. */
+  part: number;
+}
+
+/** Quanto os objetos crescem no tempo forte. */
+const BOUNCE = 0.16;
+
 interface Weather {
   kinds: ToyKind[];
   palette: Palette;
   /** Brisa para os lados, em alturas de tela por segundo. */
   wind: number;
+  /** A partir daqui, a próxima parte da música já pode trocá-lo. */
+  ripe: number;
   until: number;
 }
 
@@ -77,7 +91,9 @@ interface Particle {
   /** Qual dos modelos do tipo: há três nuvens, três folhas... */
   model: number;
   swing: number;
-  swingSpeed: number;
+  /** Batidas de um vaivém inteiro, e de que lado ele começa, em voltas. */
+  swingBeats: number;
+  side: number;
   phase: number;
   tumble: Vector3;
   color: Color;
@@ -254,6 +270,7 @@ export class Ambience {
   private readonly hueBag: Bag<number>;
   private readonly particles: Particle[];
   private weather: Weather;
+  private music: MusicCue = { beat: 0, accent: 0, part: 0 };
 
   private readonly matrix = new Matrix4();
   private readonly position = new Vector3();
@@ -388,8 +405,17 @@ export class Ambience {
   }
 
   /** Com `calm`, os objetos só deslizam: sem balançar nem rodopiar. */
-  update(seconds: number, width: number, height: number, calm = false): void {
-    if (seconds > this.weather.until) this.weather = this.createWeather(seconds);
+  update(
+    seconds: number,
+    width: number,
+    height: number,
+    calm = false,
+    music: MusicCue = { beat: seconds * 2, accent: 0, part: 0 },
+  ): void {
+    // Objetos novos chegam com uma parte nova da música, e não no meio de uma frase.
+    const turned = music.part !== this.music.part && seconds > this.weather.ripe;
+    if (turned || seconds > this.weather.until) this.weather = this.createWeather(seconds);
+    this.music = music;
     const shape = width >= height ? 'landscape' : 'portrait';
     this.prepareNext();
     const { back, front: ahead } = this.layers;
@@ -439,11 +465,14 @@ export class Ambience {
     presence: number,
   ): void {
     const { motion, flap, upright } = TOYS[particle.kind];
-    const { x, y, speedX, speedY, swing, swingSpeed, phase, tumble, bornAt, life } = particle;
+    const { x, y, speedX, speedY, swing, swingBeats, side, phase } = particle;
+    const { tumble, bornAt, life } = particle;
+    const { music } = this;
     const unit = Math.min(width, height);
     const age = seconds - bornAt;
     const fromMiddle = age - life / 2;
-    const beat = age * swingSpeed + phase;
+    // Todos balançam na contagem da dança: metade vai enquanto a outra volta.
+    const beat = (music.beat / swingBeats + side) * TURN;
     const sway = calm ? 0 : swing * unit;
 
     this.position.set(
@@ -455,10 +484,13 @@ export class Ambience {
     );
 
     // Quem entra ou sai com a música cresce ou encolhe, em vez de piscar.
-    let size = particle.size * unit * presence;
+    let size = particle.size * unit * presence * (calm ? 1 : 1 + BOUNCE * music.accent);
     if (motion === 'twinkle' || motion === 'hover') {
       size *= smooth((age / life) * 5) * smooth((1 - age / life) * 5);
-      if (motion === 'twinkle' && !calm) size *= 0.75 + 0.25 * Math.sin(beat * 1.7);
+      if (motion === 'twinkle' && !calm) {
+        // As estrelas se revezam, um grupo em cada tempo.
+        size *= 0.78 + 0.22 * Math.cos((music.beat / 4 + side + phase / TURN / 8) * TURN);
+      }
     }
     // Asas batendo: vista de frente, a borboleta fecha e abre.
     const wings = flap && !calm ? 0.62 + 0.38 * Math.sin(age * flap + phase) : 1;
@@ -487,7 +519,8 @@ export class Ambience {
       kinds: Array.from({ length: random.int(1, 3) }, () => this.bag.draw()),
       palette: this.paletteBag.draw(),
       wind: random.range(-0.012, 0.012),
-      until: seconds + random.range(...WEATHER_SECONDS),
+      ripe: seconds + WEATHER_SECONDS[0] * 0.6,
+      until: seconds + random.range(...WEATHER_SECONDS) * 1.5,
     };
   }
 
@@ -517,7 +550,8 @@ export class Ambience {
       size,
       model: random.int(0, TOYS[kind].models.length - 1),
       swing: random.range(0.012, 0.045),
-      swingSpeed: TURN / random.range(6, 12),
+      swingBeats: random.pick([8, 8, 16]),
+      side: random.pick([0, 0.5]),
       phase: flat ? 0 : random.range(0, TURN),
       tumble: new Vector3(
         random.range(-tumble, tumble),

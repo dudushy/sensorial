@@ -1,6 +1,7 @@
 import { Bag, Random } from '../show/random';
 import { PHRASE_BEATS, TRANSITION_BEATS } from '../show/score';
 import type { DanceStyle, Role } from '../show/score';
+import type { MusicStyle } from '../music/styles';
 import type { Timeline } from '../show/timeline';
 import {
   FORMATIONS,
@@ -30,7 +31,7 @@ import {
   poseOf,
   randomMove,
 } from './moves';
-import { DANCE_STAGES, STAGES, StageKind } from './stage';
+import { DANCE_STAGES, STYLE_STAGES, STAGES, StageKind } from './stage';
 
 /** Quantos dançam da parte mais calma de um ninar ao auge de uma festa. */
 const CROWD = { fewest: 2, most: MAX_ACTORS };
@@ -83,6 +84,8 @@ const STAGE_MOOD: Partial<Record<Role, number>> = {
   break: 0.6,
   intro: 0.7,
 };
+/** Chance de o número do palco ser um dos típicos do estilo da música. */
+const TYPICAL_STAGE = 0.6;
 /**
  * Contraste: quanto a chance muda depois de tantas danças seguidas no chão ou no ar. O show não
  * fica preso em nenhum dos dois.
@@ -270,6 +273,9 @@ export class Choreographer {
 
   /** Estado do palco em uma batida. Deve ser chamado com o tempo sempre avançando. */
   stageAt(beat: number): Performer[] {
+    // A pessoa trocou o estilo da música: esta dança acaba antes do previsto.
+    const { until } = this.timeline.cueAt(this.current.startBeat);
+    if (until < this.current.endBeat) this.current.endBeat = Math.max(until, beat);
     while (beat >= this.current.endBeat) this.nextDance(this.current.endBeat);
 
     const stage: Performer[] = [];
@@ -386,8 +392,13 @@ export class Choreographer {
   private createDance(startBeat: number, crowd?: number): Dance {
     const { act, until } = this.timeline.cueAt(startBeat);
     const arrival = startBeat + TRANSITION_BEATS;
-    const { dance: style } = this.timeline.sceneAt(startBeat);
-    const { kind, formation } = this.createFormation(style, crowd ?? act?.level, act?.role);
+    const { dance: style, genre } = this.timeline.sceneAt(startBeat);
+    const { kind, formation } = this.createFormation(
+      style,
+      crowd ?? act?.level,
+      act?.role,
+      genre.style,
+    );
     return {
       role: act?.role,
       kind,
@@ -412,6 +423,7 @@ export class Choreographer {
     style: DanceStyle,
     level?: number,
     role?: Role,
+    music?: MusicStyle,
   ): { kind: FormationKind | StageKind; formation: Formation } {
     const { density, formationBag, random } = this;
     const create = (kind: FormationKind) => ({
@@ -432,7 +444,11 @@ export class Choreographer {
     );
     this.streak = grounded ? Math.max(0, this.streak) + 1 : Math.min(0, this.streak) - 1;
     if (grounded) {
-      const kind = this.stageBags[style].draw();
+      const typical = style === 'party' && music && STYLE_STAGES[music];
+      const kind =
+        typical && random.chance(TYPICAL_STAGE)
+          ? random.pick(typical)
+          : this.stageBags[style].draw();
       return { kind, formation: STAGES[kind](this.width, this.height, random, wanted) };
     }
     // Uma pessoa a mais só passa se o aparelho aguenta.

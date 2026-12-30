@@ -18,6 +18,7 @@ import {
   SegmentedItemComponent,
   SliderComponent,
 } from '@shyland-dev/ui';
+import { MUSIC_STYLES, MusicStyle, STYLE_KEYS } from '../music/styles';
 import { VideoExport } from '../video/video-export';
 import {
   DEFINITIONS,
@@ -114,6 +115,20 @@ const LEVELS: { key: Level; label: string }[] = [
 export class SettingsPanel {
   readonly closed = output();
   readonly reading = input.required<() => Reading | undefined>();
+  /** Nome do gênero que está tocando. */
+  readonly playing = input.required<() => string>();
+  protected readonly song = signal('');
+  protected readonly musicLabel = computed(() =>
+    this.settings.styles().length ? 'Música' : 'Música: automática (animadas e variadas)',
+  );
+  protected readonly styles = computed(() => {
+    const chosen = this.settings.styles();
+    return STYLE_KEYS.map((key) => ({
+      key,
+      name: MUSIC_STYLES[key],
+      chosen: chosen.includes(key),
+    }));
+  });
   /** Só é medido com os ajustes abertos. */
   protected readonly performance = signal('Medindo…');
   protected readonly settings = inject(Settings);
@@ -172,6 +187,7 @@ export class SettingsPanel {
   constructor() {
     let last: { at: number; frames: number } | undefined;
     const timer = setInterval(() => {
+      this.song.set(this.playing()());
       const reading = this.reading()();
       if (!reading) return;
       const { frames, width, height } = reading;
@@ -204,6 +220,10 @@ export class SettingsPanel {
       option,
       OPTIONS[option].find((value) => value === level),
     );
+  }
+
+  protected toggleStyle(style: MusicStyle): void {
+    this.settings.toggleStyle(style);
   }
 
   protected setLevel(key: Level, percent: number): void {

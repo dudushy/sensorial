@@ -20,6 +20,13 @@
   row-gap: calc(var(--shy-responsive-unit) * 3);
 }
 
+.styles {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: calc(var(--shy-responsive-unit) * 3);
+  column-gap: calc(var(--shy-responsive-unit) * 3);
+}
+
 .reading {
   margin-top: 0;
   margin-right: 0;

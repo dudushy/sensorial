@@ -23,6 +23,15 @@ const desktop: Device = {
   reducedMotion: false,
 };
 
+describe('estilos de música guardados', () => {
+  it('aceita só os que existem, sem repetir, e ignora a lista vazia', () => {
+    const read = (music: unknown) => parseChoices(JSON.stringify({ music })).music;
+    expect(read(['jazz', 'rock', 'jazz', 'nada'])).toEqual(['rock', 'jazz']);
+    expect(read([])).toBeUndefined();
+    expect(read('jazz')).toBeUndefined();
+  });
+});
+
 describe('palpite para o teste da abertura', () => {
   it.each<[string, Partial<Device>, string]>([
     ['computador com placa dedicada', {}, 'high'],

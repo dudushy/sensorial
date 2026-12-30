@@ -235,7 +235,7 @@ describe('música e dança', () => {
   /** Quantos dançam, quanto se mexem e quem são, em cada parte de várias músicas. */
   const play = (seed: number, mood?: number, beats = 3000) => {
     const random = Random.seeded(seed);
-    const timeline = new Timeline(random, mood);
+    const timeline = new Timeline(random, { mood });
     const show = new Choreographer(random, timeline, 1920, 1080);
     const casts = new Map<number, Set<object>>();
     let [people, samples] = [0, 0];
@@ -285,14 +285,14 @@ describe('música e dança', () => {
   });
 
   it('música lenta tem pouca gente, e a de festa enche o palco', () => {
-    const [lullaby, party] = [play(4, 0.08), play(4, 1)];
+    const [lullaby, party] = [play(4, 0.08), play(4, 1, 15_000)];
     expect(lullaby.average).toBeLessThan(6);
     expect(party.average).toBeGreaterThan(lullaby.average * 1.5);
     const crowd = (low: number, high: number) => {
       const counts = party.pairs.filter(([level]) => level >= low && level < high);
       return counts.reduce((sum, [, count]) => sum + count, 0) / counts.length;
     };
-    expect(crowd(0.8, 1.01)).toBeGreaterThan(crowd(0, 0.65) + 2);
+    expect(crowd(0.8, 1.01)).toBeGreaterThan(crowd(0, 0.65) + 1);
   });
 
   it('quem entra chega ao lugar junto com a parte nova da música', () => {

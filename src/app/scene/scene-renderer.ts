@@ -13,6 +13,7 @@ import type { Report } from '../../boot';
 import { Preset, Quality, Rendering, renderingOf } from '../settings/graphics';
 import { Direction, directionOf } from '../show/direction';
 import { Random } from '../show/random';
+import { accentAt } from '../show/pulse';
 import { ShowClock, Timeline } from '../show/timeline';
 import { Ambience } from './ambience';
 import { Cartoon } from './cartoon';
@@ -650,11 +651,9 @@ export class SceneRenderer {
     this.drawn++;
   }
 
-  /** O tempo forte da música, de 0 a 1: sobe com a batida e se desfaz antes da próxima. */
+  /** O tempo forte que se ouve, de 0 a 1: é o do bumbo e da caixa desta música. */
   private accentAt(beat: number): number {
-    const { pulse } = this.timeline.sceneAt(beat);
-    const phase = (beat * pulse) % 1;
-    return Math.min(1, phase / 0.08) * Math.exp(-3 * phase) * this.timeline.actAt(beat).level;
+    return accentAt(this.timeline.sceneAt(beat), this.timeline.actAt(beat), beat);
   }
 
   /** Piso, com a luz um pouco mais forte no tempo forte: nunca pisca. */
@@ -695,7 +694,11 @@ export class SceneRenderer {
     const between = ([low, high]: readonly [number, number]) => low + (high - low) * backdrop.level;
     backdrop.seconds += elapsed * between(BACKDROP.pace);
     ambience.flow = stage.rehearsing ? 1 : backdrop.objects;
-    ambience.update(backdrop.seconds, this.width, this.height, this.reducedMotion.matches);
+    ambience.update(backdrop.seconds, this.width, this.height, this.reducedMotion.matches, {
+      beat,
+      accent: this.accentAt(beat),
+      part: act.startBeat,
+    });
   }
 
   private place(performer: Performer, order: number, seconds: number, beat: number): void {

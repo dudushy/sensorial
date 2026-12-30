@@ -16,6 +16,7 @@ import {
   readDevice,
   renderingOf,
 } from './graphics';
+import { MusicStyle, STYLE_KEYS } from '../music/styles';
 import { Autopilot, BEST_CARTOON, Rung } from './autopilot';
 
 /** Nome antigo do site, para não perder os ajustes de quem já usava. */
@@ -30,7 +31,12 @@ export const LIMITS = {
 export type Level = keyof typeof LIMITS;
 
 /** Só o que a pessoa mudou; o que falta fica no automático. */
-export type Choices = Partial<Omit<Preset, 'scale'>>;
+export type Choices = Partial<Omit<Preset, 'scale'>> & {
+  /** Estilos de música; sem isto, a mistura animada. */
+  music?: MusicStyle[];
+};
+
+const MIXED: readonly MusicStyle[] = [];
 
 /** Lê as escolhas guardadas, ignorando o que não for válido. */
 export function parseChoices(text: string | null): Choices {
@@ -55,6 +61,11 @@ export function parseChoices(text: string | null): Choices {
     }
   }
   if (Object.keys(effects).length) choices.effects = effects;
+  const { music } = saved;
+  if (Array.isArray(music)) {
+    const styles = STYLE_KEYS.filter((style) => music.includes(style));
+    if (styles.length) choices.music = styles;
+  }
   for (const level of Object.keys(LIMITS) as Level[]) {
     const value = saved[level];
     const { min, max } = LIMITS[level];
@@ -73,6 +84,7 @@ export class Settings {
   readonly current = computed<Preset>(() => this.mixed(this.rung()));
   /** O que está valendo de verdade, com o nível, o automático e as escolhas somados. */
   readonly options = computed(() => optionsOf(this.current().quality, this.current().effects));
+  readonly styles = computed(() => this.choices().music ?? MIXED);
   readonly allAutomatic = computed(() => !Object.keys(this.choices()).length);
 
   constructor() {
@@ -98,6 +110,14 @@ export class Settings {
       else next[option] = value;
       return Object.keys(next).length ? { ...others, effects: next } : others;
     });
+  }
+
+  /** Põe ou tira um estilo de música. Sem nenhum, volta para a mistura automática. */
+  toggleStyle(style: MusicStyle): void {
+    const chosen = this.styles();
+    const music = STYLE_KEYS.filter((key) => (key === style) !== chosen.includes(key));
+    if (music.length) this.choose({ music });
+    else this.automate('music');
   }
 
   /** Volta um ajuste, ou todos, para o automático. */
@@ -143,7 +163,7 @@ export class Settings {
 
   /** As escolhas da pessoa por cima do que o automático decidiu. */
   private mixed(rung: Rung): Preset {
-    const choices = this.choices();
+    const { music: _, ...choices } = this.choices();
     return {
       ...comfortOf(this.device),
       definition: 'auto',

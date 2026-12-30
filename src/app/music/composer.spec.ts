@@ -3,10 +3,12 @@ import { BEATS_PER_BAR } from '../show/score';
 import { Timeline } from '../show/timeline';
 import { Composer, Note, frequencyOf } from './composer';
 import { GENRES } from './genres';
+import { chordOf, modeOf, semitonesOf } from './mode';
+import { MusicStyle, STYLE_KEYS } from './styles';
 
-function compose(seed: number, bars: number, mood?: number) {
+function compose(seed: number, bars: number, mood?: number, styles?: MusicStyle[]) {
   const random = Random.seeded(seed);
-  const composer = new Composer(random, new Timeline(random, mood));
+  const composer = new Composer(random, new Timeline(random, { mood, styles }));
   return Array.from({ length: bars }, () => composer.nextBar());
 }
 
@@ -78,17 +80,17 @@ describe('compositor', () => {
     const composer = new Composer(random, timeline);
     const songs = new Map<number, Set<string>>();
     for (let bar = 0; bar < 4000; bar++) {
-      const { index, energy } = timeline.sceneAt(composer.nextBar().beat);
+      const { index, energy, genre } = timeline.sceneAt(composer.nextBar().beat);
       songs.set(index, (songs.get(index) ?? new Set()).add(composer.genre));
-      const genre = GENRES.find(({ name }) => name === composer.genre);
-      expect(Math.abs((genre?.energy ?? NaN) - energy)).toBeLessThan(0.35);
+      expect(composer.genre).toBe(genre.name);
+      expect(Math.abs(genre.energy - energy)).toBeLessThan(0.06);
     }
     expect([...songs.values()].filter(({ size }) => size > 1)).toEqual([]);
   });
 
   it('cresce com a cena: o auge tem mais notas que a chegada, e o fim é um acorde só', () => {
     const random = Random.seeded(12);
-    const timeline = new Timeline(random, 0.7);
+    const timeline = new Timeline(random, { mood: 0.7 });
     const composer = new Composer(random, timeline);
     let [arrival, peak] = [0, 0];
     for (let bar = 0; bar < 2000; bar++) {
@@ -109,7 +111,7 @@ describe('compositor', () => {
   });
 
   it('na pista, a subida sempre termina no refrão, com grave e batida cheia', () => {
-    const bars = compose(8, 6000, 1).map(({ notes }) => notes);
+    const bars = compose(8, 6000, undefined, ['electronic']).map(({ notes }) => notes);
     const has = (notes: Note[], ...names: string[]) =>
       names.every((name) => notes.some(({ instrument }) => instrument === name));
     const builds = bars.flatMap((notes, index) => (has(notes, 'riser') ? [index] : []));
@@ -127,7 +129,7 @@ describe('compositor', () => {
 
   it('usa todos os estilos', () => {
     const random = Random.seeded(7);
-    const composer = new Composer(random, new Timeline(random));
+    const composer = new Composer(random, new Timeline(random, { styles: STYLE_KEYS }));
     const used = new Set<string>();
     for (let bar = 0; bar < 20_000; bar++) {
       composer.nextBar();
@@ -155,6 +157,88 @@ describe('compositor', () => {
       }
     }
     expect(danced.size).toBe(4);
+  });
+
+  it('todo gênero tem compassos inteiros, vozes que existem e o próprio andamento', () => {
+    const sum = (beats: number[]) => beats.reduce((total, one) => total + one, 0);
+    const names = new Set(GENRES.map(({ name }) => name));
+    expect(names.size).toBe(GENRES.length);
+    for (const { name, rhythms, bass, drums, patterns, tempo, club } of GENRES) {
+      for (const rhythm of rhythms) expect([name, sum(rhythm)]).toEqual([name, expect.closeTo(4)]);
+      const starts = [
+        ...bass.map(([beat]) => beat),
+        ...drums.flatMap(([, beats]) => beats),
+        ...patterns.flat().map(([beat]) => beat),
+        ...(club?.riffs.flat().map(([beat]) => beat) ?? []),
+      ];
+      expect([name, starts.every((beat) => beat >= 0 && beat < 4)]).toEqual([name, true]);
+      const voices = [...bass.map(([, , voice]) => voice), ...patterns.flat().map(([, v]) => v)];
+      expect([name, voices.every((voice) => voice >= 0 && voice <= 2)]).toEqual([name, true]);
+      // Do jeito que se ouve: a pista soa no dobro, e a valsa conta três por batida.
+      expect(tempo[0]).toBeLessThan(tempo[1]);
+      expect(tempo[0] * (club ? 2 : 1)).toBeGreaterThanOrEqual(55);
+    }
+  });
+
+  it('cada estilo tem vários gêneros, e só toca os dele', () => {
+    for (const style of STYLE_KEYS) {
+      const own = GENRES.filter((genre) => genre.style === style);
+      expect([style, own.length >= 4]).toEqual([style, true]);
+      const timeline = new Timeline(Random.seeded(3), { styles: [style] });
+      const heard: string[] = [];
+      for (let beat = 0; heard.length < own.length * 2;) {
+        const scene = timeline.sceneAt(beat);
+        expect(scene.genre.style).toBe(style);
+        heard.push(scene.genre.name);
+        beat = scene.startBeat + scene.beats;
+      }
+      // Todos tocam antes de um voltar, e nunca duas vezes seguidas.
+      expect(new Set(heard).size).toBe(own.length);
+      expect(heard.some((name, index) => name === heard[index - 1])).toBe(false);
+    }
+  });
+
+  it('no automático não há música parada nem pista no talo', () => {
+    const timeline = new Timeline(Random.seeded(4));
+    const styles = new Set<string>();
+    for (let beat = 0, count = 0; count < 80; count++) {
+      const { genre, acts, startBeat, beats, pulse } = timeline.sceneAt(beat);
+      styles.add(genre.style);
+      expect(genre.energy).toBeGreaterThanOrEqual(0.55);
+      expect(genre.energy).toBeLessThanOrEqual(0.9);
+      const heard = (60 / acts[1].secondsPerBeat) * pulse * (genre.dance === 'waltz' ? 3 : 1);
+      expect(heard).toBeGreaterThan(90);
+      beat = startBeat + beats;
+    }
+    expect(styles.size).toBeGreaterThanOrEqual(10);
+  });
+
+  it('duas músicas do mesmo gênero têm melodia, batida e baixo diferentes', () => {
+    const only = GENRES.filter(({ style }) => style === 'rock');
+    const seen = new Map<string, Set<string>>();
+    let songs = 0;
+    const timeline = new Timeline(Random.seeded(31), { styles: ['rock'] });
+    for (let beat = 0; songs < only.length * 12; songs++) {
+      const { genre, groove, startBeat, beats } = timeline.sceneAt(beat);
+      const known = seen.get(genre.name) ?? new Set();
+      seen.set(genre.name, known.add(JSON.stringify(groove)));
+      beat = startBeat + beats;
+    }
+    for (const grooves of seen.values()) expect(grooves.size).toBeGreaterThanOrEqual(11);
+  });
+
+  it('no tom menor, a dominante usa a sensível e a melodia nunca bate com ela', () => {
+    const mode = modeOf(true);
+    expect(chordOf(mode, 4)).toEqual([7, 11, 2]);
+    for (let step = 0; step < 12; step++) {
+      expect(semitonesOf(mode, step, 4) % 12).not.toBe(10);
+    }
+    const heard = new Set<boolean>();
+    for (let seed = 0; seed < 40; seed++) {
+      const random = Random.seeded(seed);
+      heard.add(modeOf(random.chance(0.5)).minor);
+    }
+    expect(heard.size).toBe(2);
   });
 
   it('muda a cada visita', () => {

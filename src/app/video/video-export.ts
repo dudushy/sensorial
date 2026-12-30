@@ -16,6 +16,7 @@ import {
   SegmentedItemComponent,
   SliderComponent,
 } from '@shyland-dev/ui';
+import { Settings } from '../settings/settings';
 import { FORMATS, FormatName, MINUTES, bytesOf } from './film';
 import { VideoStudio } from './video-studio';
 
@@ -46,6 +47,7 @@ const waiting = (seconds: number): string =>
 export class VideoExport {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
+  private readonly settings = inject(Settings);
   protected readonly studio = inject(VideoStudio);
   protected readonly limits = MINUTES;
   protected readonly minutes = signal(3);
@@ -84,6 +86,6 @@ export class VideoExport {
   }
 
   protected record(): void {
-    void this.studio.start(this.minutes(), this.format());
+    void this.studio.start(this.minutes(), this.format(), this.settings.styles());
   }
 }

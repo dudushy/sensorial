@@ -40,7 +40,7 @@ describe('direção de cena', () => {
   });
 
   it('a música de ninar é sempre calma', () => {
-    const timeline = new Timeline(Random.seeded(5), 0.05);
+    const timeline = new Timeline(Random.seeded(5), { mood: 0.05 });
     for (let beat = 0; beat < 2000; beat += 8) {
       const { lights } = directionOf(timeline.sceneAt(beat), timeline.actAt(beat));
       expect(lights).toBe(0);

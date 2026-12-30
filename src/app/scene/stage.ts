@@ -1,4 +1,5 @@
 import { Random } from '../show/random';
+import type { MusicStyle } from '../music/styles';
 import type { DanceStyle } from '../show/score';
 import { smooth } from './easing';
 import type { Formation, Spot } from './formations';
@@ -365,6 +366,18 @@ export const STAGES = {
 };
 export type StageKind = keyof typeof STAGES;
 export const STAGE_KINDS = Object.keys(STAGES) as StageKind[];
+
+/** Números que combinam com cada estilo de música, quando a dança é a de festa. */
+export const STYLE_STAGES: Partial<Record<MusicStyle, readonly StageKind[]>> = {
+  brazil: ['conga', 'troupe', 'squareDance'],
+  latin: ['conga', 'showcase', 'troupe'],
+  jazz: ['chorusLine', 'showcase'],
+  folk: ['squareDance', 'squareDance', 'troupe'],
+  rock: ['showcase', 'troupe'],
+  pop: ['troupe', 'chorusLine', 'showcase'],
+  electronic: ['showcase', 'troupe'],
+  classical: ['chorusLine', 'troupe'],
+};
 
 /** Formações no chão que combinam com cada dança. */
 export const DANCE_STAGES: Record<DanceStyle, readonly StageKind[]> = {

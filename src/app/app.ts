@@ -47,7 +47,9 @@ export class App {
   private readonly studio = inject(VideoStudio);
   private readonly random = new Random();
   private readonly clock = new ShowClock();
-  private readonly timeline = new Timeline(this.random);
+  private readonly timeline = new Timeline(this.random, {
+    styles: untracked(this.settings.styles),
+  });
   private readonly music = new MusicPlayer(this.clock, this.timeline, this.random);
   private scene?: SceneRenderer;
   private hideTimer = 0;
@@ -66,6 +68,11 @@ export class App {
   protected readonly settingsOpen = signal(false);
   protected readonly fullscreen = signal(false);
   protected readonly reading = () => this.scene?.reading;
+  protected readonly playing = () => {
+    const { timeline, clock } = this;
+    const { label } = timeline.sceneAt(timeline.beatAt(clock.seconds)).genre;
+    return timeline.isChanging(clock.seconds) ? `${label}, terminando para trocar…` : label;
+  };
   protected readonly canFullscreen = document.fullscreenEnabled;
 
   constructor() {
@@ -77,6 +84,14 @@ export class App {
       this.clock.speed = preset.speed;
       this.music.volume = preset.volume;
       this.scene?.configure(preset);
+    });
+
+    let styles = untracked(this.settings.styles);
+    effect(() => {
+      const wanted = this.settings.styles();
+      if (wanted === styles) return;
+      styles = wanted;
+      this.timeline.tune(styles, this.clock.seconds);
     });
 
     this.studio.framesOnScreen = () => this.scene?.reading.frames;

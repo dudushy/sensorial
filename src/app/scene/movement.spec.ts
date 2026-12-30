@@ -25,7 +25,8 @@ describe('movimento do palco', () => {
     const sorted = [...levels].sort((a, b) => a - b);
     expect(sorted[0]).toBeGreaterThanOrEqual(0);
     expect(sorted[sorted.length - 1]).toBeLessThanOrEqual(1);
-    expect(sorted[Math.floor(sorted.length * 0.1)]).toBeLessThan(0.3);
+    // A mistura automática é animada: mesmo a parte mais calma tem dança.
+    expect(sorted[Math.floor(sorted.length * 0.1)]).toBeLessThan(0.42);
     expect(sorted[Math.floor(sorted.length * 0.9)]).toBeGreaterThan(0.75);
     const jumps = levels.slice(1).map((level, index) => Math.abs(level - levels[index]));
     expect(Math.max(...jumps)).toBeLessThan(0.13);
