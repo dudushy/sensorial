@@ -1,0 +1,99 @@
+/** Janela de medição: o que vier primeiro, quadros ou tempo. */
+const WINDOW = { frames: 60, least: 5, milliseconds: 2000 };
+/**
+ * Mais que isto entre dois quadros não é lentidão: é aba escondida, ou janela coberta por
+ * outra, que o navegador desenha uma vez por segundo e ainda diz que está visível.
+ */
+const PAUSE_MILLISECONDS = 900;
+const SLOW_MILLISECONDS = 24;
+const USUAL_RHYTHM = 1000 / 60;
+
+/** Quadros da pausa que mede o ritmo da tela; os primeiros ainda esperam a placa de vídeo. */
+const PROBE = { frames: 12, ignored: 4 };
+/** Por quanto tempo vale a resposta da pausa. Na bateria, repetir demais seria um engasgo. */
+const VALID_MILLISECONDS = { slow: 30_000, limited: 300_000 };
+/** Tempo sem atraso até tentar gráficos melhores. */
+const SMOOTH_MILLISECONDS = 20_000;
+
+export type Verdict = 'slow' | 'smooth' | undefined;
+
+const median = (times: number[]): number => times.sort((a, b) => a - b)[times.length >> 1];
+
+/**
+ * Diz se o aparelho dá conta dos quadros. Quadro demorado nem sempre é falta de força: na
+ * bateria, muitos navegadores limitam a tela a 30 quadros por segundo, e baixar os gráficos
+ * não ajudaria. Na dúvida, o show para de desenhar por alguns quadros e mede o ritmo da tela.
+ */
+export class Pace {
+  /** Tempo do quadro do meio da última janela: um engasgo isolado não conta. */
+  typical = 0;
+  private last = 0;
+  private readonly times: number[] = [];
+  /** Tempo entre quadros que a tela permite. */
+  private rhythm = USUAL_RHYTHM;
+  private probe?: number[];
+  private validUntil = 0;
+  private smoothSince?: number;
+
+  /** Durante a medição da tela, nada deve ser desenhado. */
+  get probing(): boolean {
+    return !!this.probe;
+  }
+
+  /** Chamar a cada quadro. `loading` é quando o tempo do quadro não diz nada. */
+  record(now: number, loading: boolean): Verdict {
+    const elapsed = now - this.last;
+    this.last = now;
+    if (loading || elapsed > PAUSE_MILLISECONDS) {
+      this.reset();
+      return undefined;
+    }
+    if (this.probe) {
+      this.measureRhythm(now, elapsed);
+      return undefined;
+    }
+
+    this.times.push(elapsed);
+    const total = this.times.reduce((sum, time) => sum + time, 0);
+    const enough = this.times.length >= WINDOW.least && total >= WINDOW.milliseconds;
+    if (this.times.length < WINDOW.frames && !enough) return undefined;
+    this.typical = median(this.times);
+    this.times.length = 0;
+
+    if (now >= this.validUntil) this.rhythm = USUAL_RHYTHM;
+    if (this.isSlow()) {
+      this.smoothSince = undefined;
+      if (now < this.validUntil) return 'slow';
+      this.probe = [];
+      return undefined;
+    }
+    if (this.typical > this.rhythm * 1.15) this.smoothSince = undefined;
+    else this.smoothSince ??= now;
+    if (this.smoothSince === undefined || now - this.smoothSince < SMOOTH_MILLISECONDS) {
+      return undefined;
+    }
+    this.smoothSince = undefined;
+    return 'smooth';
+  }
+
+  /** Recomeça a contar, como depois de mudar os gráficos. O ritmo da tela continua valendo. */
+  reset(): void {
+    this.times.length = 0;
+    this.probe = undefined;
+    this.smoothSince = undefined;
+  }
+
+  private isSlow(): boolean {
+    return this.typical > Math.max(SLOW_MILLISECONDS, this.rhythm * 1.25);
+  }
+
+  /** Se for lentidão mesmo, a próxima janela confirma: o atraso pode ter acabado agora. */
+  private measureRhythm(now: number, elapsed: number): void {
+    const probe = this.probe!;
+    probe.push(elapsed);
+    if (probe.length < PROBE.frames) return;
+    this.probe = undefined;
+    this.rhythm = median(probe.slice(PROBE.ignored));
+    this.validUntil = now + VALID_MILLISECONDS[this.isSlow() ? 'slow' : 'limited'];
+  }
+}

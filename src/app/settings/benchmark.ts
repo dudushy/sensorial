@@ -1,6 +1,6 @@
 /**
- * Mede a placa de vídeo com um cálculo pesado em uma imagem fora da tela. Leva menos
- * de um décimo de segundo e pega o que o nome não conta: economia de energia, placa
+ * Mede a placa de vídeo com um cálculo pesado em uma imagem fora da tela. Leva até um
+ * terço de segundo, uma vez, e pega o que o nome não conta: economia de energia, placa
  * integrada em uso, navegador que esconde o modelo.
  */
 
@@ -8,8 +8,11 @@ const SIDE = 512;
 const LOOPS = 64;
 /** Contas por pixel em cada volta do laço, por alto. Só a proporção importa. */
 const OPERATIONS = 12;
-/** Placa parada demora a acelerar: insiste por este tempo e fica com a melhor marca. */
-const BUDGET_MILLISECONDS = 70;
+/**
+ * Placa parada demora a acelerar: insiste e fica com a melhor marca. Uma RTX 4060 em repouso
+ * passa quase 200 ms marcando um décimo da força que tem.
+ */
+export const PATIENCE = { brief: 70, long: 300 } as const;
 /** Uma rodada mais curta que isto erra muito; mais longa, desperdiça o tempo. */
 const ROUND_MILLISECONDS = 8;
 const MOST_DRAWS = 1024;
@@ -28,8 +31,15 @@ void main() {
   color = v;
 }`;
 
-/** Força aproximada, em bilhões de contas por segundo; `undefined` se não deu para medir. */
-export function measurePower(gl: WebGL2RenderingContext): number | undefined {
+/**
+ * Força aproximada, em bilhões de contas por segundo; `undefined` se não deu para medir.
+ * Para antes do prazo se a marca já chegou a `enough`.
+ */
+export function measurePower(
+  gl: WebGL2RenderingContext,
+  milliseconds: number,
+  enough: number,
+): number | undefined {
   const program = gl.createProgram();
   for (const [type, source] of [
     [gl.VERTEX_SHADER, VERTEX],
@@ -74,6 +84,6 @@ export function measurePower(gl: WebGL2RenderingContext): number | undefined {
     const elapsed = time(draws);
     if (elapsed > 0) best = Math.max(best, (draws * work) / elapsed);
     if (elapsed < ROUND_MILLISECONDS) draws = Math.min(MOST_DRAWS, draws * 2);
-  } while (performance.now() - start < BUDGET_MILLISECONDS);
+  } while (best < enough && performance.now() - start < milliseconds);
   return best && !gl.isContextLost() ? best : undefined;
 }

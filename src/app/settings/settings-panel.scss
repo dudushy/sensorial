@@ -20,6 +20,15 @@
   row-gap: calc(var(--shy-responsive-unit) * 3);
 }
 
+.reading {
+  margin-top: 0;
+  margin-right: 0;
+  margin-bottom: 0;
+  margin-left: 0;
+  font-size: var(--shy-text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
 .label {
   font-size: var(--shy-text-sm);
 }

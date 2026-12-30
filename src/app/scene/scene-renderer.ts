@@ -9,7 +9,7 @@ import {
   WebGLRenderer,
 } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { GRAPHICS, Preset, Quality } from '../settings/graphics';
+import { Definition, Preset, Quality, Rendering, renderingOf } from '../settings/graphics';
 import { Random } from '../show/random';
 import { ShowClock, Timeline } from '../show/timeline';
 import { Ambience } from './ambience';
@@ -25,25 +25,15 @@ import {
 } from './character-model';
 import { setDetail } from './geometry';
 import { Look } from './looks';
+import { Pace } from './pace';
 import { Pipeline } from './pipeline';
 import { clearSurfaces, loadSurfaces, surfaceUniforms } from './surfaces';
 import { StageLights } from './stage-lights';
 
 const FIELD_OF_VIEW = 24;
 
-/**
- * Aparelho lento: a cada janela de quadros abaixo do aceitável, reduz a resolução. Vale o
- * quadro do meio da janela, para um engasgo isolado não contar.
- */
-const QUALITY = {
-  frames: 60,
-  milliseconds: 2000,
-  slowMilliseconds: 24,
-  step: [0.6, 0.85],
-  min: 0.45,
-} as const;
-/** Mais que isto entre dois quadros é aba escondida, não lentidão. */
-const PAUSE_MILLISECONDS = 5000;
+/** Aparelho lento: a cada janela de quadros abaixo do aceitável, reduz a resolução. */
+const QUALITY = { step: [0.6, 0.85], min: 0.45 } as const;
 /** Abaixo desta resolução, é melhor descer o nível dos gráficos. */
 const LOWER_LEVEL_BELOW = 0.7;
 
@@ -60,7 +50,7 @@ const BLINK_SECONDS = 0.35;
 
 /** Desenha o show em 3D, quadro a quadro. Uma unidade da cena vale um pixel da tela. */
 export class SceneRenderer {
-  private readonly renderer: WebGLRenderer;
+  private renderer: WebGLRenderer;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(FIELD_OF_VIEW);
   private readonly resizeObserver = new ResizeObserver(() => this.resize());
@@ -77,42 +67,37 @@ export class SceneRenderer {
   private stage!: StageLights;
   private pipeline!: Pipeline;
   private level: Quality;
+  private definition: Definition;
+  private graphics: Rendering;
+  /** Se a tela atual tem antisserrilhado; só dá para escolher ao criá-la. */
+  private antialias: boolean;
   /** Fração da resolução, reduzida quando os quadros atrasam. */
   private quality = 1;
-  private lastFrame = 0;
-  private readonly frameTimes: number[] = [];
+  private retriedResolution = false;
+  private readonly pace = new Pace();
+  private drawn = 0;
   /** Quem espera para entrar e ainda não tem malha. */
   private pending: number[] = [];
 
   constructor(
-    private readonly canvas: HTMLCanvasElement,
+    private canvas: HTMLCanvasElement,
     private readonly clock: ShowClock,
     private readonly timeline: Timeline,
     private readonly random: Random,
     preset: Preset,
     /** Quadros lentos: devolve se o nível dos gráficos vai baixar. */
     private readonly onSlow: () => boolean,
+    /** Quadros com folga: o nível dos gráficos pode subir. */
+    private readonly onSmooth: () => void,
     /** Defeito que deixaria a tela preta: quem chama mostra o motivo. */
     private readonly onFailure: (reason: string) => void,
   ) {
-    this.renderer = new WebGLRenderer({
-      canvas,
-      // Fora do nível baixo, ou não faz falta (HDR tem o próprio) ou pesa demais.
-      antialias: preset.quality === 'low',
-      powerPreference: 'high-performance',
-    });
-    this.renderer.setClearColor('#000000');
-    this.renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
-      const logs = [vertex, fragment].map((shader) => gl.getShaderInfoLog(shader));
-      const reason = [...logs, gl.getProgramInfoLog(program)].filter(Boolean).join(' ');
-      this.fail(`Shader: ${reason || `erro ${gl.getError()}`}`);
-    };
-    canvas.addEventListener('webglcontextlost', () => this.fail('A placa de vídeo parou.'));
-    canvas.addEventListener('webglcontextrestored', () => onFailure(''));
-    this.renderer.toneMapping = NeutralToneMapping;
-    this.renderer.toneMappingExposure = 0.95;
-    this.addLights();
     this.level = preset.quality;
+    this.definition = preset.definition;
+    this.graphics = renderingOf(this.level, this.definition);
+    this.antialias = this.graphics.antialias;
+    this.renderer = this.createRenderer();
+    this.addLights();
 
     this.width = canvas.clientWidth || innerWidth;
     this.height = canvas.clientHeight || innerHeight;
@@ -121,6 +106,50 @@ export class SceneRenderer {
     this.choreographer = new Choreographer(random, timeline, this.width, this.height);
     this.build();
     this.configure(preset);
+  }
+
+  private createRenderer(): WebGLRenderer {
+    const { canvas, antialias } = this;
+    const renderer = new WebGLRenderer({
+      canvas,
+      antialias,
+      powerPreference: 'high-performance',
+    });
+    renderer.setClearColor('#000000');
+    renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
+      const logs = [vertex, fragment].map((shader) => gl.getShaderInfoLog(shader));
+      const reason = [...logs, gl.getProgramInfoLog(program)].filter(Boolean).join(' ');
+      this.fail(`Shader: ${reason || `erro ${gl.getError()}`}`);
+    };
+    canvas.addEventListener('webglcontextlost', () => {
+      // Uma tela que já foi trocada pode parar em paz.
+      if (canvas === this.canvas) this.fail('A placa de vídeo parou.');
+    });
+    canvas.addEventListener('webglcontextrestored', () => this.onFailure(''));
+    renderer.toneMapping = NeutralToneMapping;
+    renderer.toneMappingExposure = 0.95;
+    return renderer;
+  }
+
+  /** Troca a tela por outra, com ou sem antisserrilhado. A dança continua de onde estava. */
+  private replaceCanvas(): void {
+    const { canvas, renderer } = this;
+    this.antialias = this.graphics.antialias;
+    this.canvas = canvas.cloneNode() as HTMLCanvasElement;
+    this.scene.environment?.dispose();
+    this.scene.environment = null;
+    renderer.dispose();
+    renderer.forceContextLoss();
+    this.renderer = this.createRenderer();
+    canvas.replaceWith(this.canvas);
+    this.resizeObserver.disconnect();
+    this.resizeObserver.observe(this.canvas);
+  }
+
+  /** Quadros desenhados até agora e tamanho real da imagem, para os ajustes. */
+  get reading(): { frames: number; width: number; height: number } {
+    const { width, height } = this.canvas;
+    return { frames: this.drawn, width, height };
   }
 
   private fail(reason: string): void {
@@ -134,12 +163,16 @@ export class SceneRenderer {
   }
 
   /** Aplica os ajustes sem interromper a dança. */
-  configure({ quality, density }: Preset): void {
+  configure({ quality, definition, density }: Preset): void {
     this.ambience.density = density;
     this.choreographer.density = density;
-    if (quality === this.level) return;
+    if (quality === this.level && definition === this.definition) return;
     this.level = quality;
+    this.definition = definition;
+    this.graphics = renderingOf(quality, definition);
     this.quality = 1;
+    this.retriedResolution = false;
+    this.pace.reset();
     this.build();
     this.applySize();
   }
@@ -161,7 +194,14 @@ export class SceneRenderer {
   }
 
   private readonly tick = (now: number): void => {
-    this.adaptQuality(now);
+    // Com uma malha montada a cada quadro, o tempo não diz nada.
+    const verdict = this.pace.record(now, this.pending.length > CROWDED);
+    if (this.pace.probing) {
+      this.frame = requestAnimationFrame(this.tick);
+      return;
+    }
+    if (verdict === 'slow') this.slowDown();
+    if (verdict === 'smooth') this.speedUp();
     try {
       this.draw();
     } catch (error) {
@@ -194,19 +234,21 @@ export class SceneRenderer {
 
   /** Monta o que depende do nível dos gráficos. Quem está em cena é refeito na hora. */
   private build(): void {
-    const graphics = GRAPHICS[this.level];
+    const { graphics } = this;
     this.clearModels();
     clearSpecies();
     clearAccessories();
     setDetail(graphics.detail);
+    this.pipeline?.dispose();
+    this.stage?.dispose();
+    // Em HDR, quem suaviza as bordas é a própria cena, e a tela não importa.
+    if (!graphics.hdr && graphics.antialias !== this.antialias) this.replaceCanvas();
     this.ambience.build(graphics);
     if (graphics.cinematic) {
       // Sem os mapas o show continua, só com menos detalhe.
       loadSurfaces(this.renderer).catch((error) => console.warn('Sem mapas de textura.', error));
     } else clearSurfaces();
     if (!graphics.economy && !this.scene.environment) this.addEnvironment();
-    this.pipeline?.dispose();
-    this.stage?.dispose();
 
     this.renderer.shadowMap.enabled = graphics.shadowSize > 0;
     this.key.castShadow = graphics.shadowSize > 0;
@@ -235,30 +277,28 @@ export class SceneRenderer {
     this.models.clear();
   }
 
-  private adaptQuality(now: number): void {
-    const { frameTimes } = this;
-    const elapsed = now - this.lastFrame;
-    this.lastFrame = now;
-    // Com uma malha montada a cada quadro, ou na volta de uma pausa, o tempo não diz nada.
-    const loading = this.pending.length > CROWDED;
-    if (loading || elapsed > PAUSE_MILLISECONDS) {
-      frameTimes.length = 0;
-      return;
-    }
-    frameTimes.push(elapsed);
-    const total = frameTimes.reduce((sum, time) => sum + time, 0);
-    const enough = frameTimes.length >= 5 && total >= QUALITY.milliseconds;
-    if (frameTimes.length < QUALITY.frames && !enough) return;
-
-    const typical = frameTimes.sort((a, b) => a - b)[frameTimes.length >> 1];
-    frameTimes.length = 0;
-    if (typical <= QUALITY.slowMilliseconds) return;
-    if (this.quality < LOWER_LEVEL_BELOW && this.onSlow()) return;
-    if (this.quality <= QUALITY.min) return;
+  /** Quadros atrasados: primeiro cai a resolução, depois o nível, se estiver no automático. */
+  private slowDown(): void {
+    const { adaptive } = this.graphics;
+    if ((!adaptive || this.quality < LOWER_LEVEL_BELOW) && this.onSlow()) return;
+    if (!adaptive || this.quality <= QUALITY.min) return;
     // Quanto mais atrasado, maior o corte: não espera várias rodadas travado.
     const [least, most] = QUALITY.step;
-    const step = Math.min(most, Math.max(least, Math.sqrt(16.7 / typical)));
+    const step = Math.min(most, Math.max(least, Math.sqrt(16.7 / this.pace.typical)));
     this.quality = Math.max(QUALITY.min, this.quality * step);
+    this.applySize();
+  }
+
+  /** Folga por um bom tempo: devolve a resolução, uma vez por nível, e depois sobe o nível. */
+  private speedUp(): void {
+    if (this.quality === 1) {
+      this.onSmooth();
+      return;
+    }
+    // Na TV, o corte é o que mantém o show fluido.
+    if (this.retriedResolution || this.graphics.economy) return;
+    this.retriedResolution = true;
+    this.quality = 1;
     this.applySize();
   }
 
@@ -274,13 +314,13 @@ export class SceneRenderer {
 
   private applySize(): void {
     const { width, height, camera, renderer, key } = this;
-    const { maxPixels, maxPixelRatio } = GRAPHICS[this.level];
+    const { maxPixels, maxPixelRatio, scale } = this.graphics;
     const ratio = Math.min(
       devicePixelRatio || 1,
       maxPixelRatio,
       Math.sqrt(maxPixels / (width * height)),
     );
-    renderer.setPixelRatio(ratio * this.quality);
+    renderer.setPixelRatio(ratio * scale * this.quality);
     renderer.setSize(width, height, false);
 
     const distance = height / 2 / Math.tan((FIELD_OF_VIEW * Math.PI) / 360);
@@ -315,7 +355,7 @@ export class SceneRenderer {
     this.key.intensity = HOUSE.key * stage.houseLight;
     this.rim.intensity = HOUSE.rim * stage.houseLight;
     this.sky.intensity = HOUSE.sky * stage.houseLight;
-    const studio = GRAPHICS[this.level].cinematic ? CINEMATIC_ENVIRONMENT : HOUSE.environment;
+    const studio = this.graphics.cinematic ? CINEMATIC_ENVIRONMENT : HOUSE.environment;
     scene.environmentIntensity = studio * stage.houseLight;
     scene.environmentRotation.y = seconds * 0.06;
   }
@@ -336,13 +376,14 @@ export class SceneRenderer {
     }
     this.updateLights(seconds);
     this.pipeline.render(seconds);
+    this.drawn++;
   }
 
   private place(performer: Performer, order: number, seconds: number): void {
     const { look, pose, size } = performer;
     let model = this.models.get(look);
     if (!model) {
-      model = new CharacterModel(look, GRAPHICS[this.level]);
+      model = new CharacterModel(look, this.graphics);
       this.models.set(look, model);
       this.scene.add(model.root);
     }

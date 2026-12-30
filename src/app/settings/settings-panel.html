@@ -1,5 +1,6 @@
 <shy-card>
   <div class="fields">
+    <p class="reading">{{ performance() }}</p>
     <div class="field">
       <span class="label">{{ qualityLabel() }}</span>
       <shy-segmented
@@ -15,6 +16,20 @@
         <shy-segmented-item value="medium">Médio</shy-segmented-item>
         <shy-segmented-item value="high">Alto</shy-segmented-item>
         <shy-segmented-item value="ultra">Ultra</shy-segmented-item>
+      </shy-segmented>
+    </div>
+    <div class="field">
+      <span class="label">{{ definitionLabel() }}</span>
+      <shy-segmented
+        label="Definição"
+        size="sm"
+        block
+        [value]="definition()"
+        (valueChange)="setDefinition($event)"
+      >
+        <shy-segmented-item value="auto">Auto</shy-segmented-item>
+        <shy-segmented-item value="low">Baixa</shy-segmented-item>
+        <shy-segmented-item value="high">Alta</shy-segmented-item>
       </shy-segmented>
     </div>
     @for (level of levels(); track level.key) {

@@ -1,7 +1,11 @@
-import { measurePower } from './benchmark';
+import { PATIENCE, measurePower } from './benchmark';
 
 export const QUALITIES = ['minimal', 'low', 'medium', 'high', 'ultra'] as const;
 export type Quality = (typeof QUALITIES)[number];
+
+/** Nitidez da imagem, separada dos efeitos. */
+export const DEFINITIONS = ['auto', 'low', 'high'] as const;
+export type Definition = (typeof DEFINITIONS)[number];
 
 /** O que cada nível de gráficos liga. */
 export interface Graphics {
@@ -98,6 +102,40 @@ export const GRAPHICS: Record<Quality, Graphics> = {
   },
 };
 
+/** Um nível de gráficos com a nitidez aplicada. */
+export interface Rendering extends Graphics {
+  /** Fração da resolução. */
+  scale: number;
+  /** Antisserrilhado da própria tela, para os níveis sem HDR. */
+  antialias: boolean;
+  /** Pode baixar a resolução se os quadros atrasarem. */
+  adaptive: boolean;
+}
+
+/** Alta: resolução cheia e bordas lisas, sempre. Baixa: imagem menor e sem antisserrilhado. */
+export function renderingOf(quality: Quality, definition: Definition): Rendering {
+  const graphics = GRAPHICS[quality];
+  if (definition === 'high') {
+    return {
+      ...graphics,
+      maxPixels: 3840 * 2160,
+      maxPixelRatio: 2,
+      samples: Math.max(4, graphics.samples),
+      scale: 1,
+      antialias: !graphics.hdr,
+      adaptive: false,
+    };
+  }
+  const low = definition === 'low';
+  return {
+    ...graphics,
+    samples: low ? 0 : graphics.samples,
+    scale: low ? 0.6 : 1,
+    antialias: !low && quality === 'low',
+    adaptive: true,
+  };
+}
+
 export interface Device {
   /** Nome da placa de vídeo, quando o navegador conta. */
   gpu: string;
@@ -116,6 +154,7 @@ export interface Device {
 
 export interface Preset {
   quality: Quality;
+  definition: Definition;
   volume: number;
   speed: number;
   density: number;
@@ -128,7 +167,10 @@ const STRONG_GPU = /rtx|gtx 1[06]|radeon (rx|pro)|apple m\d|arc\W*a\d/i;
 
 /** Lê o que o navegador conta sobre o aparelho. */
 export function readDevice(): Device {
-  const gl = document.createElement('canvas').getContext('webgl2');
+  // A mesma preferência do show: notebook com duas placas tem que medir a que vai desenhar.
+  const gl = document
+    .createElement('canvas')
+    .getContext('webgl2', { powerPreference: 'high-performance' });
   const info = gl?.getExtension('WEBGL_debug_renderer_info');
   const { userAgent, hardwareConcurrency, maxTouchPoints } = navigator;
   const device: Device = {
@@ -136,7 +178,6 @@ export function readDevice(): Device {
     cores: hardwareConcurrency || 4,
     memory: (navigator as Navigator & { deviceMemory?: number }).deviceMemory,
     maxTextureSize: gl ? Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) : 0,
-    power: gl ? measurePower(gl) : undefined,
     screenPixels: screen.width * screen.height * (devicePixelRatio || 1) ** 2,
     // O iPad se apresenta como Mac, mas tem tela de toque.
     mobile:
@@ -145,18 +186,21 @@ export function readDevice(): Device {
     tv: /\bTV\b|SmartTV|Tizen|Web0S|webOS|BRAVIA|AFT[A-Z]|CrKey|GoogleTV/i.test(userAgent),
     reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
   };
+  // TV e celular não têm placa que demore a acelerar, e já abrem mais devagar.
+  const patience = device.tv || device.mobile ? PATIENCE.brief : PATIENCE.long;
+  if (gl) device.power = measurePower(gl, patience, POWER.ultra);
   gl?.getExtension('WEBGL_lose_context')?.loseContext();
   return device;
 }
 
 /** Escolhe gráficos, volume, velocidade e densidade para o aparelho. */
-export function recommend(device: Device): Preset {
-  const quality = recommendQuality(device);
+export function recommend(device: Device, quality = recommendQuality(device)): Preset {
   const density =
     { minimal: 0.5, low: 0.6, medium: 1, high: 1.3, ultra: 1.5 }[quality] *
     (device.mobile ? 0.85 : 1);
   return {
     quality,
+    definition: 'auto',
     density: Math.round(density * 20) / 20,
     // Alto-falante de celular é fraco; o da TV enche a sala.
     volume: device.tv ? 0.6 : device.mobile ? 0.9 : 0.75,
@@ -188,4 +232,46 @@ function recommendQuality(device: Device): Quality {
   // Celular esquenta e perde força depois de alguns minutos.
   if (mobile || !atLeast('high', strong && cores >= 6)) return 'medium';
   return maxTextureSize >= 16_384 && atLeast('ultra', false) ? 'ultra' : 'high';
+}
+
+/**
+ * Até onde o automático pode subir se sobrar folga: a medição da abertura às vezes erra para
+ * menos. TV fica onde está, e celular esquenta. O ultra só entra pela medição.
+ */
+export function highestQuality(device: Device): Quality {
+  const start = recommendQuality(device);
+  if (device.tv || SOFTWARE_GPU.test(device.gpu)) return start;
+  const top = device.mobile ? 'medium' : 'high';
+  return QUALITIES.indexOf(top) > QUALITIES.indexOf(start) ? top : start;
+}
+
+/** Nível automático durante o show: desce se não der conta, e volta a subir com cuidado. */
+export class AutomaticQuality {
+  quality: Quality;
+  private readonly highest: Quality;
+  /** Uma segunda chance por nível, para não ficar trocando sem parar. */
+  private readonly retried = new Set<Quality>();
+
+  constructor(device: Device) {
+    this.quality = recommendQuality(device);
+    this.highest = highestQuality(device);
+  }
+
+  /** Devolve se desceu. */
+  lower(): boolean {
+    const level = QUALITIES.indexOf(this.quality);
+    if (!level) return false;
+    this.quality = QUALITIES[level - 1];
+    return true;
+  }
+
+  /** Devolve se subiu. */
+  raise(): boolean {
+    const level = QUALITIES.indexOf(this.quality);
+    const next = QUALITIES[level + 1];
+    if (level >= QUALITIES.indexOf(this.highest) || this.retried.has(next)) return false;
+    this.retried.add(next);
+    this.quality = next;
+    return true;
+  }
 }

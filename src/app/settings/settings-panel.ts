@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, computed, inject, output } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 import {
   ButtonComponent,
   CardComponent,
@@ -7,7 +16,7 @@ import {
   SegmentedItemComponent,
   SliderComponent,
 } from '@shyland-dev/ui';
-import { QUALITIES, Quality } from './graphics';
+import { DEFINITIONS, QUALITIES, Quality } from './graphics';
 import { LIMITS, Level, Settings } from './settings';
 
 const QUALITY_NAMES: Record<Quality, string> = {
@@ -17,6 +26,15 @@ const QUALITY_NAMES: Record<Quality, string> = {
   high: 'alto',
   ultra: 'ultra',
 };
+const READ_EVERY_MILLISECONDS = 500;
+
+/** Quadros desenhados desde o começo e tamanho da imagem. */
+export interface Reading {
+  frames: number;
+  width: number;
+  height: number;
+}
+
 const LEVELS: { key: Level; label: string }[] = [
   { key: 'volume', label: 'Volume' },
   { key: 'speed', label: 'Velocidade' },
@@ -40,12 +58,19 @@ const LEVELS: { key: Level; label: string }[] = [
 })
 export class SettingsPanel {
   readonly closed = output();
+  readonly reading = input.required<() => Reading | undefined>();
+  /** Só é medido com os ajustes abertos. */
+  protected readonly performance = signal('Medindo…');
   protected readonly settings = inject(Settings);
   protected readonly quality = computed(() => this.settings.choices().quality ?? 'auto');
   protected readonly qualityLabel = computed(() =>
     this.quality() === 'auto'
       ? `Gráficos: automático (${QUALITY_NAMES[this.settings.current().quality]})`
       : 'Gráficos',
+  );
+  protected readonly definition = computed(() => this.settings.current().definition);
+  protected readonly definitionLabel = computed(() =>
+    this.definition() === 'auto' ? 'Definição: automática' : 'Definição',
   );
   protected readonly levels = computed(() => {
     const [choices, current] = [this.settings.choices(), this.settings.current()];
@@ -59,6 +84,28 @@ export class SettingsPanel {
   });
 
   protected readonly percent = (value: number): string => `${value}%`;
+
+  constructor() {
+    let last: { at: number; frames: number } | undefined;
+    const timer = setInterval(() => {
+      const reading = this.reading()();
+      if (!reading) return;
+      const { frames, width, height } = reading;
+      const at = performance.now();
+      if (last) {
+        const rate = Math.round(((frames - last.frames) * 1000) / (at - last.at));
+        this.performance.set(`${rate} FPS · ${width} × ${height}`);
+      }
+      last = { at, frames };
+    }, READ_EVERY_MILLISECONDS);
+    inject(DestroyRef).onDestroy(() => clearInterval(timer));
+  }
+
+  protected setDefinition(value: string | undefined): void {
+    const definition = DEFINITIONS.find((name) => name === value);
+    if (definition && definition !== 'auto') this.settings.choose({ definition });
+    else this.settings.automate('definition');
+  }
 
   protected setQuality(value: string | undefined): void {
     const quality = QUALITIES.find((name) => name === value);

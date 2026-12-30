@@ -29,6 +29,7 @@ const IGNORED_KEYS = ['Escape', 'Tab', 'Shift', 'Control', 'Alt', 'Meta'];
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '[class.idle]': '!controlsVisible()',
+    '(document:pointerdown)': 'closeSettingsOutside($event)',
     '(document:pointerup)': 'wake($event)',
     '(document:pointermove)': 'showControls()',
     '(document:keydown)': 'wakeByKey($event)',
@@ -51,6 +52,8 @@ export class App {
   );
   private scene?: SceneRenderer;
   private hideTimer = 0;
+  /** O toque que fecha os ajustes só fecha: não começa o show nem abre a tela cheia. */
+  private closingTouch = false;
   private wakeLock?: WakeLockSentinel;
 
   /** O navegador só libera som e tela cheia depois do primeiro toque ou tecla. */
@@ -61,6 +64,7 @@ export class App {
   protected readonly controlsVisible = signal(true);
   protected readonly settingsOpen = signal(false);
   protected readonly fullscreen = signal(false);
+  protected readonly reading = () => this.scene?.reading;
   protected readonly canFullscreen = document.fullscreenEnabled;
 
   constructor() {
@@ -98,6 +102,7 @@ export class App {
         this.random,
         this.settings.current(),
         () => this.settings.lowerAutomaticQuality(),
+        () => this.settings.raiseAutomaticQuality(),
         (reason) => this.failure.set(reason),
       );
     } catch (error) {
@@ -111,8 +116,17 @@ export class App {
     if (!IGNORED_KEYS.includes(event.key)) this.wake(event);
   }
 
+  /** Ao apertar, e não ao soltar: arrastar um controle até fora do painel não o fecha. */
+  protected closeSettingsOutside({ target }: Event): void {
+    this.closingTouch =
+      this.settingsOpen() &&
+      !(target instanceof Element && target.closest('.controls, sf-settings-panel'));
+    if (this.closingTouch) this.toggleSettings(false);
+  }
+
   protected wake(event: Event): void {
     this.showControls();
+    if (event.type === 'pointerup' && this.closingTouch) return;
     // Os botões e os ajustes têm a própria ação.
     if (event.target instanceof Element && event.target.closest('button, sf-settings-panel'))
       return;

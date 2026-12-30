@@ -1,5 +1,5 @@
 import { ShowClock } from '../show/timeline';
-import { Device, recommend } from './graphics';
+import { AutomaticQuality, Device, highestQuality, recommend, renderingOf } from './graphics';
 import { parseChoices } from './settings';
 
 const desktop: Device = {
@@ -50,12 +50,55 @@ describe('ajuste automático', () => {
   });
 });
 
+describe('automático durante o show', () => {
+  it('volta a subir quando sobra folga, com uma segunda chance por nível', () => {
+    const automatic = new AutomaticQuality({ ...desktop, power: 500 });
+    expect(automatic.quality).toBe('high');
+    automatic.lower();
+    automatic.lower();
+    expect(automatic.quality).toBe('low');
+    expect([automatic.raise(), automatic.raise(), automatic.raise()]).toEqual([true, true, false]);
+    expect(automatic.quality).toBe('high');
+    automatic.lower();
+    expect(automatic.raise()).toBe(false);
+    expect(automatic.quality).toBe('medium');
+  });
+
+  it('respeita o teto do aparelho', () => {
+    expect(highestQuality({ ...desktop, power: 8 })).toBe('high');
+    expect(highestQuality({ ...desktop, power: 2000 })).toBe('ultra');
+    expect(highestQuality({ ...desktop, power: 20, mobile: true })).toBe('medium');
+    expect(highestQuality({ ...desktop, gpu: 'Mali-G71', tv: true })).toBe('minimal');
+    expect(highestQuality({ ...desktop, gpu: 'Google SwiftShader' })).toBe('minimal');
+  });
+});
+
+describe('definição', () => {
+  it('alta suaviza as bordas em todos os níveis e não baixa a resolução', () => {
+    for (const quality of ['minimal', 'low', 'medium', 'high', 'ultra'] as const) {
+      const { hdr, antialias, samples, adaptive, scale } = renderingOf(quality, 'high');
+      expect(hdr ? samples >= 4 : antialias).toBe(true);
+      expect([adaptive, scale]).toEqual([false, 1]);
+    }
+  });
+
+  it('baixa desenha menor e sem antisserrilhado', () => {
+    const { antialias, samples, scale } = renderingOf('high', 'low');
+    expect([antialias, samples]).toEqual([false, 0]);
+    expect(scale).toBeLessThan(1);
+  });
+});
+
 describe('escolhas guardadas', () => {
   it('lê o que é válido e ignora o resto', () => {
-    expect(parseChoices('{"quality":"high","volume":0.4,"speed":99,"density":"x"}')).toEqual({
+    expect(
+      parseChoices('{"quality":"high","definition":"high","volume":0.4,"speed":99,"density":"x"}'),
+    ).toEqual({
       quality: 'high',
+      definition: 'high',
       volume: 0.4,
     });
+    expect(parseChoices('{"definition":"4k"}')).toEqual({});
     for (const text of [null, '', 'null', '[]', '{quebrado']) {
       expect(parseChoices(text)).toEqual({});
     }

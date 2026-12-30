@@ -46,6 +46,6 @@
   </div>
 
   @if (settingsOpen()) {
-    <sf-settings-panel class="settings" (closed)="toggleSettings(false)" />
+    <sf-settings-panel class="settings" [reading]="reading" (closed)="toggleSettings(false)" />
   }
 </main>

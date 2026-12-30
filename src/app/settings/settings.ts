@@ -1,5 +1,14 @@
 import { Service, computed, effect, signal } from '@angular/core';
-import { Preset, QUALITIES, Quality, readDevice, recommend } from './graphics';
+import {
+  AutomaticQuality,
+  DEFINITIONS,
+  Definition,
+  Preset,
+  QUALITIES,
+  Quality,
+  readDevice,
+  recommend,
+} from './graphics';
 
 /** Nome antigo do site, para não perder os ajustes de quem já usava. */
 const STORAGE_KEY = 'sensorial-fruits-settings';
@@ -26,6 +35,9 @@ export function parseChoices(text: string | null): Choices {
   if (QUALITIES.includes(saved['quality'] as Quality)) {
     choices.quality = saved['quality'] as Quality;
   }
+  if (DEFINITIONS.includes(saved['definition'] as Definition)) {
+    choices.definition = saved['definition'] as Definition;
+  }
   for (const level of Object.keys(LIMITS) as Level[]) {
     const value = saved[level];
     const { min, max } = LIMITS[level];
@@ -37,12 +49,16 @@ export function parseChoices(text: string | null): Choices {
 /** Ajustes do show: automáticos pelo aparelho, a menos que a pessoa escolha. */
 @Service()
 export class Settings {
-  private readonly automatic = signal<Preset>(recommend(readDevice()));
+  private readonly device = readDevice();
+  private readonly automaticQuality = new AutomaticQuality(this.device);
+  private readonly automatic = signal<Preset>(recommend(this.device));
   readonly choices = signal<Choices>(parseChoices(this.read()));
   readonly current = computed<Preset>(() => ({ ...this.automatic(), ...this.choices() }));
   readonly allAutomatic = computed(() => !Object.keys(this.choices()).length);
 
   constructor() {
+    // Para entender, pelo console, por que o automático escolheu um nível.
+    console.info('Gráficos automáticos:', this.automatic().quality, this.device);
     effect(() => {
       const text = JSON.stringify(this.choices());
       try {
@@ -73,14 +89,16 @@ export class Settings {
    * da pessoa não muda.
    */
   lowerAutomaticQuality(): boolean {
-    const preset = this.automatic();
-    const level = QUALITIES.indexOf(preset.quality);
-    if (!level || this.choices().quality) return false;
-    this.automatic.set({
-      ...preset,
-      quality: QUALITIES[level - 1],
-      density: preset.density * 0.8,
-    });
+    return !this.choices().quality && this.automaticQuality.lower() && this.applyAutomatic();
+  }
+
+  /** O aparelho está com folga: o automático sobe um nível, se ainda puder. */
+  raiseAutomaticQuality(): boolean {
+    return !this.choices().quality && this.automaticQuality.raise() && this.applyAutomatic();
+  }
+
+  private applyAutomatic(): true {
+    this.automatic.set(recommend(this.device, this.automaticQuality.quality));
     return true;
   }
 
