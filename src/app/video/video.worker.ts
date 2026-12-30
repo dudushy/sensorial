@@ -39,7 +39,8 @@ const PRESET: Preset = {
   scale: 1,
   volume: 1,
   speed: 1,
-  density: 1.5,
+  density: 0.7,
+  objects: 0.7,
 };
 /** Aqui ninguém cede: cada quadro demora o que precisar. */
 const TUNER: Tuner = {

@@ -11,6 +11,7 @@ import {
   Vector3,
   Vector4,
 } from 'three';
+import type { FloorLight } from '../show/direction';
 import { sliceDepth } from './depth';
 import { MAX_ACTORS } from './formations';
 import { FAR_SIZE, floorAt } from './stage';
@@ -58,11 +59,14 @@ export class StageFloor {
     private readonly scene: Scene,
     /** Placa fraca: uma luz só e piso liso. */
     simple: boolean,
+    /** Sombra dos pés. */
+    private readonly contact = 1,
   ) {
     this.root.renderOrder = -3;
     this.surface = new Mesh(this.geometry, floorMaterial(simple));
     this.shadows = new InstancedMesh(this.geometry, shadowMaterial(), MAX_ACTORS);
     this.shadows.renderOrder = 1;
+    this.shadows.visible = contact > 0;
     for (const mesh of [this.surface, this.shadows]) {
       mesh.frustumCulled = false;
       sliceDepth(mesh, () => 0);
@@ -89,6 +93,7 @@ export class StageFloor {
     accent: number,
     pools: readonly Pool[],
     feet: readonly Footing[],
+    light: FloorLight,
   ): void {
     this.root.visible = presence > 0.002;
     if (!this.root.visible) return;
@@ -99,19 +104,21 @@ export class StageFloor {
       0.75,
       0.52,
     );
-    uGlow.value.copy(this.glow).multiplyScalar(0.42 + 0.16 * accent);
+    uGlow.value.copy(this.glow).multiplyScalar((0.42 + 0.16 * accent) * light.glow);
     for (let index = 0; index < MAX_POOLS; index++) {
       const pool = pools[index];
       (uColors.value[index] as Color).set(0);
       if (!pool) continue;
       uPools.value[index].set(pool.x, 0, pool.radius, 0);
-      uColors.value[index].copy(pool.color).multiplyScalar(pool.power * (0.75 + 0.2 * accent));
+      uColors.value[index]
+        .copy(pool.color)
+        .multiplyScalar(pool.power * (0.75 + 0.2 * accent) * light.pools);
     }
 
     const { shadows, matrix, at } = this;
     shadows.count = Math.min(MAX_ACTORS, feet.length);
     const { uPresence: shade } = shadows.material.uniforms;
-    shade.value = presence;
+    shade.value = presence * this.contact;
     feet.slice(0, MAX_ACTORS).forEach(({ x, y, size, lift }, index) => {
       // Quanto mais alto o pulo, menor e mais fraca a sombra.
       const near = 1 / (1 + (lift / size) * 2.4);

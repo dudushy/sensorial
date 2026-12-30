@@ -3,8 +3,15 @@ import { detailOf, spread } from './geometry';
 
 /** Células do mapa de alturas usado em cada direção. */
 const GRID = 44;
-/** Quanto a oclusão escurece a cor, no máximo. */
-const STRENGTH = 0.72;
+/** Quanto a oclusão escurece a cor, no máximo; 0 desliga. */
+let strength = 0.72;
+
+export function setOcclusion(level: number): void {
+  strength = level;
+}
+
+/** Com o que uma malha é feita: se mudar, ela precisa ser refeita. */
+export const finishOf = (): string => `${detailOf()} ${strength}`;
 
 /** Malha leve pede menos direções: a conta é feita com o show no ar. */
 export const occlusionDirections = (): number => Math.round(48 * detailOf());
@@ -25,6 +32,7 @@ export function* occlusionSteps(
   geometries: BufferGeometry[],
   directions = 48,
 ): Generator<void, void> {
+  if (!strength) return;
   const parts = geometries.map((geometry) => ({
     points: geometry.getAttribute('position').array,
     normals: geometry.getAttribute('normal').array,
@@ -84,7 +92,7 @@ export function* occlusionSteps(
   parts.forEach(({ colors, count }, part) => {
     for (let index = 0; index < count; index++) {
       const visible = total[part][index] ? open[part][index] / total[part][index] : 1;
-      const light = 1 - STRENGTH * (1 - visible);
+      const light = 1 - strength * (1 - visible);
       colors.setXYZ(
         index,
         colors.getX(index) * light,

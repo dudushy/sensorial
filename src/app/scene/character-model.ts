@@ -21,12 +21,12 @@ import { sliceDepth } from './depth';
 import { EXPRESSIONS, Expression, FACE_REACH, createFaceTexture } from './faces';
 import { CHARACTERS, isEdible } from './cast';
 import { Character, Face } from './character';
-import { detailOf, frontRelief } from './geometry';
+import { frontRelief } from './geometry';
 import { follow, hasArms, swivel, trickNear } from './limbs';
 import { Look } from './looks';
 import { ArmPose, Motion, addMotion, isShift, motionShadow, trickShare } from './motion';
 import { feelOf, visageOf } from './natures';
-import { occlusionDirections, occlusionSteps } from './occlusion';
+import { finishOf, occlusionDirections, occlusionSteps } from './occlusion';
 import { settlePalette } from './palette';
 import { FOLIAGE, SkinGraphics, skinMaterial, trimSkin } from './skin';
 import { TONES } from './tones';
@@ -53,8 +53,8 @@ interface SpeciesParts {
   /** Altura do ponto mais baixo: é onde ele pisa. */
   sole: number;
   armed: boolean;
-  /** Detalhe com que as malhas foram feitas. */
-  fineness: number;
+  /** Detalhe e oclusão com que as malhas foram feitas. */
+  finish: string;
 }
 
 interface Anchor {
@@ -76,7 +76,7 @@ const building = new Map<number, Generator<void, SpeciesParts>>();
 export const isBuilt = (index: number): boolean => species.has(index);
 
 /** A malha já está pronta? Montar na hora da estreia engasga aparelho fraco. */
-export const isReady = (index: number): boolean => species.get(index)?.fineness === detailOf();
+export const isReady = (index: number): boolean => species.get(index)?.finish === finishOf();
 
 /** Malhas da espécie, montadas uma vez e usadas por todos os personagens dela. */
 export function speciesParts(index: number): SpeciesParts {
@@ -124,7 +124,7 @@ export function clearSpecies(): void {
 }
 
 function* buildSpecies(character: Character): Generator<void, SpeciesParts> {
-  const fineness = detailOf();
+  const finish = finishOf();
   const body = character.body();
   yield;
   const detail = character.detail();
@@ -158,7 +158,7 @@ function* buildSpecies(character: Character): Generator<void, SpeciesParts> {
     anchors,
     sole: Math.min(...parts.map(lowest)),
     armed: parts.some(hasArms),
-    fineness,
+    finish,
   };
 }
 
@@ -412,8 +412,7 @@ export class CharacterModel {
       );
     }
 
-    this.texture = createFaceTexture(look.face, graphics.economy ? 256 : 384);
-    if (graphics.economy) this.texture.anisotropy = 1;
+    this.texture = createFaceTexture(look.face, graphics.detail < 1 ? 384 : 512);
     const decal = {
       map: this.texture,
       transparent: true,

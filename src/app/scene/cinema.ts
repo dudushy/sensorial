@@ -61,8 +61,16 @@ export class CinemaPass extends Pass {
       }`,
     ),
   );
-  private readonly film = new FullScreenQuad(
-    material(
+  private readonly film: FullScreenQuad;
+
+  constructor(private readonly parts: { rays: boolean; lens: boolean; grain: boolean }) {
+    super();
+    this.film = new FullScreenQuad(this.filmMaterial());
+  }
+
+  private filmMaterial(): ShaderMaterial {
+    const { rays, lens, grain } = this.parts;
+    return material(
       {
         tDiffuse: { value: null },
         tShafts: { value: this.target.texture },
@@ -78,24 +86,32 @@ export class CinemaPass extends Pass {
       void main() {
         vec2 away = vUv - 0.5;
         float edge = dot(away, away);
-        vec2 spread = away * edge * 0.008;
+        vec2 spread = away * edge * ${lens ? '0.008' : '0.0'};
         vec3 color = vec3(
           texture2D(tDiffuse, vUv - spread).r,
           texture2D(tDiffuse, vUv).g,
           texture2D(tDiffuse, vUv + spread).b);
-        // Quatro vizinhos: a média desfaz a alternância de pixel em pixel dos raios.
+        ${
+          rays
+            ? `// Quatro vizinhos: a média desfaz a alternância de pixel em pixel dos raios.
         vec2 near = 0.5 / vec2(textureSize(tShafts, 0));
         vec3 shafts = texture2D(tShafts, vUv + near).rgb + texture2D(tShafts, vUv - near).rgb
           + texture2D(tShafts, vUv + vec2(near.x, -near.y)).rgb
           + texture2D(tShafts, vUv + vec2(-near.x, near.y)).rgb;
-        color += shafts * uSunColor * 0.00325;
-        color *= 1.0 - 0.5 * smoothstep(0.18, 0.62, edge);
-        float grain = hash(gl_FragCoord.xy + fract(uTime) * 91.0) - 0.5;
-        color += grain * (0.004 + 0.03 * sqrt(max(color.g, 0.0)) * (1.0 - min(color.g, 1.0)));
+        color += shafts * uSunColor * 0.00325;`
+            : ''
+        }
+        ${lens ? 'color *= 1.0 - 0.5 * smoothstep(0.18, 0.62, edge);' : ''}
+        ${
+          grain
+            ? `float grain = hash(gl_FragCoord.xy + fract(uTime) * 91.0) - 0.5;
+        color += grain * (0.004 + 0.03 * sqrt(max(color.g, 0.0)) * (1.0 - min(color.g, 1.0)));`
+            : ''
+        }
         gl_FragColor = vec4(max(color, 0.0), 1.0);
       }`,
-    ),
-  );
+    );
+  }
 
   override setSize(width: number, height: number): void {
     this.target.setSize(Math.ceil(width * SHAFT_SCALE), Math.ceil(height * SHAFT_SCALE));
@@ -109,7 +125,7 @@ export class CinemaPass extends Pass {
     const film = (this.film.material as ShaderMaterial).uniforms;
     const { color } = this.sun;
     // Tudo apagado: não há raio para calcular, e a cor zero já esconde o último.
-    if (color.r + color.g + color.b > 0.01) {
+    if (this.parts.rays && color.r + color.g + color.b > 0.01) {
       (this.shafts.material as ShaderMaterial).uniforms['tDiffuse'].value = readBuffer.texture;
       renderer.setRenderTarget(this.target);
       this.shafts.render(renderer);

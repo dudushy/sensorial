@@ -205,7 +205,7 @@ export class StageLights {
     private readonly random: Random,
     count: number,
     shadowSize: number,
-    cinematic = false,
+    { fog = false, flares = true } = {},
   ) {
     this.back.renderOrder = -2;
     this.lens.renderOrder = 2000;
@@ -226,7 +226,7 @@ export class StageLights {
       light.shadow.intensity = 0.72;
       light.shadow.bias = -0.0008;
       light.shadow.normalBias = 1.5;
-      const beam = new Mesh(this.plane, beamMaterial(cinematic));
+      const beam = new Mesh(this.plane, beamMaterial(fog));
       beam.frustumCulled = false;
       sliceDepth(beam, () => 0);
       this.back.add(beam);
@@ -246,7 +246,8 @@ export class StageLights {
       mesh.setColorAt(0, this.tint);
       this.lens.add(mesh);
     }
-    if (cinematic) {
+    this.flares.visible = this.ghosts.visible = flares;
+    if (fog) {
       this.dust = dustMotes(random);
       this.lens.add(this.dust.points);
     }

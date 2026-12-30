@@ -68,13 +68,27 @@ const STAGE_ENSEMBLES: readonly Ensemble[] = [
   ...(['unison', 'mirror', 'unison', 'partners', 'canon', 'callAndResponse'] as const),
 ];
 
-/** Quanto do show é de pé no chão do palco; o resto flutua pela tela. */
+/** Chance de cada dança ser de pé no palco; nas outras, o grupo flutua e dá cambalhotas. */
 const STAGE_SHARE: Record<DanceStyle, number> = {
-  party: 0.62,
-  tango: 1,
-  waltz: 0.85,
-  ballet: 0.85,
+  party: 0.36,
+  tango: 0.8,
+  waltz: 0.55,
+  ballet: 0.55,
 };
+/** A parte da música também pesa: a explosão pede voo, e a estrofe, passos no chão. */
+const STAGE_MOOD: Partial<Record<Role, number>> = {
+  verse: 1.25,
+  bridge: 1.25,
+  drop: 0.6,
+  break: 0.6,
+  intro: 0.7,
+};
+/**
+ * Contraste: quanto a chance muda depois de tantas danças seguidas no chão ou no ar. O show não
+ * fica preso em nenhum dos dois.
+ */
+const AFTER_STAGE = [1, 0.55, 0];
+const AFTER_FLIGHT = [1, 1, 1.7, 3];
 
 /** Balanço de todos no tempo da música, em fração da altura. */
 const GROOVE = 0.05;
@@ -150,6 +164,8 @@ export class Choreographer {
   private readonly actors: Actor[] = [];
   private readonly formationBag: Bag<FormationKind>;
   private readonly ensembleBag: Bag<Ensemble>;
+  /** Danças seguidas no chão (positivo) ou no ar (negativo). */
+  private streak = 0;
   private readonly stageEnsembleBag: Bag<Ensemble>;
   private readonly stageBags: Record<DanceStyle, Bag<StageKind>>;
   private measured?: { movement: number; beat: number };
@@ -371,7 +387,7 @@ export class Choreographer {
     const { act, until } = this.timeline.cueAt(startBeat);
     const arrival = startBeat + TRANSITION_BEATS;
     const { dance: style } = this.timeline.sceneAt(startBeat);
-    const { kind, formation } = this.createFormation(style, crowd ?? act?.level);
+    const { kind, formation } = this.createFormation(style, crowd ?? act?.level, act?.role);
     return {
       role: act?.role,
       kind,
@@ -395,6 +411,7 @@ export class Choreographer {
   private createFormation(
     style: DanceStyle,
     level?: number,
+    role?: Role,
   ): { kind: FormationKind | StageKind; formation: Formation } {
     const { density, formationBag, random } = this;
     const create = (kind: FormationKind) => ({
@@ -408,7 +425,13 @@ export class Choreographer {
     // Aparelho fraco: menos gente em cena é o que mais alivia, sem perder nitidez.
     const { fewest, most } = CROWD;
     const wanted = Math.min(most, Math.max(fewest, (fewest + (most - fewest) * level) * density));
-    if (random.chance(STAGE_SHARE[style])) {
+    const past = this.streak > 0 ? AFTER_STAGE : AFTER_FLIGHT;
+    const contrast = past[Math.min(past.length - 1, Math.abs(this.streak))];
+    const grounded = random.chance(
+      STAGE_SHARE[style] * ((role && STAGE_MOOD[role]) ?? 1) * contrast,
+    );
+    this.streak = grounded ? Math.max(0, this.streak) + 1 : Math.min(0, this.streak) - 1;
+    if (grounded) {
       const kind = this.stageBags[style].draw();
       return { kind, formation: STAGES[kind](this.width, this.height, random, wanted) };
     }

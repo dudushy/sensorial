@@ -6,33 +6,56 @@ export interface Rung {
   density: number;
   /** Fração da resolução da tela. */
   scale: number;
-  /** Efeitos que o nível teria e este degrau dispensa. */
+  /** O que este degrau muda no pacote do nível. */
   effects?: Effects;
 }
 
-const NO_CINEMA = { cinema: false };
-const NO_MIRROR = { reflections: false };
-const FLAT_LIGHT = { reflections: false, shadows: false };
+/** Cada etapa soma uma economia às anteriores. */
+const stages = (...steps: Effects[]): Effects[] =>
+  steps.map((_, index) => Object.assign({}, ...steps.slice(0, index + 1)) as Effects);
+
+const ULTRA = stages(
+  { smoothing: 'medium' },
+  { reflections: 'low' },
+  { shadows: 'medium' },
+  { fog: 'off', rays: 'off' },
+);
+const HIGH = stages({ shadows: 'low' }, { reflections: 'off' }, { detail: 'medium' });
+const MEDIUM = stages({ shadows: 'off' }, { bloom: 'low', lights: 'low' });
+export const BEST_CARTOON: Effects = { fluidity: 'high' };
+const [NO_GLOW, SPARSE_CARTOON, LIGHTEST_CARTOON] = stages(
+  { reflections: 'off', bloom: 'off' },
+  { detail: 'medium' },
+  { detail: 'low', fluidity: 'low' },
+);
+
+const FEW = 0.5;
+const FEWEST = 0.3;
 
 /**
- * O que o automático cede, do primeiro ao último: quantidade de objetos, que já começa baixa
- * para sobrar placa de vídeo para a beleza, depois um efeito de cada vez, do que menos se nota
+ * O que o automático cede, do primeiro ao último. A quantidade de objetos já começa baixa, para
+ * sobrar placa de vídeo para a beleza; depois vai um ajuste de cada vez, do que menos se nota
  * ao que mais se nota, e só no fim a nitidez. A música nunca entra na conta.
  */
 export const LADDER: readonly Rung[] = [
-  { quality: 'ultra', density: 0.7, scale: 1 },
-  { quality: 'ultra', density: 0.5, scale: 1 },
-  { quality: 'ultra', density: 0.5, scale: 1, effects: NO_CINEMA },
-  { quality: 'high', density: 0.5, scale: 1 },
-  { quality: 'high', density: 0.5, scale: 1, effects: NO_MIRROR },
-  { quality: 'medium', density: 0.5, scale: 1 },
-  { quality: 'medium', density: 0.5, scale: 1, effects: FLAT_LIGHT },
-  { quality: 'low', density: 0.5, scale: 1 },
-  { quality: 'minimal', density: 0.5, scale: 1 },
-  { quality: 'minimal', density: 0.3, scale: 1 },
-  { quality: 'minimal', density: 0.3, scale: 0.8 },
-  { quality: 'minimal', density: 0.3, scale: 0.65 },
-  { quality: 'minimal', density: 0.3, scale: 0.5 },
+  { quality: 'ultra', density: FEW, scale: 1 },
+  { quality: 'ultra', density: 0.4, scale: 1 },
+  ...ULTRA.map((effects): Rung => ({ quality: 'ultra', density: 0.4, scale: 1, effects })),
+  { quality: 'high', density: 0.4, scale: 1 },
+  ...HIGH.map((effects): Rung => ({ quality: 'high', density: 0.4, scale: 1, effects })),
+  { quality: 'medium', density: 0.4, scale: 1 },
+  ...MEDIUM.map((effects): Rung => ({ quality: 'medium', density: 0.4, scale: 1, effects })),
+  { quality: 'low', density: 0.4, scale: 1 },
+  { quality: 'minimal', density: 0.4, scale: 1, effects: BEST_CARTOON },
+  { quality: 'minimal', density: 0.4, scale: 1 },
+  { quality: 'minimal', density: 0.4, scale: 1, effects: NO_GLOW },
+  { quality: 'minimal', density: FEWEST, scale: 1, effects: SPARSE_CARTOON },
+  ...[1, 0.8, 0.65, 0.5].map((scale): Rung => ({
+    quality: 'minimal',
+    density: FEWEST,
+    scale,
+    effects: LIGHTEST_CARTOON,
+  })),
 ];
 
 /** Só acima deste tempo por quadro (menos de 28 por segundo) vale perder nitidez. */
@@ -58,7 +81,7 @@ export class Autopilot {
   constructor(private position: number) {}
 
   static startingAt(quality: Quality): Autopilot {
-    return new Autopilot(LADDER.findIndex((rung) => rung.quality === quality));
+    return new Autopilot(LADDER.findIndex((rung) => rung.quality === quality && !rung.effects));
   }
 
   get rung(): Rung {
@@ -72,7 +95,9 @@ export class Autopilot {
       this.position = this.lowest = SHARPEST;
       return true;
     }
-    for (let next = this.position + 1; next <= this.lowest; next++) {
+    // Muito longe de caber, pula um degrau: são muitos, e cada um custa um teste.
+    const far = milliseconds > UNWATCHABLE_MILLISECONDS && this.position + 2 <= SHARPEST;
+    for (let next = this.position + (far ? 2 : 1); next <= this.lowest; next++) {
       if (LADDER[next].scale < 1 && milliseconds <= UNWATCHABLE_MILLISECONDS) return false;
       if (!matters(LADDER[next])) continue;
       if (this.rung.scale === 1) this.sharpMilliseconds = milliseconds;

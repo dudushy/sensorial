@@ -7,107 +7,214 @@ export type Quality = (typeof QUALITIES)[number];
 export const DEFINITIONS = ['auto', 'low', 'high'] as const;
 export type Definition = (typeof DEFINITIONS)[number];
 
-/** O que a pessoa pode ligar e desligar por conta própria, do mais leve ao mais pesado. */
-export const EFFECTS = ['lights', 'shadows', 'bloom', 'reflections', 'textures', 'cinema'] as const;
-export type Effect = (typeof EFFECTS)[number];
-/** Efeitos fora do padrão do nível: ligados ou desligados. */
-export type Effects = Partial<Record<Effect, boolean>>;
+/**
+ * Cada ajuste dos gráficos e os valores dele, do mais leve ao mais pesado. São independentes: um
+ * nível é só um pacote deles, e a pessoa e o automático mexem em um de cada vez.
+ */
+export const OPTIONS = {
+  lights: ['off', 'low', 'medium', 'high', 'ultra'],
+  shadows: ['off', 'low', 'medium', 'high'],
+  occlusion: ['off', 'low', 'high'],
+  reflections: ['off', 'low', 'high'],
+  bloom: ['off', 'low', 'high'],
+  flares: ['off', 'on'],
+  fog: ['off', 'on'],
+  rays: ['off', 'on'],
+  detail: ['low', 'medium', 'high', 'ultra'],
+  textures: ['off', 'on'],
+  clearcoat: ['off', 'on'],
+  outline: ['low', 'medium', 'high'],
+  fluidity: ['low', 'medium', 'high'],
+  smoothing: ['off', 'low', 'medium', 'high'],
+  lens: ['off', 'on'],
+  grain: ['off', 'on'],
+} as const;
+export type Option = keyof typeof OPTIONS;
+export type Options = { [Key in Option]: (typeof OPTIONS)[Key][number] };
+/** Ajustes fora do padrão do nível. */
+export type Effects = Partial<Options>;
+export const OPTION_KEYS = Object.keys(OPTIONS) as Option[];
 
-/** O que cada nível de gráficos liga. */
+const FLAT_ONLY: readonly Option[] = ['outline', 'fluidity'];
+const SOLID_ONLY: readonly Option[] = [
+  'flares',
+  'fog',
+  'rays',
+  'textures',
+  'clearcoat',
+  'lens',
+  'grain',
+];
+
+/** Se o ajuste faz diferença no nível: o desenho em 2D tem os dele. */
+export const applies = (option: Option, quality: Quality): boolean =>
+  !(quality === 'minimal' ? SOLID_ONLY : FLAT_ONLY).includes(option);
+
+const PLAIN: Options = {
+  lights: 'low',
+  shadows: 'off',
+  occlusion: 'high',
+  reflections: 'off',
+  bloom: 'off',
+  flares: 'on',
+  fog: 'off',
+  rays: 'off',
+  detail: 'medium',
+  textures: 'off',
+  clearcoat: 'off',
+  outline: 'medium',
+  fluidity: 'medium',
+  smoothing: 'medium',
+  lens: 'off',
+  grain: 'off',
+};
+
+/** O pacote de cada nível. */
+const PACKAGES: Record<Quality, Options> = {
+  // Desenho animado em 2D: leve porque nada é 3D, e não porque é malfeito.
+  minimal: {
+    ...PLAIN,
+    lights: 'high',
+    shadows: 'high',
+    reflections: 'low',
+    bloom: 'low',
+    detail: 'high',
+  },
+  low: PLAIN,
+  medium: { ...PLAIN, lights: 'medium', shadows: 'low', bloom: 'high', clearcoat: 'on' },
+  high: {
+    ...PLAIN,
+    lights: 'high',
+    shadows: 'medium',
+    reflections: 'low',
+    bloom: 'high',
+    clearcoat: 'on',
+    detail: 'high',
+  },
+  ultra: {
+    ...PLAIN,
+    lights: 'ultra',
+    shadows: 'high',
+    reflections: 'high',
+    bloom: 'high',
+    fog: 'on',
+    rays: 'on',
+    detail: 'ultra',
+    textures: 'on',
+    clearcoat: 'on',
+    smoothing: 'high',
+    lens: 'on',
+    grain: 'on',
+  },
+};
+
+/** O que está valendo, com o nível e as mudanças somados. */
+export const optionsOf = (quality: Quality, effects: Effects = {}): Options => {
+  const options = { ...PACKAGES[quality], ...effects };
+  // No 3D, quem reflete é a parede do palco, que só existe onde há holofote.
+  if (quality !== 'minimal' && options.lights === 'off') options.reflections = 'off';
+  return options;
+};
+
+/** Os ajustes em números, como quem desenha precisa deles. */
 export interface Graphics {
   /** Cena em 16 bits por cor, com conversão para a tela só no final. */
   hdr: boolean;
-  /** O que passa do branco da tela espalha luz. */
-  bloom: boolean;
+  /** Quanta luz se espalha do que passa do branco da tela; 0 desliga. */
+  bloom: number;
   /** Amostras de antisserrilhado da cena em HDR. */
   samples: number;
+  /** Suavizar as bordas quando a cena não é em HDR. */
+  smooth: boolean;
   spotlights: number;
   /** Lado do mapa de sombras; 0 desliga. */
   shadowSize: number;
-  /** Personagens refletidos na parede do palco. */
-  reflections: boolean;
+  /** Força da sombra dos pés no chão, de 0 a 1. */
+  contact: number;
+  /** Quanto as frestas escurecem (oclusão de ambiente). */
+  occlusion: number;
+  /** Tamanho do reflexo, em fração da imagem; 0 desliga. */
+  reflections: number;
   /** Verniz na casca, com reflexos do estúdio. */
   clearcoat: boolean;
   /** Fração do detalhe das malhas. */
   detail: number;
-  /**
-   * Desenho animado em 2D: cores chapadas e contorno preto (`cartoon.ts`). É o mais leve, e os
-   * outros efeitos não se aplicam a ele.
-   */
+  /** Desenho animado em 2D: cores chapadas e contorno preto (`cartoon.ts`). */
   economy: boolean;
+  /** Grossura do contorno do desenho em 2D. */
+  outline: number;
+  /** Quantas poses por batida tem o desenho em 2D. */
+  fluidity: Options['fluidity'];
   /** Casca com microrrelevo, luz que atravessa a polpa e mapas de textura realistas. */
   textures: boolean;
-  /** Acabamento de cinema: neblina nos fachos, raios de luz, poeira no ar, lente e grão. */
-  cinematic: boolean;
+  /** Neblina nos fachos e poeira no ar. */
+  fog: boolean;
+  /** Raios de luz que saem do holofote. */
+  rays: boolean;
+  /** Clarão e discos de luz na lente. */
+  flares: boolean;
+  /** Cores que se abrem na borda e vinheta. */
+  lens: boolean;
+  grain: boolean;
 }
 
-export const GRAPHICS: Record<Quality, Graphics> = {
-  minimal: {
-    hdr: false,
-    bloom: false,
-    samples: 0,
-    spotlights: 0,
-    shadowSize: 0,
-    reflections: false,
-    clearcoat: false,
-    detail: 0.45,
-    economy: true,
-    textures: false,
-    cinematic: false,
-  },
-  low: {
-    hdr: false,
-    bloom: false,
-    samples: 0,
-    spotlights: 1,
-    shadowSize: 0,
-    reflections: false,
-    clearcoat: false,
-    detail: 0.6,
-    economy: false,
-    textures: false,
-    cinematic: false,
-  },
-  medium: {
-    hdr: true,
-    bloom: true,
-    samples: 4,
-    spotlights: 2,
-    shadowSize: 1024,
-    reflections: false,
-    clearcoat: true,
-    detail: 0.8,
-    economy: false,
-    textures: false,
-    cinematic: false,
-  },
-  high: {
-    hdr: true,
-    bloom: true,
-    samples: 4,
-    spotlights: 3,
-    shadowSize: 2048,
-    reflections: true,
-    clearcoat: true,
-    detail: 1,
-    economy: false,
-    textures: false,
-    cinematic: false,
-  },
-  ultra: {
-    hdr: true,
-    bloom: true,
-    samples: 8,
-    spotlights: 4,
-    shadowSize: 4096,
-    reflections: true,
-    clearcoat: true,
-    detail: 1.25,
-    economy: false,
-    textures: true,
-    cinematic: true,
-  },
+export const DETAIL: Record<Options['detail'], number> = {
+  low: 0.45,
+  medium: 0.75,
+  high: 1,
+  ultra: 1.25,
 };
+const LIGHTS: Record<Options['lights'], number> = { off: 0, low: 1, medium: 2, high: 3, ultra: 4 };
+const SHADOWS: Record<Options['shadows'], number> = { off: 0, low: 1024, medium: 2048, high: 4096 };
+const CONTACT: Record<Options['shadows'], number> = { off: 0, low: 0.6, medium: 0.8, high: 1 };
+const OCCLUSION: Record<Options['occlusion'], number> = { off: 0, low: 0.42, high: 0.72 };
+const REFLECTIONS: Record<Options['reflections'], number> = { off: 0, low: 1 / 3, high: 1 / 2 };
+const BLOOM: Record<Options['bloom'], number> = { off: 0, low: 0.5, high: 1 };
+const SMOOTHING: Record<Options['smoothing'], number> = { off: 0, low: 2, medium: 4, high: 8 };
+const OUTLINE: Record<Options['outline'], number> = { low: 0.6, medium: 1, high: 1.5 };
+
+export function graphicsOf(quality: Quality, effects: Effects = {}): Graphics {
+  const options = optionsOf(quality, effects);
+  const economy = quality === 'minimal';
+  const on = (option: 'textures' | 'fog' | 'rays' | 'flares' | 'lens' | 'grain' | 'clearcoat') =>
+    !economy && options[option] === 'on';
+  const [bloom, reflections] = [BLOOM[options.bloom], REFLECTIONS[options.reflections]];
+  const [rays, lens, grain] = [on('rays'), on('lens'), on('grain')];
+  const hdr = !economy && !!(bloom || reflections || rays || lens || grain);
+  const samples = SMOOTHING[options.smoothing];
+  return {
+    hdr,
+    bloom,
+    samples: hdr ? samples : 0,
+    smooth: samples > 0,
+    spotlights: LIGHTS[options.lights],
+    shadowSize: economy ? 0 : SHADOWS[options.shadows],
+    // No 3D, quem encosta no chão o escurece mesmo sem sombra de holofote.
+    contact: economy
+      ? CONTACT[options.shadows]
+      : options.occlusion !== 'off'
+        ? 1
+        : CONTACT[options.shadows],
+    occlusion: OCCLUSION[options.occlusion],
+    reflections,
+    clearcoat: on('clearcoat') || on('textures'),
+    detail: DETAIL[options.detail],
+    economy,
+    outline: OUTLINE[options.outline],
+    fluidity: options.fluidity,
+    textures: on('textures'),
+    fog: on('fog'),
+    rays,
+    flares: on('flares'),
+    lens,
+    grain,
+  };
+}
+
+/** Os níveis sem nenhuma mudança. */
+export const GRAPHICS = Object.fromEntries(
+  QUALITIES.map((quality) => [quality, graphicsOf(quality)]),
+) as Record<Quality, Graphics>;
 
 /** Um nível de gráficos com a nitidez aplicada. */
 export interface Rendering extends Graphics {
@@ -119,43 +226,9 @@ export interface Rendering extends Graphics {
 
 const LOW_DEFINITION = 0.6;
 
-/** O mínimo para um efeito ligado à mão em um nível que não o tem. */
-const ADDED = { spotlights: 2, shadowSize: 1024, samples: 4 };
-
-/** Liga e desliga os efeitos escolhidos, com o que cada um precisa para funcionar. */
-function withEffects(graphics: Graphics, effects: Effects): Graphics {
-  if (graphics.economy) return graphics;
-  const { lights, shadows, bloom, reflections, textures, cinema } = effects;
-  const next = { ...graphics };
-  if (lights !== undefined) next.spotlights = lights ? graphics.spotlights || ADDED.spotlights : 0;
-  if (shadows !== undefined)
-    next.shadowSize = shadows ? graphics.shadowSize || ADDED.shadowSize : 0;
-  next.bloom = bloom ?? graphics.bloom;
-  // Quem reflete é a parede do palco, que só existe onde há holofote.
-  next.reflections = (reflections ?? graphics.reflections) && next.spotlights > 0;
-  next.textures = textures ?? graphics.textures;
-  next.clearcoat ||= next.textures;
-  next.cinematic = cinema ?? graphics.cinematic;
-  if (!graphics.hdr && (next.bloom || next.reflections || next.cinematic)) {
-    next.hdr = true;
-    next.samples = ADDED.samples;
-  }
-  return next;
-}
-
-/** Quais efeitos estão mesmo no ar. */
-export const effectsOf = (graphics: Graphics): Record<Effect, boolean> => ({
-  lights: graphics.spotlights > 0,
-  shadows: graphics.shadowSize > 0,
-  bloom: graphics.bloom,
-  reflections: graphics.reflections,
-  textures: graphics.textures,
-  cinema: graphics.cinematic,
-});
-
 /**
- * Alta: resolução cheia e bordas lisas, sempre. Baixa: imagem menor e sem antisserrilhado.
- * Automática: como a alta, mas `scale` cai se nada mais segurar os quadros.
+ * Alta: resolução cheia. Baixa: imagem menor e, se a pessoa não pediu o contrário, sem
+ * antisserrilhado. Automática: como a alta, mas `scale` cai se nada mais segurar os quadros.
  */
 export function renderingOf(
   quality: Quality,
@@ -163,12 +236,21 @@ export function renderingOf(
   scale = 1,
   effects: Effects = {},
 ): Rendering {
-  const graphics = withEffects(GRAPHICS[quality], effects);
-  if (definition === 'low') {
-    return { ...graphics, samples: 0, scale: LOW_DEFINITION, antialias: false };
-  }
-  return { ...graphics, scale: definition === 'high' ? 1 : scale, antialias: !graphics.hdr };
+  const low = definition === 'low';
+  const graphics = graphicsOf(quality, low ? { smoothing: 'off', ...effects } : effects);
+  return {
+    ...graphics,
+    scale: low ? LOW_DEFINITION : definition === 'high' ? 1 : scale,
+    antialias: !graphics.hdr && graphics.smooth,
+  };
 }
+
+/**
+ * Os valores que dão imagens diferentes. Sem HDR, quem alisa as bordas é a tela, que só sabe
+ * ligar e desligar.
+ */
+export const valuesOf = (option: Option, { hdr }: Pick<Graphics, 'hdr'>): readonly string[] =>
+  option === 'smoothing' && !hdr ? ['off', 'on'] : OPTIONS[option];
 
 export interface Device {
   /** Nome da placa de vídeo, quando o navegador conta. */
@@ -193,7 +275,10 @@ export interface Preset {
   scale: number;
   volume: number;
   speed: number;
+  /** Quantidade de personagens; 1 é o palco cheio. */
   density: number;
+  /** Quantidade de objetos em volta. */
+  objects: number;
   /** O que foge do padrão do nível. */
   effects?: Effects;
 }

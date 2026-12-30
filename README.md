@@ -15,7 +15,7 @@ Tudo é sorteado e desenhado na hora; não há vídeo, imagem nem arquivo de áu
 
 - **Partitura** (`src/app/show/score.ts` e `timeline.ts`): cada cena é uma música inteira, de 2 a 6 minutos, dividida em partes: chegada, estrofe, refrão, ponte e despedida, ou subida, refrão e respiro nas de pista. Cada parte tem um nível de animação, e tudo sai dele: quantos personagens dançam, o vigor dos passos, quantos objetos passam no fundo e a que velocidade, quais instrumentos tocam e o andamento. Quem entra caminha durante o fim de uma parte e chega ao lugar junto com a próxima. No último acorde o palco esvazia, e a música seguinte traz outro elenco. Música lenta tem pouca gente e fundo calmo.
 - **Coreografia** (`src/app/scene/choreographer.ts`): a cada entrada, sorteia uma das 15 formações (`formations.ts`: coração, infinito, estrela, carrossel, valsa, pirâmide...), um jeito de o grupo combinar os passos (uníssono, espelho, cânone, onda, pergunta e resposta...) e uma sequência de passos (`moves.ts`) com refrão. Todos giram juntos no começo de cada refrão da música e no fim de cada dança. Os personagens caminham de uma formação para a outra sem parar de dançar, então não há corte.
-- **Danças de palco** (`stage.ts`, `steps.ts` e `gestures.ts`): em parte do show o grupo desce para um chão (`floor.ts`), que se reconhece pela luz e pelas sombras, e dança com o pé nele: casal, baile, tango, fila de coristas, corpo de balé, quadrilha, conga e solos em que cada um tem a sua vez antes de todos juntos.
+- **Danças de palco** (`stage.ts`, `steps.ts` e `gestures.ts`): às vezes o grupo desce para um chão (`floor.ts`) e dança com o pé nele; nas outras, flutua e dá cambalhotas. O sorteio pesa o estilo e a parte da música (a explosão pede voo) e o que veio antes: depois de duas danças no chão a próxima é no ar, e um tempo longo no ar puxa o grupo de volta. A luz do chão também muda a cada parte (`direction.ts`): aceso, à meia-luz, só com as manchas dos holofotes ou quase escuro. No chão, os grupos são casal, baile, tango, fila de coristas, corpo de balé, quadrilha, conga e solos em que cada um tem a sua vez antes de todos juntos.
 - **Número de cada um** (`tricks.ts`): o caranguejo anda de lado, o baiacu incha, a banana se descasca, os anéis do brinquedo saem do lugar, o polvo e a lula nadam com os tentáculos.
 - **Braços** (`arms.ts`): só os bichos que têm patas da frente, e curtas. Peixe tem nadadeira, ave tem asa, polvo tem tentáculo, e objeto não tem braço.
 - **Personagens** (`cast.ts`, `faces.ts` e `looks.ts`): 176 modelos 3D feitos em código e desenhados com WebGL ([three.js](https://threejs.org)), em sete categorias: `fruits.ts`, `vegetables.ts`, `sweets.ts`, `foods.ts`, `instruments.ts`, `playthings.ts` e `animals.ts`. Vários têm versões inteira, cortada ao meio, descascada ou em fatia. Cor e rosto são sorteados, e chapéu, óculos, enfeite e gravata (`accessories.ts`) também, cada um à parte: o mesmo personagem aparece com ou sem cada um deles. Quem sai da tela volta como outro. Cada cena mistura todas as categorias ou fica em duas ou três.
@@ -35,32 +35,51 @@ Tudo é sorteado e desenhado na hora; não há vídeo, imagem nem arquivo de áu
 - **Aparelho lento** (`pace.ts`): se os quadros atrasarem durante o show, o automático cede mais um pouco. Antes, o show para de desenhar por 12 quadros para saber se a demora é da tela: na bateria, muitos navegadores limitam a 30 quadros por segundo, e aí nada é reduzido. Janela coberta por outra, que o navegador desenha uma vez por segundo, também não conta. Com 20 segundos de folga, ele recupera o que cedeu, uma vez por degrau, sem passar do que o teste da abertura aprovou.
 - **Menos trabalho por quadro:** sombras e reflexo se revezam, um quadro cada. Quando o nível muda no meio do show, as malhas são refeitas aos poucos.
 - **TVs antigas:** o site é compilado para Chrome 68 (LG webOS 5, de 2020). Navegadores sem as funções mais novas baixam também `src/compat.ts`. O build falha se sobrar sintaxe mais nova (`scripts/check-syntax.mjs`); por isso ele desliga a otimização de chunks do Angular, que a traz de volta. Se algo impedir a abertura, o motivo aparece na tela.
-- **Desenho animado em 2D** (`cartoon.ts`, `ink.ts` e `flat-lights.ts`): no nível mínimo, nada do que está na tela é 3D. Personagens e objetos são recortes planos com contorno preto grosso, os holofotes são fachos chapados e a cena inteira tem menos de cem triângulos. Cada pose é desenhada uma vez a partir da malha leve (`economy.ts`), guardada e reaproveitada; a placa de vídeo só move, gira e achata os recortes, na mesma coreografia. Os desenhos guardados têm um teto de memória.
+- **Desenho animado em 2D** (`cartoon.ts`, `ink.ts` e `flat-lights.ts`): no nível mínimo, nada do que está na tela é 3D. Personagens e objetos são recortes planos com contorno preto grosso, os holofotes são fachos planos e a cena inteira tem menos de cem triângulos. Cada pose é desenhada uma vez a partir da malha leve (`economy.ts`), guardada e reaproveitada; a placa de vídeo só move, gira e achata os recortes, na mesma coreografia. Os desenhos saem em alta definição: cada folha tem pelo menos um ponto por ponto da tela, com bordas lisas. Sombra dos pés, reflexo no chão e brilho em volta dos fachos também são planos. Os desenhos guardados têm um teto de memória, que acompanha a fluidez escolhida.
 - **Menos pixels:** nos outros níveis, cada personagem usa uma fatia do buffer de profundidade (`depth.ts`), então a placa de vídeo pula os pixels escondidos; os opacos são desenhados da frente para trás, para haver o que pular.
 - **Acessibilidade:** com "reduzir movimento" ligado no aparelho, os personagens não giram e quase não saem do lugar.
 
 ### Ajustes
 
-O botão de controles abre os quadros por segundo, gráficos, efeitos, definição, volume, velocidade e densidade de elementos. Tudo começa no automático, e o que a pessoa mudar fica guardado no navegador. Tocar fora do painel fecha os ajustes. No mesmo painel dá para gravar um vídeo.
+O botão de controles abre os quadros por segundo, gráficos, efeitos, definição, volume, velocidade, quantidade de personagens e quantidade de objetos. Tudo começa no automático, e o que a pessoa mudar fica guardado no navegador. Tocar fora do painel fecha os ajustes. No mesmo painel dá para gravar um vídeo.
 
 O automático não é um pacote pronto: é uma escada (`autopilot.ts`) que o teste da abertura sobe ou desce até caber em 60 quadros por segundo. A prioridade é, do que mais se protege ao que cede primeiro:
 
 1. **Nitidez:** resolução cheia e bordas lisas. Só cai se, com todo o resto no mínimo, o show não passar de 28 quadros por segundo, e volta se a perda não deixar o show mais rápido.
 2. **Música:** nunca é reduzida.
-3. **Gráficos e efeitos:** os níveis da tabela, cedendo um efeito de cada vez (cinema, reflexos, sombras) antes de descer de nível.
+3. **Gráficos e efeitos:** os níveis da tabela, cedendo um efeito de cada vez (suavização, reflexos, sombras, neblina e raios) antes de descer de nível.
 4. **Densidade:** já começa baixa, para sobrar placa de vídeo para a beleza, e é a primeira a cair.
 
 O teste começa pelo palpite de uma medição rápida da placa (`benchmark.ts` e `graphics.ts`), e o console mostra o que foi escolhido. TV e celular seguem a mesma regra dos outros aparelhos.
 
-| Gráficos    | Bloom e HDR | Sombras | Verniz | Reflexos | Holofotes |
-| ----------- | ----------- | ------- | ------ | -------- | --------- |
-| Mínimo (2D) | não         | não     | não    | não      | chapados  |
-| Baixo       | não         | não     | não    | não      | 1         |
-| Médio       | sim         | sim     | sim    | não      | 2         |
-| Alto        | sim         | sim     | sim    | sim      | 3         |
-| Ultra       | sim         | sim     | sim    | sim      | 4         |
+| Gráficos | Holofotes | Sombras | Reflexos | Bloom | Extras                                                   |
+| -------- | --------- | ------- | -------- | ----- | -------------------------------------------------------- |
+| 2D       | alto      | alto    | leve     | leve  | tudo plano                                               |
+| Baixo    | leve      | não     | não      | não   |                                                          |
+| Médio    | médio     | leve    | não      | alto  | verniz                                                   |
+| Alto     | alto      | médio   | leve     | alto  | verniz                                                   |
+| Ultra    | ultra     | alto    | alto     | alto  | verniz, texturas realistas, neblina, raios, lente e grão |
 
-Holofotes, sombras, bloom, reflexos, texturas realistas e cinema também ligam e desligam um a um, em qualquer nível que não seja o 2D. O que a pessoa não mexe segue o padrão do nível.
+Cada efeito é um ajuste próprio, em três seções do painel. Todos têm **Auto**, que segue a escada e mostra o valor em uso; o que a pessoa escolhe fica como está, e o automático continua cuidando do resto. O painel só mostra o que faz diferença no nível atual.
+
+| Seção                   | Ajuste              | Valores                                    | Vale em |
+| ----------------------- | ------------------- | ------------------------------------------ | ------- |
+| Luz e sombra            | Holofotes           | não, leve, médio, alto, ultra              | todos   |
+| Luz e sombra            | Sombras             | não, leve, médio, alto                     | todos   |
+| Luz e sombra            | Oclusão de ambiente | não, leve, alto                            | todos   |
+| Luz e sombra            | Reflexos            | não, leve, alto                            | todos   |
+| Luz e sombra            | Brilho (bloom)      | não, leve, alto                            | todos   |
+| Luz e sombra            | Clarão na lente     | não, sim                                   | 3D      |
+| Luz e sombra            | Neblina e poeira    | não, sim                                   | 3D      |
+| Luz e sombra            | Raios de luz        | não, sim                                   | 3D      |
+| Personagens e materiais | Detalhe das formas  | leve, médio, alto, ultra                   | todos   |
+| Personagens e materiais | Texturas realistas  | não, sim                                   | 3D      |
+| Personagens e materiais | Verniz              | não, sim                                   | 3D      |
+| Personagens e materiais | Contorno            | leve, médio, alto                          | 2D      |
+| Personagens e materiais | Fluidez da animação | leve, médio, alto                          | 2D      |
+| Imagem e lente          | Bordas lisas        | não, leve, médio, alto (sem HDR: não, sim) | todos   |
+| Imagem e lente          | Lente de cinema     | não, sim                                   | 3D      |
+| Imagem e lente          | Grão de filme       | não, sim                                   | 3D      |
 
 A **definição** é separada dos efeitos: **Alta** usa a resolução cheia da tela (até 4K), suaviza as bordas em qualquer nível e nunca perde resolução; **Baixa** desenha com 60% da resolução e sem antisserrilhado; **Auto** é como a alta, com a exceção acima.
 

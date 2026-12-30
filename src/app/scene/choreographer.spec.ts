@@ -264,6 +264,26 @@ describe('música e dança', () => {
     }
   });
 
+  it('alterna entre o chão e o ar, sem ficar preso em nenhum', () => {
+    const random = Random.seeded(12);
+    const timeline = new Timeline(random);
+    const show = new Choreographer(random, timeline, 1920, 1080);
+    const places: boolean[] = [];
+    let [kind, flips] = ['', 0];
+    for (let beat = 0; beat < 12_000; beat += 4) {
+      const stage = show.stageAt(beat);
+      if (!stage.length) continue;
+      const grounded = (STAGE_KINDS as string[]).includes(show.formationKind);
+      if (show.formationKind !== kind) places.push(grounded);
+      kind = show.formationKind;
+      if (!grounded && stage.some(({ axis, pose }) => axis !== 'y' && pose.turn > 1)) flips++;
+    }
+    const share = places.filter(Boolean).length / places.length;
+    expect(share).toBeGreaterThan(0.25);
+    expect(share).toBeLessThan(0.5);
+    expect(flips).toBeGreaterThan(100);
+  });
+
   it('música lenta tem pouca gente, e a de festa enche o palco', () => {
     const [lullaby, party] = [play(4, 0.08), play(4, 1)];
     expect(lullaby.average).toBeLessThan(6);

@@ -25,9 +25,33 @@ export interface Direction {
   /** Quanto as luzes seguem a coreografia, de 0 a 1. */
   lights: number;
   plan: LightPlan;
+  /** Como o chão se ilumina, quando há dança nele. */
+  floor: FloorLight;
 }
 
-const CALM: Direction = { objects: 0.8, lights: 0, plan: 'drift' };
+/** O chão nem sempre está aceso: às vezes só se vê o que os holofotes tocam. */
+export interface FloorLight {
+  /** Luz própria do piso, de 0 a 1. */
+  glow: number;
+  /** Quanto as manchas dos holofotes aparecem nele, de 0 a 1. */
+  pools: number;
+}
+
+const DARK: FloorLight = { glow: 0, pools: 0.12 };
+const SPOTS: FloorLight = { glow: 0, pools: 1 };
+const DIM: FloorLight = { glow: 0.3, pools: 0.8 };
+const BRIGHT: FloorLight = { glow: 1, pools: 1 };
+const FLOORS: Record<LightPlan, readonly FloorLight[]> = {
+  drift: [SPOTS, DIM, DARK],
+  sweep: [SPOTS, DIM, BRIGHT],
+  cross: [DIM, SPOTS, DARK],
+  chase: [SPOTS, DARK, DIM],
+  breathe: [BRIGHT, DIM, SPOTS],
+  solo: [SPOTS, DARK],
+};
+
+type Focus = Omit<Direction, 'floor'>;
+const CALM: Focus = { objects: 0.8, lights: 0, plan: 'drift' };
 /** Abaixo desta fração do auge da música, a parte é calma. */
 const CALM_SHARE = 0.68;
 /** Música tão mansa que nunca vira dança de palco. */
@@ -45,6 +69,14 @@ const PLANS: Record<DanceStyle | 'club', readonly LightPlan[]> = {
 
 /** A mesma parte da mesma música tem sempre a mesma direção: ninguém precisa guardá-la. */
 export function directionOf(scene: Scene, act: Act): Direction {
+  const focus = focusOf(scene, act);
+  const floors = FLOORS[focus.plan];
+  // Muda de uma parte para a outra e também de uma música para a outra.
+  const turn = scene.index * 2 + scene.acts.indexOf(act);
+  return { ...focus, floor: floors[turn % floors.length] };
+}
+
+function focusOf(scene: Scene, act: Act): Focus {
   const { acts, club, dance, energy, index } = scene;
   const place = acts.indexOf(act);
   const peak = Math.max(...acts.map(({ level }) => level));

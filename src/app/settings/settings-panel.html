@@ -32,22 +32,33 @@
         <shy-segmented-item value="high">Alta</shy-segmented-item>
       </shy-segmented>
     </div>
-    <div class="field" role="group" aria-label="Efeitos">
-      <span class="label">Efeitos</span>
-      @if (settings.flat()) {
-        <p class="reading">O desenho em 2D é o modo mais leve e não usa efeitos.</p>
-      } @else {
-        @for (effect of effects(); track effect.key) {
-          <shy-switch
-            [checked]="effect.on"
-            [disabled]="effect.disabled"
-            (checkedChange)="setEffect(effect.key, $event)"
-          >
-            {{ effect.label }}
-          </shy-switch>
-        }
+    <shy-accordion>
+      @for (section of sections(); track section.label) {
+        <shy-accordion-item [label]="section.label">
+          <div class="fields">
+            @for (option of section.options; track option.key) {
+              <div class="field">
+                <span class="label">{{ option.label }}</span>
+                <shy-segmented
+                  size="sm"
+                  block
+                  [label]="option.name"
+                  [value]="option.value"
+                  (valueChange)="setOption(option.key, $event)"
+                >
+                  <shy-segmented-item value="auto">Auto</shy-segmented-item>
+                  @for (choice of option.values; track choice.value) {
+                    <shy-segmented-item [value]="choice.value">{{
+                      choice.label
+                    }}</shy-segmented-item>
+                  }
+                </shy-segmented>
+              </div>
+            }
+          </div>
+        </shy-accordion-item>
       }
-    </div>
+    </shy-accordion>
     @for (level of levels(); track level.key) {
       <shy-form-field [label]="level.label">
         <shy-slider

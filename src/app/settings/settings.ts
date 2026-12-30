@@ -1,21 +1,22 @@
 import { Service, computed, effect, signal } from '@angular/core';
 import {
-  GRAPHICS,
   DEFINITIONS,
   Definition,
-  EFFECTS,
-  Effect,
   Effects,
+  OPTIONS,
+  OPTION_KEYS,
+  Option,
+  Options,
   Preset,
   QUALITIES,
   Quality,
   comfortOf,
-  effectsOf,
   firstGuess,
+  optionsOf,
   readDevice,
   renderingOf,
 } from './graphics';
-import { Autopilot, Rung } from './autopilot';
+import { Autopilot, BEST_CARTOON, Rung } from './autopilot';
 
 /** Nome antigo do site, para não perder os ajustes de quem já usava. */
 const STORAGE_KEY = 'sensorial-fruits-settings';
@@ -24,6 +25,7 @@ export const LIMITS = {
   volume: { min: 0, max: 1 },
   speed: { min: 0.5, max: 1.25 },
   density: { min: 0.25, max: 2 },
+  objects: { min: 0, max: 2 },
 } as const;
 export type Level = keyof typeof LIMITS;
 
@@ -46,9 +48,11 @@ export function parseChoices(text: string | null): Choices {
     choices.definition = saved['definition'] as Definition;
   }
   const effects: Effects = {};
-  for (const effect of EFFECTS) {
-    const value = (Object(saved['effects']) as Effects)[effect];
-    if (typeof value === 'boolean') effects[effect] = value;
+  for (const option of OPTION_KEYS) {
+    const value = (Object(saved['effects']) as Effects)[option];
+    if ((OPTIONS[option] as readonly unknown[]).includes(value)) {
+      Object.assign(effects, { [option]: value });
+    }
   }
   if (Object.keys(effects).length) choices.effects = effects;
   for (const level of Object.keys(LIMITS) as Level[]) {
@@ -67,13 +71,8 @@ export class Settings {
   private readonly rung = signal<Rung>(this.autopilot.rung);
   readonly choices = signal<Choices>(parseChoices(this.read()));
   readonly current = computed<Preset>(() => this.mixed(this.rung()));
-  /** O que está ligado de verdade, com o nível e as escolhas somados. */
-  readonly effects = computed(() => {
-    const { quality, definition, scale, effects } = this.current();
-    return effectsOf(renderingOf(quality, definition, scale, effects));
-  });
-  /** O desenho em 2D não tem efeitos para ligar. */
-  readonly flat = computed(() => GRAPHICS[this.current().quality].economy);
+  /** O que está valendo de verdade, com o nível, o automático e as escolhas somados. */
+  readonly options = computed(() => optionsOf(this.current().quality, this.current().effects));
   readonly allAutomatic = computed(() => !Object.keys(this.choices()).length);
 
   constructor() {
@@ -91,11 +90,14 @@ export class Settings {
     this.choices.update((current) => ({ ...current, ...choices }));
   }
 
-  chooseEffect(effect: Effect, on: boolean): void {
-    this.choices.update((current) => ({
-      ...current,
-      effects: { ...current.effects, [effect]: on },
-    }));
+  /** Muda um ajuste dos gráficos; sem valor, ele volta para o automático. */
+  adjust<Key extends Option>(option: Key, value?: Options[Key]): void {
+    this.choices.update(({ effects, ...others }) => {
+      const next: Effects = { ...effects };
+      if (value === undefined) delete next[option];
+      else next[option] = value;
+      return Object.keys(next).length ? { ...others, effects: next } : others;
+    });
   }
 
   /** Volta um ajuste, ou todos, para o automático. */
@@ -134,8 +136,8 @@ export class Settings {
   }
 
   private readonly matters = (rung: Rung): boolean => {
-    const visible = ({ quality, definition, scale, density, effects }: Preset) =>
-      JSON.stringify([density, renderingOf(quality, definition, scale, effects)]);
+    const visible = ({ quality, definition, scale, density, objects, effects }: Preset) =>
+      JSON.stringify([density, objects, renderingOf(quality, definition, scale, effects)]);
     return visible(this.mixed(rung)) !== visible(this.current());
   };
 
@@ -146,10 +148,17 @@ export class Settings {
       ...comfortOf(this.device),
       definition: 'auto',
       ...rung,
+      objects: rung.density,
       ...choices,
-      // Quem escolhe o nível o recebe inteiro; o automático só dispensa efeitos dos dele.
-      effects: { ...(choices.quality ? {} : rung.effects), ...choices.effects },
+      effects: { ...this.tuned(rung, choices.quality), ...choices.effects },
     };
+  }
+
+  /** O que o automático muda no nível. Quem escolhe um nível 3D o recebe inteiro. */
+  private tuned(rung: Rung, chosen?: Quality): Effects | undefined {
+    if (!chosen || (chosen === 'minimal' && rung.quality === chosen)) return rung.effects;
+    // Aparelho que aguenta 3D desenha o 2D com todas as poses.
+    return chosen === 'minimal' ? BEST_CARTOON : undefined;
   }
 
   private climbed(): true {

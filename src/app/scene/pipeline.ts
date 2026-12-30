@@ -19,9 +19,6 @@ import { StageLights } from './stage-lights';
 /** Só o que passa do branco da tela brilha: reflexos, luzinhas e holofotes. */
 const BLOOM = { strength: 0.36, radius: 0.65, threshold: 1.25 };
 const CINEMATIC_BLOOM = { strength: 0.3, radius: 0.75, threshold: 1.5 };
-/** A parede é fosca o bastante para o reflexo caber em uma imagem pequena. */
-const REFLECTION_SCALE = 1 / 3;
-const CINEMATIC_REFLECTION_SCALE = 1 / 2;
 
 /** Com tantos pixels por ponto da tela, metade das amostras já alisa as bordas. */
 const DENSE_SCREEN = { ratio: 1.5, samples: 4 };
@@ -40,6 +37,7 @@ export class Pipeline {
   private readonly bloom?: UnrealBloomPass;
   private readonly cinema?: CinemaPass;
   private readonly output?: OutputPass;
+  /** A parede é fosca o bastante para o reflexo caber em uma imagem pequena. */
   private readonly reflectionScale: number;
   private readonly reflection?: WebGLRenderTarget;
   private readonly mirrored = new PerspectiveCamera();
@@ -56,7 +54,7 @@ export class Pipeline {
     graphics: Graphics,
     private readonly options: PipelineOptions,
   ) {
-    this.reflectionScale = graphics.cinematic ? CINEMATIC_REFLECTION_SCALE : REFLECTION_SCALE;
+    this.reflectionScale = graphics.reflections;
     const { extensions } = renderer;
     const floatTargets =
       extensions.has('EXT_color_buffer_float') || extensions.has('EXT_color_buffer_half_float');
@@ -66,9 +64,14 @@ export class Pipeline {
     const samples = Math.min(graphics.samples, dense ? DENSE_SCREEN.samples : Infinity);
     const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples });
     this.composer = new EffectComposer(renderer, target);
-    const { strength, radius, threshold } = graphics.cinematic ? CINEMATIC_BLOOM : BLOOM;
+    const { strength, radius, threshold } = graphics.textures ? CINEMATIC_BLOOM : BLOOM;
     if (graphics.bloom) {
-      const bloom = new UnrealBloomPass(new Vector2(1, 1), strength, radius, threshold);
+      const bloom = new UnrealBloomPass(
+        new Vector2(1, 1),
+        strength * graphics.bloom,
+        radius,
+        threshold,
+      );
       // O brilho é um borrão: metade da resolução não se nota e custa um quarto.
       const setSize = bloom.setSize.bind(bloom);
       bloom.setSize = (width, height) => setSize(width / 2, height / 2);
@@ -77,7 +80,9 @@ export class Pipeline {
     this.output = new OutputPass();
     this.composer.addPass(new RenderPass(scene, camera));
     if (this.bloom) this.composer.addPass(this.bloom);
-    if (graphics.cinematic) this.composer.addPass((this.cinema = new CinemaPass()));
+    if (graphics.rays || graphics.lens || graphics.grain) {
+      this.composer.addPass((this.cinema = new CinemaPass(graphics)));
+    }
     this.composer.addPass(this.output);
 
     if (graphics.reflections) {

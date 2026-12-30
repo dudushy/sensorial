@@ -25,6 +25,20 @@ describe('direção de cena', () => {
     expect(plans.size).toBe(6);
   });
 
+  it('o chão nem sempre está aceso', () => {
+    const timeline = new Timeline(Random.seeded(8));
+    const glows: number[] = [];
+    for (let beat = 0, count = 0; count < 400; count++) {
+      const act = timeline.actAt(beat);
+      glows.push(directionOf(timeline.sceneAt(beat), act).floor.glow);
+      beat = act.startBeat + act.beats;
+    }
+    const share = (test: (glow: number) => boolean) => glows.filter(test).length / glows.length;
+    expect(share((glow) => glow === 0)).toBeGreaterThan(0.4);
+    expect(share((glow) => glow === 1)).toBeGreaterThan(0.05);
+    expect(share((glow) => glow === 1)).toBeLessThan(0.35);
+  });
+
   it('a música de ninar é sempre calma', () => {
     const timeline = new Timeline(Random.seeded(5), 0.05);
     for (let beat = 0; beat < 2000; beat += 8) {

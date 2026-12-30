@@ -24,6 +24,7 @@ import { FRONT_SLOT, sliceDepth } from './depth';
 import type { Graphics } from '../settings/graphics';
 import { economyToyMaterial } from './economy';
 import { Ink, cutoutMaterial } from './ink';
+import { detailOf } from './geometry';
 import { bakeOcclusion, occlusionDirections } from './occlusion';
 import { SURFACES, SURFACE_SHADER, surfaceUniforms } from './surfaces';
 import { TOYS, TOY_KINDS, ToyKind } from './toys';
@@ -37,7 +38,7 @@ const CAPACITY = { back: BACK.landscape * 2, front: FRONT.landscape * 2 };
 const WEATHER_SECONDS = [35, 70] as const;
 const LONG_PAUSE_SECONDS = 2;
 /** Lado da folha de um objeto no desenho em 2D, em pixels. */
-const CUTOUT_PIXELS = 160;
+const CUTOUT_PIXELS = { least: 256, most: 448 };
 const TURN = Math.PI * 2;
 
 const MODELS = TOY_KINDS.flatMap((kind) => TOYS[kind].models.map((_, model) => ({ kind, model })));
@@ -324,8 +325,14 @@ export class Ambience {
     model.setColorAt(0, new Color('#ffffff'));
     model.frustumCulled = false;
     const studio = new Scene().add(model);
-    const sheet = ink.draw(studio, reach, CUTOUT_PIXELS, { outlined: look === 'solid' });
-    this.cutouts.set(key, { sheet, material: cutoutMaterial(sheet.texture, true) });
+    const sheet = ink.draw(
+      studio,
+      reach,
+      detailOf() < 1 ? CUTOUT_PIXELS.least : CUTOUT_PIXELS.most,
+      // Eles passam em todos os tamanhos: a folha guarda também as versões menores.
+      { outlined: look === 'solid', mipmaps: true },
+    );
+    this.cutouts.set(key, { sheet, material: cutoutMaterial(sheet.texture, { tinted: true }) });
     model.dispose();
     shape.dispose();
     return new PlaneGeometry(reach * 2, reach * 2);

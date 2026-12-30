@@ -206,7 +206,7 @@ export const trimSkin = (surface: Surface = 'plastic'): Skin => ({
 });
 
 /** `clearcoat` é o verniz com reflexos nítidos; `economy`, a versão para TV. */
-export type SkinGraphics = Pick<Graphics, 'clearcoat' | 'economy' | 'textures'>;
+export type SkinGraphics = Pick<Graphics, 'clearcoat' | 'detail' | 'economy' | 'textures'>;
 
 interface SkinOptions {
   /** Giro de matiz, em graus. */

@@ -2,36 +2,52 @@ import { Mesh, PlaneGeometry, Scene, ShaderMaterial, Vector2, WebGLRenderTarget 
 import type { WebGLRenderer } from 'three';
 import type { CharacterModel } from './character-model';
 import type { Expression } from './faces';
+import type { Graphics } from '../settings/graphics';
 import type { Arms } from './gestures';
 import { Ink, cutoutMaterial } from './ink';
 
 /** Meio lado da folha de um personagem, em unidades dele: cabe com chapéu e braços abertos. */
 const REACH = 168;
-/** Tamanhos possíveis da folha, em pixels. */
-const SHEETS = [192, 256, 320];
-/** Quantas direções o corpo pode olhar. */
-const VIEWS = 8;
-/** O movimento das partes se repete a cada duas batidas, em tantos desenhos. */
+/** Tamanhos possíveis da folha, em pixels: ela tem sempre pelo menos os pixels da tela. */
+const SHEETS = [192, 256, 320, 384, 448, 512, 640, 768, 1024];
+/** Folga para o recorte girado não perder nitidez. */
+const CRISP = 1.12;
+/** O movimento das partes se repete a cada duas batidas. */
 const LOOP_BEATS = 2;
-const LOOP_FRAMES = 6;
-/** De lado, de costas ou com os braços em um gesto, menos desenhos já bastam. */
-const FEW_FRAMES = 3;
-/** O piscar é curto demais para se notar o resto. */
-const BLINK_FRAMES = 1;
-const TRICK_FRAMES = { front: 8, back: 5 };
-/**
- * Desenhos guardados por personagem; os que não se usam há mais tempo dão lugar aos novos. O total
- * tem um teto, em pixels (4 bytes cada um), porque a memória de uma TV é pouca.
- */
-const KEPT = { least: 12, most: 90, pixels: 24e6 };
-/** Desenhos novos por quadro, além do primeiro de quem acabou de entrar. */
-const NEW_PER_FRAME = 1;
+
+interface Fluidity {
+  /** Quantas direções o corpo pode olhar. */
+  views: number;
+  /** Desenhos por volta do movimento. */
+  loop: number;
+  /** De lado, de costas ou com os braços em um gesto, menos já bastam. */
+  few: number;
+  /** Desenhos do número de cada um, de frente e de costas. */
+  trick: { front: number; back: number };
+  /** Teto dos desenhos guardados, em pixels de 4 bytes: a memória de uma TV é pouca. */
+  pixels: number;
+  /** Desenhos novos por quadro, além do primeiro de quem acabou de entrar. */
+  fresh: number;
+}
+
+const FLUIDITY: Record<Graphics['fluidity'], Fluidity> = {
+  low: { views: 8, loop: 6, few: 3, trick: { front: 8, back: 5 }, pixels: 24e6, fresh: 1 },
+  medium: { views: 8, loop: 8, few: 4, trick: { front: 12, back: 6 }, pixels: 40e6, fresh: 1 },
+  high: { views: 16, loop: 16, few: 8, trick: { front: 24, back: 12 }, pixels: 90e6, fresh: 4 },
+};
+/** Por personagem. Os desenhos que não se usam há mais tempo dão lugar aos novos. */
+const KEPT = { least: 8, most: 120 };
+/** Força do reflexo no chão. */
+const MIRROR = 0.42;
 
 const { PI, abs, atan2, cos, floor, max, min, round, sin } = Math;
 const TURN = PI * 2;
 
 /** O que o personagem está fazendo neste instante. */
 export interface Acting {
+  /** Altura do chão embaixo dele e quanto o chão está em cena. */
+  floor: number;
+  ground: number;
   beat: number;
   /** Quanto o número dele andou, de 0 a 1. */
   trick: number;
@@ -59,6 +75,8 @@ interface Puppet {
   model: CharacterModel;
   studio: Scene;
   card: Mesh<PlaneGeometry, ShaderMaterial>;
+  /** O reflexo no chão: o mesmo desenho, de cabeça para baixo. */
+  mirror?: Mesh<PlaneGeometry, ShaderMaterial>;
   drawings: Map<string, Drawing>;
   size: number;
   view: number;
@@ -83,12 +101,17 @@ export class Cartoon {
   /** Desenhos feitos desde o começo, para medir. */
   drawn = 0;
   readonly ink: Ink;
+  private readonly fluidity: Fluidity;
+  private readonly reflections: number;
 
   constructor(
     private readonly renderer: WebGLRenderer,
     private readonly scene: Scene,
+    { fluidity, outline, reflections }: Pick<Graphics, 'fluidity' | 'outline' | 'reflections'>,
   ) {
-    this.ink = new Ink(renderer);
+    this.ink = new Ink(renderer, outline);
+    this.fluidity = FLUIDITY[fluidity];
+    this.reflections = reflections * 2 * MIRROR;
   }
 
   /** Põe o recorte no lugar de `model`, depois de `perform`. `unit` é a escala do personagem. */
@@ -97,15 +120,16 @@ export class Cartoon {
     let puppet = this.puppets.get(model);
     if (!puppet) this.puppets.set(model, (puppet = this.createPuppet(model)));
     const pixels = REACH * 2 * unit * this.renderer.getPixelRatio();
-    const size = SHEETS.find((side) => side >= pixels * 0.95) ?? SHEETS[SHEETS.length - 1];
+    const size = SHEETS.find((side) => side >= pixels * CRISP) ?? SHEETS[SHEETS.length - 1];
     // Quem muda um pouco de tamanho no meio da dança não refaz os desenhos.
-    if (size > puppet.size || size < puppet.size / 2) puppet.size = size;
+    if (size > puppet.size || size <= puppet.size / 2) puppet.size = size;
 
     // Virar o corpo troca de desenho; a folga evita ficar entre dois.
     const { x: pitch, y: yaw, z: roll } = pivot.rotation;
-    const view = TURN / VIEWS;
+    const { views } = this.fluidity;
+    const view = TURN / views;
     if (abs(wrapped(yaw - puppet.view * view)) > view * 0.66) {
-      puppet.view = (steps(wrapped(yaw), view) + VIEWS) % VIEWS;
+      puppet.view = (steps(wrapped(yaw), view) + views) % views;
     }
     puppet.wanted = this.celOf(puppet, acting);
 
@@ -125,14 +149,22 @@ export class Cartoon {
       1,
     );
     card.renderOrder = order;
+
+    const { mirror } = puppet;
+    if (!mirror) return;
+    mirror.visible = card.visible && acting.ground > 0.01;
+    mirror.material.uniforms['uOpacity'].value = this.reflections * acting.ground;
+    mirror.position.set(card.position.x, 2 * acting.floor - card.position.y, 0);
+    mirror.rotation.z = -card.rotation.z;
+    mirror.scale.set(card.scale.x, -card.scale.y, 1);
   }
 
   /** Escolhe a folha de cada um e faz as que faltam, poucas por quadro. */
   draw(): void {
     this.frame++;
-    let budget = NEW_PER_FRAME;
+    let budget = this.fluidity.fresh;
     for (const puppet of this.puppets.values()) {
-      const { drawings, wanted, card } = puppet;
+      const { drawings, wanted, card, mirror } = puppet;
       if (!wanted) continue;
       let drawing = drawings.get(wanted.key);
       const missing = !drawing || drawing.size !== puppet.size;
@@ -146,6 +178,7 @@ export class Cartoon {
       puppet.shown.usedAt = this.frame;
       card.material.uniforms['uSheet'].value = puppet.shown.sheet.texture;
       card.visible = true;
+      if (mirror) mirror.material.uniforms['uSheet'].value = puppet.shown.sheet.texture;
     }
   }
 
@@ -154,6 +187,8 @@ export class Cartoon {
     if (!puppet) return;
     puppet.card.removeFromParent();
     puppet.card.material.dispose();
+    puppet.mirror?.removeFromParent();
+    puppet.mirror?.material.dispose();
     for (const { sheet } of puppet.drawings.values()) sheet.dispose();
     this.puppets.delete(model);
   }
@@ -167,18 +202,26 @@ export class Cartoon {
   private createPuppet(model: CharacterModel): Puppet {
     const studio = new Scene();
     studio.add(model.root);
-    const card = new Mesh(this.plane, cutoutMaterial(null));
-    card.frustumCulled = false;
-    card.visible = false;
-    this.scene.add(card);
-    return { model, studio, card, drawings: new Map(), size: 0, view: 0 };
+    const cutout = (mirrored: boolean) => {
+      const mesh = new Mesh(this.plane, cutoutMaterial(null, { mirrored }));
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      this.scene.add(mesh);
+      return mesh;
+    };
+    const card = cutout(false);
+    const mirror = this.reflections ? cutout(true) : undefined;
+    // Por cima do chão e da luz, por baixo de quem dança.
+    if (mirror) mirror.renderOrder = -5;
+    return { model, studio, card, mirror, drawings: new Map(), size: 0, view: 0 };
   }
 
   private celOf({ model, view }: Puppet, { beat, trick, arms, expression }: Acting): Cel {
-    const yaw = (view * TURN) / VIEWS;
-    const facing = min(view, VIEWS - view) <= 1;
+    const { views, loop, few, trick: tricks } = this.fluidity;
+    const yaw = (view * TURN) / views;
+    const facing = min(view, views - view) / views <= 0.13;
     if (trick > 0) {
-      const count = facing ? TRICK_FRAMES.front : TRICK_FRAMES.back;
+      const count = facing ? tricks.front : tricks.back;
       const step = min(count - 1, floor(trick * count));
       const at = (step + 0.5) / count;
       const key = `${view} t${step}`;
@@ -201,7 +244,7 @@ export class Cartoon {
     const look = facing && expression !== 'half' ? expression : 'open';
     const gesturing = model.armed && pose.some(({ raise }) => raise > 0.5);
     const lively = facing && look === 'open' && !gesturing;
-    const frames = look === 'closed' ? BLINK_FRAMES : lively ? LOOP_FRAMES : FEW_FRAMES;
+    const frames = look === 'closed' ? 1 : lively ? loop : few;
     const phase = floor((beat / LOOP_BEATS) * frames) % frames;
     const key = `${view} ${phase}/${frames} ${gesture} ${look}`;
     return {
@@ -224,7 +267,7 @@ export class Cartoon {
 
     let sheet = old?.size === size ? old.sheet : undefined;
     if (old && !sheet) old.sheet.dispose();
-    const share = floor(KEPT.pixels / (size * size * this.puppets.size));
+    const share = floor(this.fluidity.pixels / (size * size * this.puppets.size));
     const kept = max(KEPT.least, min(KEPT.most, share));
     while (!old && drawings.size >= kept) {
       // A folha mais esquecida é apagada e serve para a nova.

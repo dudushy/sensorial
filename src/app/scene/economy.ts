@@ -31,7 +31,7 @@ void main() {
   mediump float shine = smoothstep(0.955, 0.965, dot(n, vec3(-0.42, 0.55, 0.722)));
   color = mix(color, vec3(1.0), shine * min(uGloss * 1.6, 0.75));
   // A transparência guarda a profundidade, para o \`ink.ts\` saber onde passar as linhas.
-  gl_FragColor = vec4(color, 0.35 + 0.6 * (1.0 - vDepth));
+  gl_FragColor = vec4(color, 0.6 + 0.35 * (1.0 - vDepth));
 }
 `;
 

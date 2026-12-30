@@ -1,5 +1,15 @@
 import { ShowClock } from '../show/timeline';
-import { Device, EFFECTS, comfortOf, effectsOf, firstGuess, renderingOf } from './graphics';
+import {
+  Device,
+  OPTIONS,
+  OPTION_KEYS,
+  QUALITIES,
+  applies,
+  comfortOf,
+  firstGuess,
+  renderingOf,
+  valuesOf,
+} from './graphics';
 import { parseChoices } from './settings';
 
 const desktop: Device = {
@@ -73,22 +83,43 @@ describe('definição', () => {
   });
 });
 
-describe('efeitos', () => {
-  it('cada um liga e desliga sozinho em qualquer nível 3D', () => {
-    for (const quality of ['low', 'medium', 'high', 'ultra'] as const) {
-      for (const effect of EFFECTS) {
-        for (const on of [true, false]) {
-          const graphics = renderingOf(quality, 'high', 1, { [effect]: on });
-          expect([quality, effect, effectsOf(graphics)[effect]]).toEqual([quality, effect, on]);
-          expect(graphics.hdr ? graphics.samples >= 4 : graphics.antialias).toBe(true);
-        }
+describe('ajustes dos gráficos', () => {
+  it('cada um muda sozinho, em qualquer nível em que faz diferença', () => {
+    for (const quality of QUALITIES) {
+      for (const option of OPTION_KEYS.filter((key) => applies(key, quality))) {
+        const looks = OPTIONS[option].map((value) =>
+          JSON.stringify(renderingOf(quality, 'high', 1, { [option]: value })),
+        );
+        // O verniz faz parte das texturas realistas: com elas, está sempre ligado.
+        const same = quality === 'ultra' && option === 'clearcoat';
+        expect([quality, option, new Set(looks).size]).toEqual([
+          quality,
+          option,
+          same ? 1 : valuesOf(option, renderingOf(quality, 'high')).length,
+        ]);
       }
     }
   });
 
-  it('sem holofote não há parede para refletir, e o desenho em 2D ignora todos', () => {
-    expect(renderingOf('ultra', 'high', 1, { lights: false }).reflections).toBe(false);
-    const all = Object.fromEntries(EFFECTS.map((effect) => [effect, true]));
+  it('desligar tudo dispensa o HDR, e ligar um efeito de luz o traz de volta', () => {
+    const off = Object.fromEntries(
+      OPTION_KEYS.filter((key) => (OPTIONS[key] as readonly string[]).includes('off')).map(
+        (key) => [key, 'off'],
+      ),
+    );
+    const bare = renderingOf('ultra', 'high', 1, off);
+    expect([bare.hdr, bare.spotlights, bare.shadowSize, bare.occlusion]).toEqual([false, 0, 0, 0]);
+    expect(renderingOf('low', 'high', 1, { bloom: 'low' }).hdr).toBe(true);
+  });
+
+  it('sem holofote não há parede para refletir, mas no desenho em 2D o chão reflete', () => {
+    expect(renderingOf('ultra', 'high', 1, { lights: 'off' }).reflections).toBe(0);
+    expect(renderingOf('minimal', 'high', 1, { lights: 'off' }).reflections).toBeGreaterThan(0);
+  });
+
+  it('o desenho em 2D não usa nada do 3D', () => {
+    const solid = OPTION_KEYS.filter((key) => !applies(key, 'minimal'));
+    const all = Object.fromEntries(solid.map((key) => [key, 'on']));
     expect(renderingOf('minimal', 'high', 1, all)).toEqual(renderingOf('minimal', 'high'));
   });
 });
@@ -103,8 +134,10 @@ describe('escolhas guardadas', () => {
       volume: 0.4,
     });
     expect(parseChoices('{"definition":"4k"}')).toEqual({});
-    expect(parseChoices('{"effects":{"bloom":false,"shadows":"sim","fumaça":true}}')).toEqual({
-      effects: { bloom: false },
+    expect(
+      parseChoices('{"effects":{"bloom":"off","shadows":"sim","fumaça":"on","fog":true}}'),
+    ).toEqual({
+      effects: { bloom: 'off' },
     });
     expect(parseChoices('{"effects":7}')).toEqual({});
     for (const text of [null, '', 'null', '[]', '{quebrado']) {

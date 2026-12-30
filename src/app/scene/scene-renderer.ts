@@ -33,6 +33,7 @@ import {
 import { FlatLights } from './flat-lights';
 import { StageFloor } from './floor';
 import { setDetail } from './geometry';
+import { setOcclusion } from './occlusion';
 import { Look } from './looks';
 import { Pace } from './pace';
 import { Pipeline } from './pipeline';
@@ -151,7 +152,7 @@ export class SceneRenderer {
   /** Quanto o chão do palco aparece, de 0 a 1. */
   private ground = 0;
   /** Animação do fundo, que segue a música com calma, e o relógio próprio dele. */
-  private backdrop = { level: NaN, seconds: 0, at: 0, objects: 0, lights: 0 };
+  private backdrop = { level: NaN, seconds: 0, at: 0, objects: 0, lights: 0, glow: 0, pools: 0 };
   private direction!: Direction;
   /** Quem espera para entrar e ainda não tem malha. */
   private pending: number[] = [];
@@ -246,8 +247,8 @@ export class SceneRenderer {
   }
 
   /** Aplica os ajustes sem interromper a dança. */
-  configure({ quality, definition, density, scale, effects }: Preset): void {
-    this.ambience.density = density;
+  configure({ quality, definition, density, objects, scale, effects }: Preset): void {
+    this.ambience.density = objects;
     this.choreographer.density = density;
     const graphics = renderingOf(quality, definition, scale, effects);
     const looks = (rendering: Rendering) => JSON.stringify({ ...rendering, scale: 0 });
@@ -482,15 +483,18 @@ export class SceneRenderer {
     restartSpecies();
     clearAccessories();
     setDetail(graphics.detail);
+    setOcclusion(graphics.occlusion);
     this.pipeline?.dispose();
     this.stage?.dispose();
     this.floor?.dispose();
-    this.floor = new StageFloor(this.scene, graphics.economy);
+    this.floor = new StageFloor(this.scene, graphics.economy, graphics.contact);
     // Em HDR, quem suaviza as bordas é a própria cena, e a tela não importa.
     if (!graphics.hdr && graphics.antialias !== this.antialias) this.replaceCanvas();
     this.flatLights?.dispose();
-    this.flatLights = graphics.economy ? new FlatLights(this.scene) : undefined;
-    this.cartoon = graphics.economy ? new Cartoon(this.renderer, this.scene) : undefined;
+    this.flatLights = graphics.economy
+      ? new FlatLights(this.scene, graphics.spotlights, graphics.bloom)
+      : undefined;
+    this.cartoon = graphics.economy ? new Cartoon(this.renderer, this.scene, graphics) : undefined;
     this.ambience.build(graphics, this.cartoon?.ink);
     if (graphics.textures) {
       // Sem os mapas o show continua, só com menos detalhe.
@@ -508,9 +512,10 @@ export class SceneRenderer {
     this.stage = new StageLights(
       this.scene,
       this.random,
-      graphics.spotlights,
+      // No desenho em 2D, os holofotes são fachos chapados.
+      graphics.economy ? 0 : graphics.spotlights,
       graphics.shadowSize,
-      graphics.cinematic,
+      graphics,
     );
     this.pipeline = new Pipeline(
       this.renderer,
@@ -662,7 +667,11 @@ export class SceneRenderer {
       size,
       lift: Math.max(0, -pose.dy),
     }));
-    floor.update(seconds, this.ground, accent, stage.pools, feet);
+    const { glow, pools } = this.backdrop;
+    // Com os holofotes desligados nos ajustes, só a luz do próprio piso mostra onde se dança.
+    const least = this.graphics.spotlights ? 0 : 0.35;
+    const light = stage.rehearsing ? { glow: 1, pools: 1 } : { glow: Math.max(least, glow), pools };
+    floor.update(seconds, this.ground, accent, stage.pools, feet, light);
   }
 
   /** Um foco de cada vez: na dança, o fundo se esvazia; na parte calma, os objetos passeiam. */
@@ -674,12 +683,14 @@ export class SceneRenderer {
     const elapsed = Math.min(LONGEST_FRAME_SECONDS, Math.max(0, seconds - backdrop.at));
     backdrop.at = seconds;
     if (Number.isNaN(backdrop.level)) {
-      const { objects, lights } = this.direction;
-      Object.assign(backdrop, { level: target, objects, lights });
+      const { objects, lights, floor } = this.direction;
+      Object.assign(backdrop, { level: target, objects, lights, ...floor });
     }
     const refocus = 1 - Math.exp(-elapsed / REFOCUS_SECONDS);
     backdrop.objects += (this.direction.objects - backdrop.objects) * refocus;
     backdrop.lights += (this.direction.lights - backdrop.lights) * refocus;
+    backdrop.glow += (this.direction.floor.glow - backdrop.glow) * refocus;
+    backdrop.pools += (this.direction.floor.pools - backdrop.pools) * refocus;
     backdrop.level += (target - backdrop.level) * (1 - Math.exp(-elapsed / BACKDROP.seconds));
     const between = ([low, high]: readonly [number, number]) => low + (high - low) * backdrop.level;
     backdrop.seconds += elapsed * between(BACKDROP.pace);
@@ -729,7 +740,10 @@ export class SceneRenderer {
     const expression = this.expressionOf(performer, time);
     if (this.cartoon) {
       const { arms } = performer;
+      const floor = this.height / 2 - (performer.y + size / 2);
       this.cartoon.place(model, order, unit, this.squash, {
+        floor,
+        ground: this.ground,
         beat: calm ? 0 : beat,
         trick: model.performed,
         arms,

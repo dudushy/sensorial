@@ -1,6 +1,6 @@
 import { Box3, BufferGeometry, Group, Mesh, Vector3 } from 'three';
 import { ACCESSORIES, accessoryGeometry, createOutfit } from './accessories';
-import { GRAPHICS } from '../settings/graphics';
+import { DETAIL, GRAPHICS } from '../settings/graphics';
 import { Random } from '../show/random';
 import {
   CharacterModel,
@@ -135,7 +135,7 @@ describe('malhas dos personagens', () => {
   });
 
   it('fica bem mais leve no nível mínimo', () => {
-    setDetail(GRAPHICS.minimal.detail);
+    setDetail(DETAIL.low);
     clearSpecies();
     const count = (part: BufferGeometry | null) => (part?.index?.count ?? 0) / 3;
     const heavy = CHARACTERS.flatMap(({ name }, index) => {

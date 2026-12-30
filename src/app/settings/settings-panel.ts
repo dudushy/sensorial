@@ -9,16 +9,27 @@ import {
   signal,
 } from '@angular/core';
 import {
+  AccordionComponent,
+  AccordionItemComponent,
   ButtonComponent,
   CardComponent,
   FormFieldComponent,
   SegmentedComponent,
   SegmentedItemComponent,
   SliderComponent,
-  SwitchComponent,
 } from '@shyland-dev/ui';
 import { VideoExport } from '../video/video-export';
-import { DEFINITIONS, EFFECTS, Effect, QUALITIES, Quality } from './graphics';
+import {
+  DEFINITIONS,
+  OPTIONS,
+  Option,
+  Options,
+  QUALITIES,
+  Quality,
+  applies,
+  graphicsOf,
+  valuesOf,
+} from './graphics';
 import { LIMITS, Level, Settings } from './settings';
 
 const QUALITY_NAMES: Record<Quality, string> = {
@@ -28,14 +39,44 @@ const QUALITY_NAMES: Record<Quality, string> = {
   high: 'alto',
   ultra: 'ultra',
 };
-const EFFECT_NAMES: Record<Effect, string> = {
+const OPTION_NAMES: Record<Option, string> = {
   lights: 'Holofotes',
   shadows: 'Sombras',
-  bloom: 'Brilho (bloom)',
+  occlusion: 'Oclusão de ambiente',
   reflections: 'Reflexos',
+  bloom: 'Brilho (bloom)',
+  flares: 'Clarão na lente',
+  fog: 'Neblina e poeira',
+  rays: 'Raios de luz',
+  detail: 'Detalhe das formas',
   textures: 'Texturas realistas',
-  cinema: 'Efeitos de cinema',
+  clearcoat: 'Verniz',
+  outline: 'Contorno',
+  fluidity: 'Fluidez da animação',
+  smoothing: 'Bordas lisas',
+  lens: 'Lente de cinema',
+  grain: 'Grão de filme',
 };
+const VALUE_NAMES: Record<Options[Option], string> = {
+  off: 'Não',
+  on: 'Sim',
+  low: 'Leve',
+  medium: 'Médio',
+  high: 'Alto',
+  ultra: 'Ultra',
+};
+const nameOf = (value: string): string => VALUE_NAMES[value as Options[Option]];
+const SECTIONS: { label: string; options: Option[] }[] = [
+  {
+    label: 'Luz e sombra',
+    options: ['lights', 'shadows', 'occlusion', 'reflections', 'bloom', 'flares', 'fog', 'rays'],
+  },
+  {
+    label: 'Personagens e materiais',
+    options: ['detail', 'textures', 'clearcoat', 'outline', 'fluidity'],
+  },
+  { label: 'Imagem e lente', options: ['smoothing', 'lens', 'grain'] },
+];
 const READ_EVERY_MILLISECONDS = 500;
 
 /** Quadros desenhados desde o começo e tamanho da imagem. */
@@ -48,18 +89,20 @@ export interface Reading {
 const LEVELS: { key: Level; label: string }[] = [
   { key: 'volume', label: 'Volume' },
   { key: 'speed', label: 'Velocidade' },
-  { key: 'density', label: 'Densidade de elementos' },
+  { key: 'density', label: 'Quantidade de personagens' },
+  { key: 'objects', label: 'Quantidade de objetos' },
 ];
 
 @Component({
   imports: [
+    AccordionComponent,
+    AccordionItemComponent,
     ButtonComponent,
     CardComponent,
     FormFieldComponent,
     SegmentedComponent,
     SegmentedItemComponent,
     SliderComponent,
-    SwitchComponent,
     VideoExport,
   ],
   selector: 'sf-settings-panel',
@@ -97,14 +140,30 @@ export class SettingsPanel {
     }));
   });
 
-  protected readonly effects = computed(() => {
-    const [chosen, active] = [this.settings.choices().effects ?? {}, this.settings.effects()];
-    return EFFECTS.map((key) => ({
-      key,
-      label: chosen[key] === undefined ? `${EFFECT_NAMES[key]}: automático` : EFFECT_NAMES[key],
-      on: active[key],
-      // A parede que reflete só existe onde há luz.
-      disabled: key === 'reflections' && !active.lights,
+  /** Só os ajustes que fazem diferença no nível atual. */
+  protected readonly sections = computed(() => {
+    const { quality } = this.settings.current();
+    const [chosen, active] = [this.settings.choices().effects ?? {}, this.settings.options()];
+    const graphics = graphicsOf(quality, active);
+    return SECTIONS.map(({ label, options }) => ({
+      label,
+      options: options
+        .filter((key) => applies(key, quality))
+        .map((key) => {
+          const values = valuesOf(key, graphics);
+          // Um nível que aqui não existe conta como ligado.
+          const shown = (value: string) => (values.includes(value) ? value : 'on');
+          const name = OPTION_NAMES[key];
+          const automatic = nameOf(shown(active[key])).toLowerCase();
+          const choice = chosen[key];
+          return {
+            key,
+            name,
+            label: choice === undefined ? `${name}: automático (${automatic})` : name,
+            value: choice === undefined ? 'auto' : shown(choice),
+            values: values.map((value) => ({ value, label: nameOf(value) })),
+          };
+        }),
     }));
   });
 
@@ -138,8 +197,13 @@ export class SettingsPanel {
     else this.settings.automate('quality');
   }
 
-  protected setEffect(effect: Effect, on: boolean): void {
-    if (on !== this.settings.effects()[effect]) this.settings.chooseEffect(effect, on);
+  protected setOption(option: Option, wanted: string | undefined): void {
+    // "Sim", numa opção que tem níveis, é o nível médio.
+    const level = option === 'smoothing' && wanted === 'on' ? 'medium' : wanted;
+    this.settings.adjust(
+      option,
+      OPTIONS[option].find((value) => value === level),
+    );
   }
 
   protected setLevel(key: Level, percent: number): void {
