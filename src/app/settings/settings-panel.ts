@@ -16,6 +16,7 @@ import {
   SegmentedItemComponent,
   SliderComponent,
 } from '@shyland-dev/ui';
+import { VideoExport } from '../video/video-export';
 import { DEFINITIONS, QUALITIES, Quality } from './graphics';
 import { LIMITS, Level, Settings } from './settings';
 
@@ -49,6 +50,7 @@ const LEVELS: { key: Level; label: string }[] = [
     SegmentedComponent,
     SegmentedItemComponent,
     SliderComponent,
+    VideoExport,
   ],
   selector: 'sf-settings-panel',
   styleUrl: './settings-panel.scss',

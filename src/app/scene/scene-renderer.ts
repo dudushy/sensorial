@@ -67,8 +67,19 @@ const BACKDROP = { flow: [0.35, 1.15], pace: [0.55, 1.3], seconds: 5 } as const;
 /** Buraco maior que isto entre dois quadros é pausa, e não movimento. */
 const LONGEST_FRAME_SECONDS = 0.25;
 
+const EXPOSURE = 0.95;
+
 const BLINK_EVERY_SECONDS = 5;
 const BLINK_SECONDS = 0.35;
+
+/** Filmagem fora da tela, com tamanho fixo. */
+export interface Film {
+  width: number;
+  height: number;
+  pixelRatio: number;
+  /** O mesmo que "reduzir movimento" no aparelho. */
+  calm: boolean;
+}
 
 /** Quem decide o que ceder ou recuperar conforme o aparelho dá conta. */
 export interface Tuner {
@@ -102,8 +113,8 @@ export class SceneRenderer {
   private renderer: WebGLRenderer;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(FIELD_OF_VIEW);
-  private readonly resizeObserver = new ResizeObserver(() => this.resize());
-  private readonly reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  private resizeObserver?: ResizeObserver;
+  private readonly reducedMotion: { readonly matches: boolean };
   private readonly ambience: Ambience;
   private readonly choreographer: Choreographer;
   private readonly models = new Map<Look, CharacterModel>();
@@ -123,6 +134,9 @@ export class SceneRenderer {
   /** Aumento da imagem durante o teste, que vale para a tela cheia mesmo com a janela menor. */
   private enlargement = 1;
   private readonly pace = new Pace();
+  /** Mapas de textura a caminho. */
+  private surfaces?: Promise<void>;
+  private sharing = false;
   private drawn = 0;
   /** Animação do fundo, que segue a música com calma, e o relógio próprio dele. */
   private backdrop = { level: NaN, seconds: 0, at: 0 };
@@ -130,14 +144,18 @@ export class SceneRenderer {
   private pending: number[] = [];
 
   constructor(
-    private canvas: HTMLCanvasElement,
-    private readonly clock: ShowClock,
+    private canvas: HTMLCanvasElement | OffscreenCanvas,
+    private readonly clock: Pick<ShowClock, 'seconds'>,
     private readonly timeline: Timeline,
     private readonly random: Random,
     private readonly tuner: Tuner,
     /** Defeito que deixaria a tela preta: quem chama mostra o motivo. */
     private readonly onFailure: (reason: string) => void,
+    private readonly film?: Film,
   ) {
+    this.reducedMotion = film
+      ? { matches: film.calm }
+      : matchMedia('(prefers-reduced-motion: reduce)');
     const preset = tuner.current();
     this.level = preset.quality;
     this.definition = preset.definition;
@@ -146,8 +164,9 @@ export class SceneRenderer {
     this.renderer = this.createRenderer();
     this.addLights();
 
-    this.width = canvas.clientWidth || innerWidth;
-    this.height = canvas.clientHeight || innerHeight;
+    const { width, height } = film ?? this.screenSize ?? { width: innerWidth, height: innerHeight };
+    this.width = width;
+    this.height = height;
     this.ambience = new Ambience(random);
     this.scene.add(this.ambience.root);
     this.choreographer = new Choreographer(random, timeline, this.width, this.height);
@@ -156,7 +175,9 @@ export class SceneRenderer {
   }
 
   private createRenderer(): WebGLRenderer {
-    const { canvas, antialias } = this;
+    const { antialias } = this;
+    // Os dois tipos de tela avisam das mesmas falhas.
+    const canvas = this.canvas as HTMLCanvasElement;
     const renderer = new WebGLRenderer({
       canvas,
       antialias,
@@ -175,23 +196,26 @@ export class SceneRenderer {
     });
     canvas.addEventListener('webglcontextrestored', () => this.onFailure(''));
     renderer.toneMapping = NeutralToneMapping;
-    renderer.toneMappingExposure = 0.95;
+    renderer.toneMappingExposure = EXPOSURE;
     return renderer;
   }
 
   /** Troca a tela por outra, com ou sem antisserrilhado. A dança continua de onde estava. */
   private replaceCanvas(): void {
-    const { canvas, renderer } = this;
+    const { renderer } = this;
+    // Só acontece na página: o filme é sempre em HDR.
+    const canvas = this.canvas as HTMLCanvasElement;
+    const fresh = canvas.cloneNode() as HTMLCanvasElement;
     this.antialias = this.graphics.antialias;
-    this.canvas = canvas.cloneNode() as HTMLCanvasElement;
+    this.canvas = fresh;
     this.scene.environment?.dispose();
     this.scene.environment = null;
     renderer.dispose();
     renderer.forceContextLoss();
     this.renderer = this.createRenderer();
-    canvas.replaceWith(this.canvas);
-    this.resizeObserver.disconnect();
-    this.resizeObserver.observe(this.canvas);
+    canvas.replaceWith(fresh);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver?.observe(fresh);
   }
 
   /** Quadros desenhados até agora e tamanho real da imagem, para os ajustes. */
@@ -333,14 +357,54 @@ export class SceneRenderer {
     return settled[settled.length >> 1];
   }
 
+  /**
+   * Com um vídeo sendo gravado, a placa trabalha para dois: um atraso não diz nada sobre o
+   * aparelho, e o automático não deve ceder por causa dele.
+   */
+  set shared(sharing: boolean) {
+    if (sharing === this.sharing) return;
+    this.sharing = sharing;
+    this.pace.reset();
+  }
+
+  /** Abre a filmagem, com o elenco e as texturas já prontos. */
+  async openFilm(): Promise<void> {
+    await this.surfaces;
+    surfaceUniforms.uSurfaceFade.value = 1;
+    this.choreographer.restart();
+    this.applySize();
+    this.finishCast(this.choreographer.opening);
+  }
+
+  /** Um quadro do filme, no instante do relógio. Demora o que for preciso. */
+  shoot(brightness: number): void {
+    const cast = [
+      ...this.choreographer.waiting,
+      ...[...this.models.keys()].map((look) => look.species),
+    ];
+    this.finishCast(cast);
+    trimSpecies(new Set(cast));
+    this.renderer.toneMappingExposure = EXPOSURE * brightness;
+    this.draw();
+  }
+
+  private finishCast(cast: number[]): void {
+    for (const species of new Set(cast)) {
+      if (isReady(species)) continue;
+      while (!prepareSpecies(species));
+      this.recast(species);
+    }
+  }
+
   start(): void {
-    this.resizeObserver.observe(this.canvas);
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(this.canvas as HTMLCanvasElement);
     this.resize();
     this.frame = requestAnimationFrame(this.tick);
   }
 
   stop(): void {
-    this.resizeObserver.disconnect();
+    this.resizeObserver?.disconnect();
     cancelAnimationFrame(this.frame);
     this.clearModels();
     clearSpecies();
@@ -352,7 +416,7 @@ export class SceneRenderer {
 
   private readonly tick = (now: number): void => {
     // Com uma malha montada a cada quadro, o tempo não diz nada.
-    const verdict = this.pace.record(now, this.pending.length > CROWDED);
+    const verdict = this.sharing ? undefined : this.pace.record(now, this.pending.length > CROWDED);
     if (this.pace.probing) {
       this.frame = requestAnimationFrame(this.tick);
       return;
@@ -413,7 +477,9 @@ export class SceneRenderer {
     this.ambience.build(graphics);
     if (graphics.cinematic) {
       // Sem os mapas o show continua, só com menos detalhe.
-      loadSurfaces(this.renderer).catch((error) => console.warn('Sem mapas de textura.', error));
+      this.surfaces = loadSurfaces(this.renderer).catch((error) =>
+        console.warn('Sem mapas de textura.', error),
+      );
     } else clearSurfaces();
     if (!graphics.economy && !this.scene.environment) this.addEnvironment();
 
@@ -436,6 +502,7 @@ export class SceneRenderer {
       this.stage,
       [this.stage.back, this.stage.lens, this.ambience.front],
       graphics,
+      { pixelRatio: this.pixelRatio, thorough: !!this.film },
     );
   }
 
@@ -453,20 +520,31 @@ export class SceneRenderer {
     this.models.clear();
   }
 
+  private get pixelRatio(): number {
+    return this.film ? this.film.pixelRatio : devicePixelRatio || 1;
+  }
+
+  /** Tamanho na página; ausente enquanto ela não aparece. */
+  private get screenSize(): { width: number; height: number } | undefined {
+    const { clientWidth: width, clientHeight: height } = this.canvas as HTMLCanvasElement;
+    return width && height ? { width, height } : undefined;
+  }
+
   private resize(): void {
-    const { clientWidth, clientHeight } = this.canvas;
-    if (!clientWidth || !clientHeight) return;
-    this.width = clientWidth;
-    this.height = clientHeight;
+    const { screenSize } = this;
+    if (!screenSize) return;
+    const { width, height } = screenSize;
+    this.width = width;
+    this.height = height;
     this.applySize();
-    this.choreographer.resize(clientWidth, clientHeight, this.timeline.beatAt(this.clock.seconds));
+    this.choreographer.resize(width, height, this.timeline.beatAt(this.clock.seconds));
     this.draw();
   }
 
   private applySize(): void {
     const { width, height, camera, renderer, key } = this;
     const ratio = Math.min(
-      Math.min(devicePixelRatio || 1, MAX_PIXEL_RATIO) * this.enlargement,
+      Math.min(this.pixelRatio, MAX_PIXEL_RATIO) * this.enlargement,
       Math.sqrt(MAX_PIXELS / (width * height)),
     );
     renderer.setPixelRatio(ratio * this.graphics.scale);

@@ -1,0 +1,54 @@
+@if (formats().length) {
+  <section class="fields" aria-labelledby="video-title">
+    <h2 id="video-title" class="title">Gravar vídeo</h2>
+    @if (studio.busy()) {
+      <p class="note" role="status">{{ status() }}</p>
+      <shy-progress label="Gravação do vídeo" [value]="percent()" [max]="100" />
+      <p class="note">
+        O show continua normalmente. Deixe esta página aberta; em outra aba, a gravação vai mais
+        rápido.
+      </p>
+      <button shyButton type="button" variant="outline" size="sm" block (click)="studio.cancel()">
+        Cancelar gravação
+      </button>
+    } @else if (studio.result(); as video) {
+      <p class="note" role="status">Vídeo pronto ({{ resultSize() }}).</p>
+      <a shyButton size="sm" block [href]="video.url" [download]="video.name">Baixar vídeo</a>
+      <button shyButton type="button" variant="outline" size="sm" block (click)="studio.discard()">
+        Fazer outro
+      </button>
+    } @else {
+      @if (studio.failure(); as reason) {
+        <p class="note" role="alert">Não deu para gravar. {{ reason }}</p>
+      }
+      <shy-form-field label="Duração">
+        <shy-slider
+          showValue
+          [min]="limits.min"
+          [max]="limits.max"
+          [step]="1"
+          [value]="minutes()"
+          [displayWith]="inMinutes"
+          (valueChange)="minutes.set($event)"
+        />
+      </shy-form-field>
+      <div class="field">
+        <span class="note">Resolução</span>
+        <shy-segmented
+          label="Resolução"
+          size="sm"
+          block
+          [value]="format()"
+          (valueChange)="setFormat($event)"
+        >
+          @for (option of formats(); track option.name) {
+            <shy-segmented-item [value]="option.name">{{ option.label }}</shy-segmented-item>
+          }
+        </shy-segmented>
+      </div>
+      <button shyButton type="button" size="sm" block (click)="record()">
+        Gravar MP4 (até {{ size() }})
+      </button>
+    }
+  </section>
+}

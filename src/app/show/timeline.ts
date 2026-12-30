@@ -13,8 +13,8 @@ export class Timeline {
   private readonly scenes: Scene[] = [];
   private readonly score: Score;
 
-  constructor(random: Random, mood?: number) {
-    this.score = new Score(random, mood);
+  constructor(random: Random, mood?: number, ending?: number) {
+    this.score = new Score(random, mood, ending);
     this.scenes.push(this.score.write(0, 0, 0));
   }
 

@@ -132,7 +132,46 @@ const TEMPO = { slowest: 62, fastest: 80, variation: 1.5 };
 /** Quanto a música acelera da introdução ao auge. */
 const PUSH = { start: 0.95, peak: 1.04, end: 0.88 };
 
+/** Música mais curta que isto não vale começar perto do fim marcado. */
+const SHORTEST_SONG_SECONDS = 100;
+/** Parte que entra quando a última música precisa ser mais longa. */
+const FILLERS: Plan = [
+  ['chorus', 0.6],
+  ['verse', 0.5],
+];
+
 const between = (low: number, high: number, share: number) => low + (high - low) * share;
+
+const roleOf = (name: string) => name.replace('+', '') as Role;
+const paceOf = (role: Role, share: number) =>
+  role === 'outro' ? PUSH.end : between(PUSH.start, PUSH.peak, share);
+
+/** Duração da música a uma batida por minuto. */
+const lengthOf = (plan: Plan): number =>
+  plan.reduce(
+    (sum, [name, share]) => sum + (BEATS[roleOf(name)] * 60) / paceOf(roleOf(name), share),
+    0,
+  );
+
+/** Tira ou repete partes do meio, sem mexer na chegada, no auge e na despedida. */
+function fit(plan: Plan, length: number): Plan {
+  const [intro, ...middle] = plan;
+  const outro = middle.pop() as Plan[number];
+  const whole = (): Plan => [intro, ...middle, outro];
+  const miss = () => Math.abs(lengthOf(whole()) - length);
+  for (;;) {
+    const before = miss();
+    const old = [...middle];
+    if (lengthOf(whole()) < length) middle.splice(1, 0, FILLERS[middle.length % 2]);
+    else if (middle.length > 2) middle.splice(1, 1);
+    else if (middle.length === 2) {
+      // Só o auge, e o elenco chega junto com ele.
+      const [name, share] = middle[1];
+      middle.splice(0, 2, [`${roleOf(name)}+`, share]);
+    } else return whole();
+    if (miss() >= before) return [intro, ...old, outro];
+  }
+}
 
 /** Escreve a partitura que a música e a dança seguem juntas. */
 export class Score {
@@ -145,6 +184,8 @@ export class Score {
     private readonly random: Random,
     /** Clima fixo, para quem quer só um. */
     private readonly mood?: number,
+    /** Instante em que uma música tem que acabar, para um vídeo ter fim. */
+    private readonly ending = Infinity,
   ) {
     this.energies = new Bag(random, ENERGIES);
     this.songs = new Bag(random, SONGS);
@@ -156,29 +197,35 @@ export class Score {
     const energy = this.mood ?? this.drawEnergy();
     this.last = energy;
     const club = energy >= CLUB_ENERGY && random.chance(0.6);
-    const plan: Plan = [
+    let plan: Plan = [
       ['intro', 0.15],
       ...(club ? this.clubSongs : this.songs).draw(),
       ['outro', 0.2],
     ];
     const peak = between(0.2, 1, energy);
     const floor = peak * 0.25;
-    const tempo =
+    let tempo =
       between(TEMPO.slowest, TEMPO.fastest, energy) +
       random.range(-TEMPO.variation, TEMPO.variation);
+
+    const left = this.ending - startSeconds;
+    // A música depois do fim começa nele, a menos de um arredondamento.
+    if (left > 1 && left - lengthOf(plan) / tempo < SHORTEST_SONG_SECONDS) {
+      plan = fit(plan, left * tempo);
+      tempo = lengthOf(plan) / left;
+    }
 
     const acts: Act[] = [];
     const cues: Cue[] = [{ beat: startBeat }];
     let [beat, seconds] = [startBeat, startSeconds];
     for (const [name, share] of plan) {
-      const role = name.replace('+', '') as Role;
-      const pace = role === 'outro' ? PUSH.end : between(PUSH.start, PUSH.peak, share);
+      const role = roleOf(name);
       const act: Act = {
         role,
         startBeat: beat,
         beats: BEATS[role],
         startSeconds: seconds,
-        secondsPerBeat: 60 / (tempo * pace),
+        secondsPerBeat: 60 / (tempo * paceOf(role, share)),
         level: between(floor, peak, share),
       };
       acts.push(act);

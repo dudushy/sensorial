@@ -251,7 +251,12 @@ void main() {
   gl_FragColor = clamp(vec4(0.5 - slope * 0.5, here.yz), 0.0, 1.0);
 }`;
 
-const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+/** Na gravação de vídeo, sem página, não há quadro da tela para esperar. */
+const nextFrame = () =>
+  new Promise((resolve) => {
+    if (typeof document === 'undefined') setTimeout(resolve);
+    else requestAnimationFrame(resolve);
+  });
 
 /** Uma camada por quadro, para o show não engasgar. Devolve nada se alguém desistiu no meio. */
 export async function drawSurfaces(

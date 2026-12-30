@@ -26,6 +26,14 @@ const CINEMATIC_REFLECTION_SCALE = 1 / 2;
 /** Com tantos pixels por ponto da tela, metade das amostras já alisa as bordas. */
 const DENSE_SCREEN = { ratio: 1.5, samples: 4 };
 
+/** O que muda na gravação de um vídeo, sem pressa. */
+export interface PipelineOptions {
+  /** Pixels reais por ponto da tela. */
+  pixelRatio: number;
+  /** Sombras e reflexo refeitos em todos os quadros, e não em quadros alternados. */
+  thorough: boolean;
+}
+
 /** Etapas de um quadro: reflexo da parede, cena em HDR, bloom e conversão para a tela. */
 export class Pipeline {
   private readonly composer?: EffectComposer;
@@ -46,6 +54,7 @@ export class Pipeline {
     /** Partes que o espelho não mostra. */
     private readonly unreflected: { visible: boolean }[],
     graphics: Graphics,
+    private readonly options: PipelineOptions,
   ) {
     this.reflectionScale = graphics.cinematic ? CINEMATIC_REFLECTION_SCALE : REFLECTION_SCALE;
     const { extensions } = renderer;
@@ -53,7 +62,7 @@ export class Pipeline {
       extensions.has('EXT_color_buffer_float') || extensions.has('EXT_color_buffer_half_float');
     if (!graphics.hdr || !floatTargets) return;
 
-    const dense = (window.devicePixelRatio || 1) >= DENSE_SCREEN.ratio;
+    const dense = options.pixelRatio >= DENSE_SCREEN.ratio;
     const samples = Math.min(graphics.samples, dense ? DENSE_SCREEN.samples : Infinity);
     const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples });
     this.composer = new EffectComposer(renderer, target);
@@ -94,13 +103,14 @@ export class Pipeline {
 
   render(seconds: number): void {
     const { renderer, scene, camera, composer, reflection } = this;
+    const { thorough } = this.options;
     // Sombras e reflexo se revezam: tudo se move devagar, e metade da frequência não se nota.
     const turn = this.frame++;
     renderer.shadowMap.autoUpdate = false;
-    renderer.shadowMap.needsUpdate = turn % 2 === 0;
+    renderer.shadowMap.needsUpdate = thorough || turn % 2 === 0;
     wholeDepth(renderer);
 
-    if (reflection && (turn === 0 || turn % 2 === 1)) {
+    if (reflection && (thorough || turn === 0 || turn % 2 === 1)) {
       const hidden = this.unreflected.filter(({ visible }) => visible);
       for (const part of hidden) part.visible = false;
       this.stage.mirror(camera, this.mirrored);

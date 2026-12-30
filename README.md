@@ -36,7 +36,7 @@ Tudo é sorteado e desenhado na hora; não há vídeo, imagem nem arquivo de áu
 
 ### Ajustes
 
-O botão de controles abre os quadros por segundo, gráficos, definição, volume, velocidade e densidade de elementos. Tudo começa no automático, e o que a pessoa mudar fica guardado no navegador. Tocar fora do painel fecha os ajustes.
+O botão de controles abre os quadros por segundo, gráficos, definição, volume, velocidade e densidade de elementos. Tudo começa no automático, e o que a pessoa mudar fica guardado no navegador. Tocar fora do painel fecha os ajustes. No mesmo painel dá para gravar um vídeo.
 
 O automático não é um pacote pronto: é uma escada (`autopilot.ts`) que o teste da abertura sobe ou desce até caber em 60 quadros por segundo. A prioridade é, do que mais se protege ao que cede primeiro:
 
@@ -58,6 +58,25 @@ O teste começa pelo palpite de uma medição rápida da placa (`benchmark.ts` e
 A **definição** é separada dos efeitos: **Alta** usa a resolução cheia da tela (até 4K), suaviza as bordas em qualquer nível e nunca perde resolução; **Baixa** desenha com 60% da resolução e sem antisserrilhado; **Auto** é como a alta, com a exceção acima.
 
 O **Ultra** desenha em até 4K e soma acabamento de cinema: mapas de textura com relevo, rugosidade e sombreado para 25 materiais (casca de cítrico, polpa, miolo de pão, madeira, metal, pelúcia, pelo, escama, pena...), vários no mesmo personagem, luz que atravessa a polpa, neblina nos fachos, raios de luz, poeira no ar, sombras de 4096 pixels, malhas mais finas, aberração de lente, vinheta e grão de filme. É para placa de vídeo dedicada. Os mapas (`surface-maps.ts`) são desenhados na própria placa, sem baixar imagens, e nem o código deles é baixado nos outros níveis.
+
+### Gravar vídeo
+
+Em **Gravar vídeo**, nos ajustes, escolha de 1 a 10 minutos e a resolução. O site gera um MP4 no Ultra enquanto o show continua na tela, e avisa quando estiver pronto para baixar.
+
+| Resolução | Vídeo                       | Som           | Tamanho por minuto |
+| --------- | --------------------------- | ------------- | ------------------ |
+| Full HD   | H.264, 60 quadros, 40 Mbps  | AAC, 192 kbps | 300 MB             |
+| 4K        | H.264, 60 quadros, 100 Mbps | AAC, 192 kbps | 750 MB             |
+
+O código fica em `src/app/video`:
+
+- **Outro palco** (`video.worker.ts`): um worker desenha com a própria tela, os próprios personagens e um relógio que anda um quadro por vez. Nenhum quadro se perde, por mais lento que seja o aparelho, e sombras e reflexos são refeitos em todos.
+- **Prioridade da tela** (`Courtesy` em `film.ts`): se o show perder quadros, a gravação descansa mais entre um quadro e outro. O automático também não reduz os gráficos por causa dela. Com a aba escondida, o show pausa e a gravação corre solta.
+- **Final marcado** (`score.ts`): a última música é escrita para acabar junto com o vídeo, tirando ou repetindo partes e ajustando de leve o andamento.
+- **Som** (`soundtrack.ts`): a mesma partitura é tocada em silêncio, mais rápido que o tempo real, antes da imagem.
+- **Arquivo:** o [Mediabunny](https://mediabunny.dev) monta o MP4 direto no disco privado do site, então 10 minutos não enchem a memória. O arquivo é apagado na próxima gravação ou visita.
+
+Precisa de um navegador com WebCodecs e H.264, como Chrome, Edge ou Brave; nos outros e nas TVs, a opção não aparece. Onde o navegador não faz AAC, como no Linux, o som sai em Opus.
 
 Para uma parte se mexer, prenda-a com `rig` no ponto e no eixo da articulação, depois de posicionar a peça. Para criar um personagem, acrescente um item na lista da categoria dele e a cor dele em `tones.ts` (o teste diz o valor), com o material em `surface`, dentro de uma esfera de raio 100; `made` dá a uma peça um material diferente do resto, e `trim` é o das peças sem material próprio; `family` junta as versões da mesma coisa. Para criar um objeto, acrescente um item em `TOY_CATALOG`, com pelo menos três modelos. Para criar um acessório, acrescente um item em `HATS`, `EYEWEAR`, `CLIPS` ou `NECKWEAR`; o lugar dele em cada personagem é calculado pela malha. Para criar um passo, acrescente uma função em `MOVES` que comece e termine com o personagem em pé e parado, e diga em `MOVE_ENERGY` quanto ele agita a tela. Para criar um estilo de música, acrescente um item em `GENRES`; com `club`, ele ganha subida e refrão.
 

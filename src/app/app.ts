@@ -7,6 +7,7 @@ import {
   effect,
   inject,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { IconButtonComponent, IconComponent } from '@shyland-dev/ui';
@@ -17,6 +18,7 @@ import { Settings } from './settings/settings';
 import { SettingsPanel } from './settings/settings-panel';
 import { Random } from './show/random';
 import { ShowClock, Timeline } from './show/timeline';
+import { VideoStudio } from './video/video-studio';
 
 const HIDE_CONTROLS_AFTER_MILLISECONDS = 4000;
 /** Teclas que o navegador não aceita como permissão, ou que só navegam. */
@@ -42,6 +44,7 @@ const IGNORED_KEYS = ['Escape', 'Tab', 'Shift', 'Control', 'Alt', 'Meta'];
 export class App {
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('scene');
   private readonly settings = inject(Settings);
+  private readonly studio = inject(VideoStudio);
   private readonly random = new Random();
   private readonly clock = new ShowClock();
   private readonly timeline = new Timeline(this.random);
@@ -74,6 +77,16 @@ export class App {
       this.clock.speed = preset.speed;
       this.music.volume = preset.volume;
       this.scene?.configure(preset);
+    });
+
+    this.studio.framesOnScreen = () => this.scene?.reading.frames;
+    effect(() => {
+      const busy = this.studio.busy();
+      if (this.scene) this.scene.shared = busy;
+    });
+    // O vídeo ficou pronto com os ajustes fechados: mostra onde baixar.
+    effect(() => {
+      if (this.studio.stage() === 'ready') untracked(() => this.toggleSettings(true));
     });
 
     inject(DestroyRef).onDestroy(() => {

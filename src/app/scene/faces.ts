@@ -1,4 +1,4 @@
-import { CanvasTexture, SRGBColorSpace } from 'three';
+import { CanvasTexture, SRGBColorSpace, Texture } from 'three';
 
 type Context = CanvasRenderingContext2D;
 
@@ -69,12 +69,16 @@ export type Expression = (typeof EXPRESSIONS)[number];
 const EYE = '#2a1230';
 const { PI } = Math;
 
+/** Na gravação de vídeo não há página, e a tela de desenho é outra. */
+function createCanvas(width: number, height: number): HTMLCanvasElement | OffscreenCanvas {
+  if (typeof document === 'undefined') return new OffscreenCanvas(width, height);
+  return Object.assign(document.createElement('canvas'), { width, height });
+}
+
 /** Textura com todas as expressões de um personagem; trocar de expressão é só deslocar. */
-export function createFaceTexture(style: FaceStyle, cellPixels = 384): CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = cellPixels * EXPRESSIONS.length;
-  canvas.height = cellPixels;
-  const context = canvas.getContext('2d');
+export function createFaceTexture(style: FaceStyle, cellPixels = 384): Texture {
+  const canvas = createCanvas(cellPixels * EXPRESSIONS.length, cellPixels);
+  const context = canvas.getContext('2d') as CanvasRenderingContext2D | null;
   if (context) {
     const scale = cellPixels / (FACE_REACH * 2);
     EXPRESSIONS.forEach((expression, index) => {
@@ -85,7 +89,7 @@ export function createFaceTexture(style: FaceStyle, cellPixels = 384): CanvasTex
       context.restore();
     });
   }
-  const texture = new CanvasTexture(canvas);
+  const texture: Texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
   texture.anisotropy = 4;
   texture.repeat.set(1 / EXPRESSIONS.length, 1);
