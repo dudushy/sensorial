@@ -28,6 +28,16 @@ describe('ajuste automático', () => {
     ['TV', { gpu: 'Mali-G71', tv: true, cores: 4 }, 'minimal'],
     ['TV que esconde a placa', { gpu: '', tv: true, cores: 4 }, 'minimal'],
     ['sem placa de vídeo', { gpu: 'Google SwiftShader' }, 'minimal'],
+    ['placa de ponta medida', { power: 2000 }, 'ultra'],
+    [
+      'Brave, que inventa placa, núcleos e memória',
+      { gpu: 'Brave', power: 1500, cores: 2, memory: 0.5 },
+      'ultra',
+    ],
+    ['placa de ponta em um celular', { power: 9000, cores: 16, mobile: true }, 'medium'],
+    ['placa forte rodando devagar', { power: 50 }, 'low'],
+    ['placa sem nome, mas rápida', { gpu: '', power: 600 }, 'high'],
+    ['placa muito lenta', { gpu: '', power: 8 }, 'minimal'],
     ['pouca memória', { memory: 2 }, 'low'],
   ])('%s', (_, changes, quality) => {
     expect(recommend({ ...desktop, ...changes }).quality).toBe(quality);

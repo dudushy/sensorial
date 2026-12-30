@@ -1,9 +1,10 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
+  // Mantém o nome antigo: trocar criaria outro Worker, sem o domínio.
   "name": "sensorial-fruits",
   "compatibility_date": "2026-12-17",
   // Só arquivos estáticos: não há código de Worker para executar.
-  "assets": { "directory": "dist/sensorial-fruits/browser" },
+  "assets": { "directory": "dist/sensorial/browser" },
   "routes": [{ "pattern": "sensorial.dudushy.dev", "custom_domain": true }],
   "workers_dev": false,
   "preview_urls": false,

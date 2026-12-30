@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import ts from 'typescript';
 
-const DIRECTORY = 'dist/sensorial-fruits/browser/';
+const DIRECTORY = 'dist/sensorial/browser/';
 const { SyntaxKind: Kind } = ts;
 const NEW_OPERATORS = [
   Kind.QuestionQuestionToken,

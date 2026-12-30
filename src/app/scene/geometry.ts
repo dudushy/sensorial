@@ -6,19 +6,23 @@ import {
   ConeGeometry,
   ExtrudeGeometry,
   IcosahedronGeometry,
+  LatheGeometry,
   Shape,
   SphereGeometry,
+  SplineCurve,
+  TorusGeometry,
   TubeGeometry,
+  Vector2,
   Vector3,
 } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
- * Peças para montar as frutas. Todas as malhas são indexadas, sem textura e com a cor
+ * Peças para montar os personagens. Todas as malhas são indexadas, sem textura e com a cor
  * nos vértices, para poderem ser unidas em uma só (uma chamada de desenho por parte).
  */
 export type Point = [number, number, number];
-type Paint = string | ((position: Vector3, direction: Vector3) => Color);
+export type Paint = string | ((position: Vector3, direction: Vector3) => Color);
 
 let detailLevel = 1;
 
@@ -30,7 +34,10 @@ export function setDetail(level: number): void {
 export const detailOf = (): number => detailLevel;
 
 const lod = (count: number, least: number): number =>
-  Math.min(count, Math.max(least, Math.round(count * detailLevel)));
+  Math.min(
+    Math.ceil(count * Math.max(1, detailLevel)),
+    Math.max(least, Math.round(count * detailLevel)),
+  );
 
 /** Passagem suave de 0 a 1 entre dois limites. */
 export const step = (from: number, to: number, value: number): number => {
@@ -180,17 +187,66 @@ export function spike(
 }
 
 /** Forma plana com volume e bordas arredondadas, centrada em z = 0. */
-export function slab(shape: Shape, depth: number, paint: Paint, bevel = 3): BufferGeometry {
+export function slab(
+  shape: Shape,
+  depth: number,
+  paint: Paint,
+  bevel = 3,
+  curve = lod(28, 8),
+): BufferGeometry {
   const geometry = new ExtrudeGeometry(shape, {
     depth: depth - bevel * 2,
     bevelThickness: bevel,
     bevelSize: bevel,
     bevelOffset: -bevel,
     bevelSegments: lod(4, 1),
-    curveSegments: lod(28, 8),
+    curveSegments: curve,
   });
   geometry.translate(0, 0, bevel - depth / 2);
   return finish(geometry, paint);
+}
+
+/** Peça torneada em volta do eixo vertical. `profile` tem raio e altura, de baixo para cima. */
+export function lathe(
+  profile: [radius: number, y: number][],
+  paint: Paint,
+  { smooth = true, sides = 40 } = {},
+): BufferGeometry {
+  const points = profile.map(([radius, y]) => new Vector2(radius, y));
+  const outline = smooth
+    ? new SplineCurve(points)
+        .getPoints(lod(points.length * 5, points.length * 2))
+        .map(({ x, y }) => new Vector2(Math.max(0, x), y))
+    : points;
+  return finish(new LatheGeometry(outline, lod(sides, 14)), paint);
+}
+
+/** Argola de frente para a tela. */
+export const torus = (radius: number, thickness: number, paint: Paint, flat = 1): BufferGeometry =>
+  finish(new TorusGeometry(radius, thickness, lod(16, 6), lod(44, 16)).scale(1, 1, flat), paint);
+
+/** Disco grosso de frente para a tela. */
+export function disc(radius: number, depth: number, paint: Paint, bevel = 4): BufferGeometry {
+  const shape = new Shape();
+  shape.absarc(0, 0, radius, 0, Math.PI * 2, false);
+  return slab(shape, depth, paint, bevel);
+}
+
+/** Caixa de cantos arredondados, centrada na origem. */
+export function box(
+  [width, height, depth]: Point,
+  paint: Paint,
+  round = Math.min(width, height, depth) * 0.2,
+): BufferGeometry {
+  const [x, y] = [width / 2 - round, height / 2 - round];
+  const shape = new Shape();
+  shape.absarc(x, -y, round, -Math.PI / 2, 0, false);
+  shape.absarc(x, y, round, 0, Math.PI / 2, false);
+  shape.absarc(-x, y, round, Math.PI / 2, Math.PI, false);
+  shape.absarc(-x, -y, round, Math.PI, Math.PI * 1.5, false);
+  shape.closePath();
+  // Cada canto é só um quarto de volta: poucos lados bastam.
+  return slab(shape, depth, paint, Math.min(round * 0.9, depth * 0.45), lod(round > 5 ? 9 : 5, 2));
 }
 
 export function join(...parts: BufferGeometry[]): BufferGeometry {
@@ -217,13 +273,15 @@ export interface Region {
 }
 
 /**
- * Frente da fruta vista como relevo: a maior profundidade `z` em cada ponto da região.
+ * Frente do personagem vista como relevo: a maior profundidade `z` em cada ponto da região.
  * Serve para colar o rosto e os enfeites na superfície.
  */
 export function frontRelief(
   geometry: BufferGeometry,
   region: Region,
   cells: number,
+  /** O que devolver onde não há malha. Sem isto, a menor profundidade da região. */
+  miss?: number,
 ): (column: number, row: number) => number {
   const heights = new Float32Array((cells + 1) ** 2).fill(-Infinity);
   const position = geometry.getAttribute('position');
@@ -259,6 +317,6 @@ export function frontRelief(
   const lowest = heights.reduce((low, z) => (z > -Infinity ? Math.min(low, z) : low), Infinity);
   return (column, row) => {
     const z = heights[row * (cells + 1) + column];
-    return z > -Infinity ? z : Number.isFinite(lowest) ? lowest : 0;
+    return z > -Infinity ? z : miss !== undefined ? miss : Number.isFinite(lowest) ? lowest : 0;
   };
 }

@@ -1,6 +1,7 @@
 import { Service, computed, effect, signal } from '@angular/core';
 import { Preset, QUALITIES, Quality, readDevice, recommend } from './graphics';
 
+/** Nome antigo do site, para não perder os ajustes de quem já usava. */
 const STORAGE_KEY = 'sensorial-fruits-settings';
 
 export const LIMITS = {

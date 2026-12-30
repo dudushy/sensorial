@@ -3,7 +3,7 @@ import { Room } from './moves';
 
 export const MAX_ACTORS = 14;
 
-/** Lugar de uma fruta na tela: centro em repouso, diâmetro e espaço livre. */
+/** Lugar de um personagem na tela: centro em repouso, diâmetro e espaço livre. */
 export interface Spot {
   x: number;
   y: number;
@@ -20,7 +20,7 @@ export interface Formation {
   count: number;
   /**
    * `wrapBeat` é o instante usado para decidir a volta das filas que atravessam a tela.
-   * Congelado durante uma transição, impede que a fruta salte de um lado para o outro.
+   * Congelado durante uma transição, impede que o personagem salte de um lado para o outro.
    */
   spotAt(slot: number, beat: number, wrapBeat: number): Spot;
 }
@@ -28,7 +28,7 @@ export interface Formation {
 type FormationFactory = (width: number, height: number, random: Random) => Formation;
 
 const TURN = Math.PI * 2;
-/** Folga entre o contorno da fruta parada e o limite do espaço dela. */
+/** Folga entre o contorno do personagem parado e o limite do espaço dele. */
 const EDGE = 0.58;
 
 const still = (spots: Spot[]): Formation => ({
@@ -36,7 +36,7 @@ const still = (spots: Spot[]): Formation => ({
   spotAt: (slot) => spots[slot],
 });
 
-/** Fileiras alinhadas ou intercaladas. Com poucas frutas grandes, vira dupla ou trio. */
+/** Fileiras alinhadas ou intercaladas. Com poucos personagens grandes, vira dupla ou trio. */
 const rows: FormationFactory = (width, height, random) => {
   const portrait = height > width;
   const rowCount = portrait ? random.int(2, 4) : random.int(1, 2);
@@ -94,7 +94,7 @@ const curve: FormationFactory = (width, height, random) => {
   };
 };
 
-/** Roda que gira devagar, às vezes com uma fruta grande no meio. */
+/** Roda que gira devagar, às vezes com um personagem grande no meio. */
 const ring: FormationFactory = (width, height, random) => {
   const size = Math.min(width, height) * random.range(0.21, 0.29);
   const room = size * 0.1;
@@ -272,7 +272,7 @@ const solo: FormationFactory = (width, height, random) => {
   return still(spots);
 };
 
-/** Menor distância entre duas frutas da lista. */
+/** Menor distância entre dois personagens da lista. */
 const nearest = (points: Vector[]): number => {
   let distance = Infinity;
   points.forEach((a, index) => {
@@ -284,7 +284,7 @@ const nearest = (points: Vector[]): number => {
 };
 
 /**
- * Frutas em fila seguindo um desenho fechado. `outline` dá o traço em qualquer escala,
+ * Personagens em fila seguindo um desenho fechado. `outline` dá o traço em qualquer escala,
  * com o centro perto de (0, 0) e `y` para baixo; aqui ele é ajustado à tela.
  */
 const figure =
@@ -329,7 +329,7 @@ const figure =
     const unit = Math.min(width, height);
     const wanted = random.int(7, 11);
     let [count, size, at] = [3, unit * 0.12, fit(unit * 0.12)];
-    // Prefere muitas frutas, para o desenho aparecer; só depois, frutas maiores.
+    // Prefere muitos personagens, para o desenho aparecer; só depois, personagens maiores.
     search: for (let tries = wanted; tries >= 5; tries--) {
       for (let share = 0.24; share >= 0.15; share -= 0.01) {
         const path = fit(unit * share);
@@ -413,7 +413,7 @@ const carousel: FormationFactory = (width, height, random) => {
   };
 };
 
-/** Catavento: braços de duas frutas girando em volta de uma no centro. */
+/** Catavento: braços de dois personagens girando em volta de um no centro. */
 const pinwheel: FormationFactory = (width, height, random) => {
   const arms = random.int(3, 6);
   const size = Math.min(width, height) * random.range(0.155, 0.175);
@@ -440,7 +440,7 @@ const pinwheel: FormationFactory = (width, height, random) => {
   };
 };
 
-/** Pares de mãos dadas, um girando em volta do outro, como em uma valsa. */
+/** Pares bem juntos, um girando em volta do outro, como em uma valsa. */
 const waltz: FormationFactory = (width, height, random) => {
   const portrait = height > width;
   const [long, short] = [random.int(2, 4), random.int(1, 2)];

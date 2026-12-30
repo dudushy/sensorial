@@ -7,8 +7,8 @@ import {
   InstancedMesh,
   Material,
   Matrix4,
+  MeshPhysicalMaterial,
   MeshStandardMaterial,
-  PlaneGeometry,
   Quaternion,
   ShaderMaterial,
   Vector3,
@@ -16,11 +16,12 @@ import {
 import { Bag, Random } from '../show/random';
 import { smooth } from './moves';
 import { FRONT_SLOT, sliceDepth } from './depth';
+import type { Graphics } from '../settings/graphics';
 import { economyToyMaterial } from './economy';
 import { bakeOcclusion, occlusionDirections } from './occlusion';
 import { TOYS, TOY_KINDS, ToyKind } from './toys';
 
-/** Objetos ao fundo e na frente das frutas. Em tela de pé cabem menos. */
+/** Objetos ao fundo e na frente dos personagens. Em tela de pé cabem menos. */
 const BACK = { landscape: 60, portrait: 36 };
 const FRONT = { landscape: 9, portrait: 5 };
 /** Quantos existem para a densidade máxima. */
@@ -29,6 +30,8 @@ const CAPACITY = { back: BACK.landscape * 2, front: FRONT.landscape * 2 };
 const WEATHER_SECONDS = [55, 110] as const;
 const LONG_PAUSE_SECONDS = 2;
 const TURN = Math.PI * 2;
+
+const MODELS = TOY_KINDS.flatMap((kind) => TOYS[kind].models.map((_, model) => ({ kind, model })));
 
 const RAINBOW = [0, 0.08, 0.15, 0.35, 0.52, 0.62, 0.78, 0.9];
 /** Combinações de cores, em matizes de 0 a 1. O arco-íris sai mais vezes. */
@@ -62,8 +65,8 @@ interface Particle {
   speedX: number;
   speedY: number;
   size: number;
-  /** Proporção de cada eixo: um é mais gordinho, outro mais comprido. */
-  stretch: Vector3;
+  /** Qual dos modelos do tipo: há três nuvens, três folhas... */
+  model: number;
   swing: number;
   swingSpeed: number;
   phase: number;
@@ -128,51 +131,46 @@ const glowMaterial = () =>
       }`,
   });
 
-const solidMaterial = () => {
-  const material = new MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.38,
-  });
-  // Cada objeto sai um pouco torto e com dois tons. A cor, única, serve de semente.
+const solidMaterial = (cinematic = false) => {
+  const base = { vertexColors: true, roughness: 0.38 };
+  const material = cinematic
+    ? new MeshPhysicalMaterial({ ...base, clearcoat: 0.8, clearcoatRoughness: 0.08 })
+    : new MeshStandardMaterial(base);
+  // Cada objeto tem dois tons. A cor, única, serve de semente.
   material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        {
-          vec3 seed = fract(instanceColor * vec3(91.7, 57.3, 73.9)) * 6.283;
-          transformed.xy += vec2(sin(seed.x), sin(seed.y)) * 0.13 * position.yx * position.yx;
-          transformed += 0.055 * sin(position.yzx * 2.7 + seed);
-          transformed.z += 0.16 * sin(seed.z) * position.x * position.y;
-        }`,
-      )
-      .replace(
-        '#include <color_vertex>',
-        `#include <color_vertex>
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <color_vertex>',
+      `#include <color_vertex>
         {
           vec3 seed = fract(instanceColor * vec3(37.1, 83.9, 61.7)) * 6.283;
           float tone = 0.5 + 0.5 * sin(dot(position, sin(seed)) * 1.8 + seed.x);
           vColor.rgb *= mix(vec3(1.0), 0.82 + 0.32 * sin(seed + vec3(0.0, 2.1, 4.2)), tone);
         }`,
-      );
+    );
   };
   material.customProgramCacheKey = () => 'toy';
   return material;
 };
 
 /**
- * Objetos que caem, sobem, voam e piscam em volta das frutas. Os que atravessam a tela
+ * Objetos que caem, sobem, voam e piscam em volta dos personagens. Os que atravessam a tela
  * nascem e somem fora dela; os outros crescem e encolhem no lugar. Na troca de clima só
  * os que nascem depois mudam, então não há corte.
  */
 export class Ambience {
   readonly root = new Group();
-  /** Camada que passa na frente das frutas. */
+  /** Camada que passa na frente dos personagens. */
   readonly front = new Group();
   /** 1 é o normal; vai de 0,25 a 2. */
   density = 1;
   private readonly back = new Group();
-  private layers!: Record<'back' | 'front', Map<ToyKind, InstancedMesh>>;
+  private materials?: Record<'solid' | 'bubble' | 'glow', Material>;
+  /** Malhas prontas, por tipo e modelo. As duas camadas usam as mesmas. */
+  private readonly shapes = new Map<string, BufferGeometry>();
+  private readonly layers = {
+    back: new Map<string, InstancedMesh>(),
+    front: new Map<string, InstancedMesh>(),
+  };
   private readonly bag: Bag<ToyKind>;
   private readonly paletteBag: Bag<number[]>;
   private readonly particles: Particle[];
@@ -189,6 +187,8 @@ export class Ambience {
     this.paletteBag = new Bag(random, PALETTES);
     this.weather = this.createWeather(0);
 
+    this.back.renderOrder = -1;
+    this.front.renderOrder = 1000;
     this.root.add(this.back, this.front);
     this.build();
 
@@ -200,61 +200,75 @@ export class Ambience {
   }
 
   /** Monta as malhas no detalhe atual; quem já está voando continua de onde estava. */
-  build(economy = false): void {
+  build({ economy, cinematic }: Partial<Graphics> = {}): void {
     this.clear();
-    const materials = {
-      solid: economy ? economyToyMaterial() : solidMaterial(),
+    this.materials = {
+      solid: economy ? economyToyMaterial() : solidMaterial(cinematic),
       bubble: bubbleMaterial(),
       glow: glowMaterial(),
     };
-    const shapes = TOY_KINDS.map((kind) => {
-      const { build, look = 'solid' } = TOYS[kind];
-      const geometry: BufferGeometry = build ? build() : new PlaneGeometry(2, 2);
-      if (look === 'solid') bakeOcclusion([geometry], occlusionDirections() / 2);
-      return { kind, geometry, material: materials[look] };
-    });
-    const createLayer = (group: Group, order: number, capacity: number) => {
-      group.renderOrder = order;
-      return new Map(
-        shapes.map(({ kind, geometry, material }) => {
-          const mesh = new InstancedMesh(geometry, material, capacity);
-          mesh.name = kind;
-          mesh.frustumCulled = false;
-          mesh.castShadow = material === materials.solid;
-          mesh.receiveShadow = mesh.castShadow;
-          mesh.setColorAt(0, new Color());
-          mesh.count = 0;
-          mesh.visible = false;
-          // As frutas não escondem quem passa na frente, nem aparecem atrás do fundo.
-          sliceDepth(mesh, () => (order > 0 ? FRONT_SLOT : 0));
-          group.add(mesh);
-          return [kind, mesh] as const;
-        }),
-      );
-    };
-    this.layers = {
-      back: createLayer(this.back, -1, CAPACITY.back),
-      front: createLayer(this.front, 1000, CAPACITY.front),
-    };
+  }
+
+  private shapeOf(kind: ToyKind, model: number): BufferGeometry {
+    const key = `${kind} ${model}`;
+    let shape = this.shapes.get(key);
+    if (!shape) {
+      const { models, look = 'solid' } = TOYS[kind];
+      this.shapes.set(key, (shape = models[model]()));
+      if (look === 'solid') bakeOcclusion([shape], occlusionDirections() / 2);
+    }
+    return shape;
+  }
+
+  /** Lote de um modelo em uma camada, criado na primeira vez em que ele aparece. */
+  private meshOf({ kind, model, front }: Particle): InstancedMesh {
+    const layer = this.layers[front ? 'front' : 'back'];
+    const key = `${kind} ${model}`;
+    let mesh = layer.get(key);
+    if (!mesh) {
+      const { look = 'solid' } = TOYS[kind];
+      const capacity = front ? CAPACITY.front : CAPACITY.back;
+      mesh = new InstancedMesh(this.shapeOf(kind, model), this.materials?.[look], capacity);
+      mesh.name = kind;
+      mesh.frustumCulled = false;
+      mesh.castShadow = look === 'solid';
+      mesh.receiveShadow = mesh.castShadow;
+      mesh.setColorAt(0, new Color());
+      mesh.count = 0;
+      // Os personagens não escondem quem passa na frente, nem aparecem atrás do fundo.
+      sliceDepth(mesh, () => (front ? FRONT_SLOT : 0));
+      (front ? this.front : this.back).add(mesh);
+      layer.set(key, mesh);
+    }
+    return mesh;
+  }
+
+  /** Monta uma malha que ainda falta, por quadro, para a troca de clima não engasgar. */
+  private prepareNext(): void {
+    if (this.shapes.size === MODELS.length) return;
+    const missing = MODELS.find(({ kind, model }) => !this.shapes.has(`${kind} ${model}`));
+    if (missing) this.shapeOf(missing.kind, missing.model);
   }
 
   private clear(): void {
-    for (const group of [this.back, this.front]) {
-      for (const mesh of group.children as InstancedMesh[]) {
-        mesh.geometry.dispose();
-        (mesh.material as Material).dispose();
-        mesh.dispose();
-      }
-      group.clear();
+    for (const layer of [this.layers.back, this.layers.front]) {
+      for (const mesh of layer.values()) mesh.dispose();
+      layer.clear();
     }
+    this.back.clear();
+    this.front.clear();
+    for (const shape of this.shapes.values()) shape.dispose();
+    this.shapes.clear();
+    for (const material of Object.values(this.materials ?? {})) material.dispose();
   }
 
   /** Com `calm`, os objetos só deslizam: sem balançar nem rodopiar. */
   update(seconds: number, width: number, height: number, calm = false): void {
     if (seconds > this.weather.until) this.weather = this.createWeather(seconds);
     const shape = width >= height ? 'landscape' : 'portrait';
-    const layers = [...this.layers.back.values(), ...this.layers.front.values()];
-    for (const mesh of layers) mesh.count = 0;
+    this.prepareNext();
+    const { back, front: ahead } = this.layers;
+    for (const mesh of [...back.values(), ...ahead.values()]) mesh.count = 0;
 
     for (let index = 0; index < this.particles.length; index++) {
       const { front, bornAt, life } = this.particles[index];
@@ -269,14 +283,14 @@ export class Ambience {
       if (order >= (front ? FRONT : BACK)[shape] * this.density) continue;
 
       const particle = this.particles[index];
-      const mesh = this.layers[front ? 'front' : 'back'].get(particle.kind) as InstancedMesh;
+      const mesh = this.meshOf(particle);
       this.place(particle, seconds, width, height, calm);
       mesh.setMatrixAt(mesh.count, this.matrix);
       mesh.setColorAt(mesh.count, particle.color);
       mesh.count++;
     }
 
-    for (const mesh of layers) {
+    for (const mesh of [...back.values(), ...ahead.values()]) {
       mesh.visible = mesh.count > 0;
       if (!mesh.visible) continue;
       mesh.instanceMatrix.needsUpdate = true;
@@ -315,11 +329,13 @@ export class Ambience {
     }
     // Asas batendo: vista de frente, a borboleta fecha e abre.
     const wings = flap && !calm ? 0.62 + 0.38 * Math.sin(age * flap + phase) : 1;
-    this.scale.copy(particle.stretch).multiplyScalar(size);
+    this.scale.setScalar(size);
     this.scale.x *= wings;
+    // Quem voa olha para onde vai.
+    const turned = particle.kind === 'flyer' && speedX < 0;
 
     if (upright) {
-      this.euler.set(0, 0, calm ? 0 : -Math.cos(beat) * 0.22);
+      this.euler.set(0, turned ? Math.PI : 0, calm ? 0 : -Math.cos(beat) * 0.22);
     } else {
       const spin = calm ? 0 : age;
       this.euler.set(phase + tumble.x * spin, tumble.y * spin, phase * 2 + tumble.z * spin);
@@ -361,11 +377,7 @@ export class Ambience {
           : weather.wind + random.range(-0.003, 0.003),
       speedY: motion === 'fall' ? -speed : motion === 'rise' ? speed : 0,
       size,
-      stretch: new Vector3(
-        random.range(0.84, 1.16),
-        random.range(0.84, 1.16),
-        random.range(0.8, 1.3),
-      ),
+      model: random.int(0, TOYS[kind].models.length - 1),
       swing: random.range(0.012, 0.045),
       swingSpeed: TURN / random.range(6, 12),
       phase: flat ? 0 : random.range(0, TURN),

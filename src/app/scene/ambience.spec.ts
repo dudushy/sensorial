@@ -12,13 +12,26 @@ const visible = (ambience: Ambience): InstancedMesh[] => {
 };
 
 describe('objetos do ambiente', () => {
-  it.each(TOY_KINDS)('%s tem malha leve e tamanho perto de 1', (kind) => {
-    const geometry = TOYS[kind].build?.();
-    if (!geometry) return;
+  const models = TOY_KINDS.flatMap((kind) =>
+    TOYS[kind].models.map((build, model) => [kind, model + 1, build] as const),
+  );
+
+  it.each(models)('%s, modelo %i, tem malha leve e tamanho perto de 1', (_, __, build) => {
+    const geometry = build();
     geometry.computeBoundingSphere();
     expect(geometry.boundingSphere?.radius).toBeGreaterThan(0.7);
     expect(geometry.boundingSphere?.radius).toBeLessThan(2);
     expect((geometry.index?.count ?? 0) / 3).toBeLessThan(6000);
+  });
+
+  it('todo tipo sólido tem pelo menos três modelos diferentes', () => {
+    for (const kind of TOY_KINDS) {
+      if (TOYS[kind].look === 'glow') continue;
+      const shapes = TOYS[kind].models.map((build) =>
+        build().getAttribute('position').array.slice(0, 600).join(),
+      );
+      expect(new Set(shapes).size, kind).toBeGreaterThanOrEqual(3);
+    }
   });
 
   it.each([

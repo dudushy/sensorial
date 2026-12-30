@@ -1,5 +1,4 @@
 import { IUniform, ShaderMaterial } from 'three';
-import { GROWTH_VERTEX } from './growth';
 import { SKIN_NOISE } from './noise';
 
 /**
@@ -43,7 +42,6 @@ uniform float uHue, uBrightness;
 uniform vec2 uMottle, uStreaks, uVary;
 uniform vec3 uFlesh, uStreakColor, uBlushColor;
 uniform vec4 uBlush;
-${GROWTH_VERTEX}
 ${SKIN_NOISE}
 ${LIGHT}
 void main() {
@@ -71,7 +69,7 @@ void main() {
   tint = tint * cos(uHue) + cross(gray, tint) * sin(uHue)
     + gray * dot(gray, tint) * (1.0 - cos(uHue));
   shine(clamp(tint, 0.0, 1.0), normal, uBrightness);
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(grow(p), 1.0);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }
 `;
 
@@ -79,17 +77,15 @@ const TOY_VERTEX = `
 ${LIGHT}
 void main() {
   vec3 seed = fract(instanceColor * vec3(91.7, 57.3, 73.9)) * 6.283;
-  vec3 p = position + 0.055 * sin(position.yzx * 2.7 + seed);
-  p.xy += vec2(sin(seed.x), sin(seed.y)) * 0.13 * position.yx * position.yx;
   float tone = 0.5 + 0.5 * sin(dot(position, sin(seed.zxy)) * 1.8 + seed.y);
   vec3 tint = color * instanceColor
     * mix(vec3(1.0), 0.82 + 0.32 * sin(seed.yzx + vec3(0.0, 2.1, 4.2)), tone);
   shine(tint, mat3(instanceMatrix) * normal, 1.0);
-  gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(p, 1.0);
+  gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
 }
 `;
 
-/** Casca das frutas e enfeites. Usa os mesmos parâmetros da versão completa. */
+/** Casca dos personagens e enfeites. Usa os mesmos parâmetros da versão completa. */
 export const economyMaterial = (
   uniforms: Record<string, IUniform>,
   brightness: number,

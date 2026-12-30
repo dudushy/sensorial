@@ -1,71 +1,24 @@
 import { BufferGeometry, Shape, Vector3 } from 'three';
+import {
+  Character,
+  STEM,
+  around,
+  calyx,
+  cleft,
+  halfRing,
+  halved,
+  pearNeck,
+  pearShape,
+  radial,
+  seeds,
+  segments,
+  shaded,
+} from './character';
 import { Point, ball, blob, join, leaf, mix, slab, spike, spread, step, tube } from './geometry';
-import { Skin } from './skin';
 
-/** Onde fica o rosto, visto de frente. `y` cresce para cima. */
-export interface Face {
-  x: number;
-  y: number;
-  scale: number;
-}
-
-/**
- * Uma espécie de fruta. A malha cabe em uma esfera de raio 100 centrada na origem,
- * que é o eixo dos giros, e olha para +z.
- */
-export interface Fruit {
-  name: string;
-  /** Variações de cor da espécie, em graus de matiz (maçã vermelha, verde, amarela). */
-  hues: number[];
-  faces: Face[];
-  /** Onde prender o enfeite. */
-  clip: [number, number];
-  /** Textura da parte que muda de cor. */
-  skin: Skin;
-  /** Parte que muda de cor com `hues`. */
-  body(): BufferGeometry;
-  /** Folhas, cabinhos e sementes, de cor fixa. */
-  detail(): BufferGeometry | null;
-}
-
-const STEM = '#9a6238';
 const { PI, abs, cos, exp, hypot, max, min, sin } = Math;
 
-/** Degradê vertical: a base da fruta é mais escura. */
-const shaded = (shade: string, base: string, light: string) => (_: Vector3, direction: Vector3) =>
-  direction.y < 0
-    ? mix(base, shade, -direction.y)
-    : mix(base, light, direction.y * direction.y * 0.7);
-
-const around = <T>(count: number, make: (angle: number, index: number) => T): T[] =>
-  Array.from({ length: count }, (_, index) => make((index / count) * PI * 2, index));
-
-const calyx = (y: number, count: number, length: number, up: number) =>
-  around(count, (angle) => leaf([0, y, 0], angle + 0.3, up, length));
-
-/** Distância do eixo vertical, de 0 a 1. */
-const radial = ({ x, z }: Vector3) => hypot(x, z);
-
-/** Sulco vertical nas costas, como o do pêssego. */
-const cleft = ({ x, z }: Vector3) => (z < 0.2 ? 1 - 0.09 * exp((-x * x) / 0.012) : 1);
-
-const pearShape = (width: number, depth: number, direction: Vector3): Point => {
-  const neck = 1 - 0.5 * step(-0.15, 0.7, direction.y);
-  return [direction.x * width * neck, direction.y * 92, direction.z * depth * neck];
-};
-
-const halfRing = (outer: number, inner: number): Shape => {
-  const shape = new Shape();
-  shape.absarc(0, 0, outer, PI, PI * 2, false);
-  if (inner) {
-    shape.lineTo(inner, 0);
-    shape.absarc(0, 0, inner, PI * 2, PI, true);
-  }
-  shape.closePath();
-  return shape;
-};
-
-export const FRUITS: Fruit[] = [
+const WHOLE: Character[] = [
   {
     name: 'morango',
     hues: [0],
@@ -77,13 +30,13 @@ export const FRUITS: Fruit[] = [
       pores: { cell: 9, radius: 2.6, depth: 0.25 },
     },
     ...(() => {
-      const seeds = spread(84)
+      const pips = spread(84)
         // Sem sementes em cima do rosto.
         .filter(({ x, y, z }) => y < 0.62 && !(z > 0.2 && abs(x) < 0.76 && abs(y) < 0.52));
       const surface = (direction: Vector3): Point => {
         const taper = 1 - 0.42 * max(0, -direction.y) ** 1.3;
         // Cada semente afunda um pouco a polpa em volta.
-        const dent = seeds.reduce(
+        const dent = pips.reduce(
           (depth, seed) => max(depth, exp(-direction.distanceToSquared(seed) / 0.009)),
           0,
         );
@@ -98,7 +51,7 @@ export const FRUITS: Fruit[] = [
         body: () => blob(surface, shaded('#d3123f', '#f8304c', '#ff5a62'), 32),
         detail: () =>
           join(
-            ...seeds.map((seed) => ball(surface(seed), [3.8, 6.2, 3.8], '#ffd95a', 10)),
+            ...pips.map((seed) => ball(surface(seed), [3.8, 6.2, 3.8], '#ffd95a', 10)),
             ...calyx(72, 7, 46, 0.12),
             tube(
               [
@@ -700,6 +653,7 @@ export const FRUITS: Fruit[] = [
   },
   {
     name: 'rodela de laranja',
+    family: 'laranja',
     hues: [0, 70, 25, -18],
     faces: [{ x: 0, y: -2, scale: 0.86 }],
     clip: [56, 56],
@@ -732,3 +686,466 @@ export const FRUITS: Fruit[] = [
     detail: () => null,
   },
 ];
+
+const JUICY = { roughness: 0.34, mottle: { scale: 9, strength: 0.12 } };
+
+/** Outras versões: inteiras que só existiam cortadas, metades e descascadas. */
+const VERSIONS: Character[] = [
+  {
+    name: 'laranja cortada',
+    family: 'laranja',
+    hues: [0, 25, -18],
+    faces: [{ x: 0, y: -2, scale: 0.86 }],
+    clip: [52, 56],
+    skin: { ...JUICY, pores: { cell: 6.5, radius: 2.9, depth: 0.6 } },
+    body: () =>
+      join(
+        halved({
+          size: [88, 88, 84],
+          peel: ['#f0690a', '#ff9417'],
+          flesh: () => mix('#fff1cf', '#fff1cf', 0),
+          rim: 0.94,
+        }),
+        ...segments(62, 21, 9, '#ff9d2b'),
+        ball([0, -4, 20], [50, 40, 9], '#ffc970'),
+      ),
+    detail: () => null,
+  },
+  {
+    name: 'laranja descascada',
+    family: 'laranja',
+    hues: [0, -10],
+    faces: [{ x: 0, y: 4, scale: 0.88 }],
+    clip: [38, 50],
+    skin: { roughness: 0.42, mottle: { scale: 8, strength: 0.16 } },
+    body: () =>
+      join(
+        ...around(9, (angle) =>
+          ball([0, 6, 34], [29, 70, 42], ({ y }) => mix('#ff9420', '#ffc163', abs(y) / 80)).rotateY(
+            angle,
+          ),
+        ),
+      ),
+    detail: () =>
+      join(
+        ...around(6, (angle) => leaf([0, -62, 0], angle + PI / 6, 0.18, 98, '#ff8412')),
+        ball([0, 72, 0], [9, 5, 9], '#fff1cf'),
+      ),
+  },
+  {
+    name: 'banana descascada',
+    family: 'banana',
+    hues: [0],
+    faces: [{ x: -26, y: 10, scale: 0.62 }],
+    clip: [0, 62],
+    skin: { roughness: 0.6, mottle: { scale: 12, strength: 0.06 } },
+    body: () =>
+      blob(
+        ({ x, y, z }) => {
+          const angle = y * 1.02;
+          const radius = 105 - x * 36;
+          return [80 - radius * cos(angle), radius * sin(angle), z * 34];
+        },
+        (_, { y }) => mix('#fff3c4', '#f3dc95', abs(y) ** 4),
+        22,
+      ),
+    detail: () =>
+      join(
+        blob(
+          // Casca ainda presa: acompanha a ponta de baixo da banana e fecha por dentro.
+          ({ x, y, z }) => {
+            const along = -1 + (y + 1) * 0.43;
+            const ring = hypot(x, z) || 1;
+            const reach = (Math.sqrt(1 - along * along) * 1.1 + 0.05) * min(1, ring * 2.4);
+            const radius = 105 - (x / ring) * reach * 37;
+            const angle = along * 1.04;
+            return [80 - radius * cos(angle), radius * sin(angle), (z / ring) * reach * 35];
+          },
+          (_, { y }) => mix('#8a6a1f', '#ffd92e', (y + 1) * 3),
+        ),
+        ...[0, 1.5, 3, 4.1, 5.3].map((angle) => leaf([-21, -16, 0], angle, -0.32, 68, '#ffd22b')),
+      ),
+  },
+  {
+    name: 'melancia inteira',
+    family: 'melancia',
+    hues: [0, -20],
+    faces: [{ x: 0, y: -4, scale: 1 }],
+    clip: [46, 44],
+    skin: { roughness: 0.25, mottle: { scale: 14, strength: 0.14 } },
+    body: () =>
+      blob(
+        ({ x, y, z }) => [x * 92, y * 80 - 4, z * 82],
+        ({ x, y, z }) => {
+          const stripe = sin(Math.atan2(x, z) * 9 + 0.5 * sin(y * 0.13));
+          return mix('#7ddb5c', '#146b34', step(0.05, 0.5, stripe));
+        },
+        34,
+      ),
+    detail: () =>
+      tube(
+        [
+          [0, 70, 0],
+          [-2, 82, 0],
+          [8, 92, 0],
+          [18, 88, 0],
+        ],
+        5,
+        '#5fae3a',
+      ),
+  },
+  {
+    name: 'melancia cortada',
+    family: 'melancia',
+    hues: [0, 14],
+    faces: [{ x: 0, y: 0, scale: 0.86 }],
+    clip: [54, 50],
+    skin: { ...JUICY, flesh: { front: 21.4, frequency: 9, strength: 0.08 } },
+    body: () =>
+      halved({
+        size: [94, 84, 80],
+        peel: ['#0f6d30', '#54c653'],
+        flesh: (ratio) =>
+          ratio > 0.86
+            ? mix('#ffd0c4', '#f0ffd8', (ratio - 0.86) * 12)
+            : mix('#ff3d56', '#ff5e6b', ratio),
+      }),
+    detail: () => join(...seeds(14, [66, 58, 22], [3.4, 6, 2.4], '#3d0d1e')),
+  },
+  {
+    name: 'maçã cortada',
+    family: 'maçã',
+    hues: [0, 92, 45],
+    faces: [{ x: 0, y: -26, scale: 0.72 }],
+    clip: [48, 46],
+    skin: { roughness: 0.4, mottle: { scale: 18, strength: 0.05 } },
+    body: () =>
+      halved({
+        size: [86, 78, 78],
+        peel: ['#c40f34', '#f42a38'],
+        flesh: (ratio) => mix('#fff0c2', '#fffbe8', step(0.1, 0.6, ratio)),
+        rim: 0.95,
+        neck: (y) => 1 - 0.14 * max(0, -y),
+      }),
+    detail: () =>
+      join(
+        ...[-1, 1].map((side) =>
+          ball([0, 0, 0], [5, 9, 3], '#6b3a1c', 12)
+            .rotateZ(side * 0.5)
+            .translate(side * 9, 32, 23),
+        ),
+        tube(
+          [
+            [0, 70, 0],
+            [1, 82, 0],
+            [9, 96, 0],
+          ],
+          5,
+          STEM,
+        ),
+        leaf([3, 80, 0], -0.4, 0.2, 48),
+      ),
+  },
+  {
+    name: 'pera cortada',
+    family: 'pera',
+    hues: [0, -28],
+    faces: [{ x: 0, y: -36, scale: 0.76 }],
+    clip: [24, 50],
+    skin: { roughness: 0.4, mottle: { scale: 18, strength: 0.06 } },
+    body: () =>
+      halved({
+        size: [80, 90, 74],
+        front: 20,
+        peel: ['#8cc626', '#c4e84a'],
+        flesh: (ratio) => mix('#fff3bd', '#fffde6', step(0.2, 0.7, ratio)),
+        neck: pearNeck,
+      }),
+    detail: () =>
+      join(
+        ...[-1, 1].map((side) =>
+          ball([0, 0, 0], [4.5, 8, 3], '#5a3418', 12)
+            .rotateZ(side * 0.5)
+            .translate(side * 8, 16, 21),
+        ),
+        tube(
+          [
+            [0, 84, 0],
+            [1, 92, 0],
+            [7, 99, 0],
+          ],
+          5,
+          STEM,
+        ),
+      ),
+  },
+  {
+    name: 'kiwi inteiro',
+    family: 'kiwi',
+    hues: [0, 12],
+    faces: [{ x: 0, y: -2, scale: 0.94 }],
+    clip: [38, 50],
+    skin: {
+      roughness: 0.75,
+      mottle: { scale: 11, strength: 0.14 },
+      spots: { cell: 5.5, radius: 1.7, strength: 0.6, color: '#4f2d10' },
+      fuzz: 0.5,
+    },
+    body: () =>
+      blob(({ x, y, z }) => [x * 76, y * 88, z * 74], shaded('#7a4a20', '#a97a42', '#c09355')),
+    detail: () => ball([0, 87, 0], [9, 5, 9], '#5a3517'),
+  },
+  {
+    name: 'abacate inteiro',
+    family: 'abacate',
+    hues: [0, -20],
+    faces: [{ x: 0, y: -32, scale: 0.94 }],
+    clip: [22, 54],
+    skin: {
+      roughness: 0.4,
+      mottle: { scale: 20, strength: 0.18 },
+      pores: { cell: 7.5, radius: 3.4, depth: 0.9 },
+    },
+    body: () =>
+      blob((direction) => pearShape(80, 74, direction), shaded('#23622a', '#3f8a35', '#6fb04a')),
+    detail: () =>
+      tube(
+        [
+          [0, 88, 0],
+          [2, 99, 0],
+        ],
+        5,
+        STEM,
+      ),
+  },
+  {
+    name: 'limão cortado',
+    family: 'limão',
+    hues: [0, 38],
+    faces: [{ x: 0, y: -2, scale: 0.8 }],
+    clip: [48, 48],
+    skin: { ...JUICY, pores: { cell: 7, radius: 3.1, depth: 0.5 } },
+    body: () =>
+      join(
+        halved({
+          size: [84, 78, 74],
+          peel: ['#f0bd00', '#ffe12e'],
+          flesh: () => mix('#fffbe0', '#fffbe0', 0),
+          rim: 0.94,
+        }),
+        ...segments(56, 21, 9, '#ffe24a'),
+        ball([0, -4, 20], [46, 37, 9], '#fff09a'),
+      ),
+    detail: () => null,
+  },
+  {
+    name: 'pêssego cortado',
+    family: 'pêssego',
+    hues: [0, -8],
+    faces: [{ x: 0, y: -30, scale: 0.68 }],
+    clip: [50, 44],
+    skin: { ...JUICY, fuzz: 0.25 },
+    body: () =>
+      halved({
+        size: [86, 82, 78],
+        peel: ['#ff7772', '#ffb887'],
+        flesh: (ratio) => mix('#ff8a4a', '#ffd97a', step(0.15, 0.65, ratio)),
+      }),
+    detail: () =>
+      join(
+        blob(
+          ({ x, y, z }) => {
+            const rough = 1 + 0.07 * sin(x * 13) * sin(y * 11);
+            return [x * 24 * rough, y * 27 * rough + 28, z * 18 + 18];
+          },
+          shaded('#6b3418', '#9a5a2c', '#b87842'),
+          14,
+        ),
+        leaf([2, 78, 0], -0.4, 0.2, 48),
+      ),
+  },
+  {
+    name: 'pitaia cortada',
+    family: 'pitaia',
+    hues: [0, 65],
+    faces: [{ x: 0, y: -4, scale: 0.84 }],
+    clip: [44, 48],
+    skin: { roughness: 0.4, mottle: { scale: 9, strength: 0.05 } },
+    body: () =>
+      halved({
+        size: [76, 84, 70],
+        peel: ['#d81b7a', '#fb4aa0'],
+        flesh: (ratio) => mix('#ffffff', '#ffe3f1', step(0.7, 1, ratio)),
+      }),
+    detail: () =>
+      join(
+        ...spread(150)
+          .filter(
+            ({ x, y, z }) =>
+              z > 0 && hypot(x, y) < 0.84 && !(abs(x) < 0.62 && abs(y + 0.05) < 0.46),
+          )
+          .map(({ x, y }) => ball([x * 74, y * 82, 22], [2, 2.6, 1.6], '#2b1d33', 8)),
+        ...[0.2, PI - 0.2, 1.1, PI - 1.1, 4.2, 5.2].map((angle) =>
+          spike(
+            [cos(angle) * 70, sin(angle) * 78, 0],
+            [cos(angle), sin(angle) + 0.8, 0],
+            24,
+            14,
+            8,
+            (along) => mix('#f7479b', '#86d644', step(0.25, 0.8, along)),
+          ),
+        ),
+      ),
+  },
+  {
+    name: 'morango cortado',
+    family: 'morango',
+    hues: [0],
+    faces: [{ x: 0, y: 6, scale: 0.8 }],
+    clip: [40, 46],
+    skin: { ...JUICY, flesh: { front: 21.4, frequency: 16, strength: 0.16 } },
+    body: () =>
+      halved({
+        size: [80, 86, 70],
+        peel: ['#d3123f', '#f8304c'],
+        flesh: (ratio) => mix('#fff0ec', '#ff5a62', step(0.1, 0.95, ratio)),
+        neck: (y) => 1 - 0.42 * max(0, -y) ** 1.3,
+      }),
+    detail: () =>
+      join(
+        ...calyx(76, 7, 44, 0.12),
+        tube(
+          [
+            [0, 78, 0],
+            [5, 96, 0],
+          ],
+          5,
+          '#4fae3a',
+        ),
+      ),
+  },
+  {
+    name: 'melão cortado',
+    family: 'melão',
+    hues: [0, 45],
+    faces: [{ x: 0, y: -26, scale: 0.72 }],
+    clip: [54, 44],
+    skin: { ...JUICY },
+    body: () =>
+      halved({
+        size: [90, 82, 80],
+        peel: ['#d9b06a', '#fff3c9'],
+        flesh: (ratio) => mix('#ffb45c', '#e9f2a4', step(0.6, 1, ratio)),
+      }),
+    detail: () =>
+      join(
+        ball([0, 32, 20], [40, 17, 5], '#ff9a3d'),
+        ...[-26, -13, 0, 13, 26].map((x, index) =>
+          ball([x, 32 + (index % 2) * 6 - 3, 25], [4, 8, 3], '#fff4c8', 10),
+        ),
+      ),
+  },
+  {
+    name: 'coco',
+    hues: [0, -8],
+    faces: [{ x: 0, y: -10, scale: 1 }],
+    clip: [42, 48],
+    skin: {
+      roughness: 0.85,
+      streaks: { frequency: 14, strength: 0.6, color: '#c9955c' },
+      mottle: { scale: 7, strength: 0.25 },
+      fuzz: 0.35,
+    },
+    body: () =>
+      blob(({ x, y, z }) => [x * 86, y * 84 - 4, z * 84], shaded('#5d3517', '#85522a', '#9c6a3a')),
+    detail: () =>
+      join(
+        ...around(3, (angle) =>
+          ball([cos(angle) * 15, 78, sin(angle) * 15], [6, 5, 6], '#38200f', 12),
+        ),
+      ),
+  },
+  {
+    name: 'coco cortado',
+    family: 'coco',
+    hues: [0],
+    faces: [{ x: 0, y: -2, scale: 0.86 }],
+    clip: [54, 54],
+    skin: { roughness: 0.6, mottle: { scale: 8, strength: 0.1 } },
+    body: () =>
+      halved({
+        size: [88, 86, 80],
+        peel: ['#5d3517', '#8a572e'],
+        flesh: (ratio) => mix('#e9f1f5', '#ffffff', step(0.6, 0.75, ratio)),
+        rim: 0.9,
+      }),
+    detail: () =>
+      join(
+        // Canudinho e guarda-chuva de papel.
+        tube(
+          [
+            [46, 60, 10],
+            [58, 92, 10],
+            [76, 98, 10],
+          ],
+          4.5,
+          '#ff5d8f',
+        ),
+        spike([-50, 84, 8], [0, 1, 0], 20, 30, 30, (along) => mix('#ffd23f', '#ff7aa8', along)),
+        tube(
+          [
+            [-50, 100, 8],
+            [-40, 50, 8],
+          ],
+          2.4,
+          '#d9b06a',
+        ),
+      ),
+  },
+  {
+    name: 'mamão',
+    hues: [0, -14],
+    faces: [{ x: 0, y: -46, scale: 0.64 }],
+    clip: [30, 56],
+    skin: { ...JUICY },
+    body: () =>
+      halved({
+        size: [74, 96, 66],
+        peel: ['#5fa53a', '#ffc13b'],
+        flesh: (ratio) => mix('#ff7a3c', '#ffa552', ratio),
+        neck: (y) => 1 - 0.22 * step(-0.1, 0.9, y),
+      }),
+    detail: () =>
+      join(
+        ball([0, 22, 20], [24, 40, 5], '#e8612c'),
+        ...spread(34)
+          .filter(({ z }) => z > 0)
+          .map(({ x, y }) => ball([x * 19, 22 + y * 34, 25], [4, 4.6, 3.4], '#2a2220', 10)),
+      ),
+  },
+  {
+    name: 'uva verde',
+    family: 'uva',
+    hues: [0, -30],
+    faces: [{ x: 0, y: 4, scale: 0.94 }],
+    clip: [42, 44],
+    skin: { roughness: 0.18, mottle: { scale: 26, strength: 0.14 }, fuzz: 0.35 },
+    body: () =>
+      blob(({ x, y, z }) => [x * 74, y * 82 - 6, z * 74], shaded('#7fb52a', '#b7dd4c', '#dcf58c')),
+    detail: () =>
+      join(
+        tube(
+          [
+            [0, 74, 0],
+            [2, 88, 0],
+            [12, 97, 0],
+          ],
+          5,
+          STEM,
+        ),
+        leaf([2, 80, 0], PI + 0.4, 0.2, 54),
+      ),
+  },
+];
+
+export const FRUITS: Character[] = [...WHOLE, ...VERSIONS];

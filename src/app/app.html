@@ -1,13 +1,13 @@
 <main>
-  <h1 class="visually-hidden">Sensorial Fruits</h1>
+  <h1 class="visually-hidden">Sensorial</h1>
   <canvas
     #scene
     role="img"
-    aria-label="Frutas sorridentes dançam e dão cambalhotas bem devagar em um fundo preto"
+    aria-label="Frutas, legumes, doces, instrumentos e brinquedos sorridentes dançam e dão cambalhotas bem devagar em um fundo preto"
   ></canvas>
 
   @if (failure()) {
-    <p class="hint">Este aparelho não conseguiu desenhar as frutas. {{ failure() }}</p>
+    <p class="hint">Este aparelho não conseguiu desenhar o show. {{ failure() }}</p>
   } @else if (!started()) {
     <p class="hint">Toque na tela para começar</p>
   }

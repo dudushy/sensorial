@@ -1,6 +1,6 @@
 import { Random } from '../show/random';
 import { Timeline } from '../show/timeline';
-import { Choreographer, FruitOnStage } from './choreographer';
+import { Choreographer, Performer } from './choreographer';
 import { FORMATIONS, FORMATION_KINDS, MAX_ACTORS } from './formations';
 import { MOVE_KINDS, poseOf } from './moves';
 
@@ -29,7 +29,7 @@ describe('passos de dança', () => {
     }
   });
 
-  it.each(MOVE_KINDS)('%s fica no espaço da fruta e gira devagar', (kind) => {
+  it.each(MOVE_KINDS)('%s fica no espaço do personagem e gira devagar', (kind) => {
     // Passo mais curto possível: 8 batidas no andamento mais rápido (84 BPM).
     const seconds = (8 * 60) / 84;
     const steps = 500;
@@ -56,7 +56,7 @@ describe('formações', () => {
     FORMATION_KINDS.map((kind) => [kind, width, height] as const),
   );
 
-  it.each(cases)('%s em %ix%i cabe no elenco e não sobrepõe frutas', (kind, width, height) => {
+  it.each(cases)('%s em %ix%i cabe no elenco e não sobrepõe personagens', (kind, width, height) => {
     for (let seed = 0; seed < 40; seed++) {
       const formation = FORMATIONS[kind](width, height, Random.seeded(seed));
       expect(formation.count).toBeGreaterThanOrEqual(2);
@@ -86,22 +86,22 @@ describe('coreografia', () => {
     const limit = Math.max(width, height) * 0.06;
     const looks = new Set<object>();
     const formations = new Set<string>();
-    let previous = new Map<object, FruitOnStage>();
+    let previous = new Map<object, Performer>();
 
     for (let beat = 0; beat < 3000; beat += 0.1) {
       const stage = show.stageAt(beat);
-      const current = new Map(stage.map((fruit) => [fruit.look as object, fruit]));
+      const current = new Map(stage.map((performer) => [performer.look as object, performer]));
       let jump = 0;
-      for (const [look, fruit] of current) {
+      for (const [look, performer] of current) {
         looks.add(look);
         const before = previous.get(look);
         if (!before) continue;
-        const dx = fruit.x + fruit.pose.dx - before.x - before.pose.dx;
-        const dy = fruit.y + fruit.pose.dy - before.y - before.pose.dy;
+        const dx = performer.x + performer.pose.dx - before.x - before.pose.dx;
+        const dy = performer.y + performer.pose.dy - before.y - before.pose.dy;
         jump = Math.max(jump, Math.hypot(dx, dy));
       }
       if (jump >= limit || !stage.length) {
-        throw new Error(`batida ${beat}: salto de ${jump}, ${stage.length} frutas`);
+        throw new Error(`batida ${beat}: salto de ${jump}, ${stage.length} personagens`);
       }
       formations.add(show.formationKind);
       previous = current;
@@ -116,16 +116,16 @@ describe('coreografia', () => {
     const show = new Choreographer(random, new Timeline(random), 390, 844);
     for (let beat = 0; beat < 50; beat += 0.1) show.stageAt(beat);
     show.resize(844, 390, 50);
-    const before = new Map(show.stageAt(50).map((fruit) => [fruit.look, fruit]));
-    for (const fruit of show.stageAt(50.05)) {
-      const old = before.get(fruit.look);
-      if (old) expect(Math.hypot(fruit.x - old.x, fruit.y - old.y)).toBeLessThan(10);
+    const before = new Map(show.stageAt(50).map((performer) => [performer.look, performer]));
+    for (const performer of show.stageAt(50.05)) {
+      const old = before.get(performer.look);
+      if (old) expect(Math.hypot(performer.x - old.x, performer.y - old.y)).toBeLessThan(10);
     }
   });
 });
 
 describe('sincronia', () => {
-  it('na maior parte do show, várias frutas fazem o mesmo passo', () => {
+  it('na maior parte do show, vários personagens fazem o mesmo passo', () => {
     const random = Random.seeded(11);
     const show = new Choreographer(random, new Timeline(random), 1920, 1080);
     let [together, samples] = [0, 0];

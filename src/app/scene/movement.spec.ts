@@ -2,8 +2,8 @@ import { BufferGeometry, Vector3 } from 'three';
 import { Random } from '../show/random';
 import { Timeline } from '../show/timeline';
 import { Choreographer } from './choreographer';
-import { FRUITS } from './fruits';
-import { createGrowth, grownPoint } from './growth';
+import { CHARACTERS } from './cast';
+import { createMarkings } from './markings';
 import { bakeOcclusion } from './occlusion';
 
 function show(seed: number, density = 1) {
@@ -30,7 +30,7 @@ describe('movimento do palco', () => {
     expect(Math.max(...jumps)).toBeLessThan(0.13);
   });
 
-  it('densidade maior põe mais frutas em cena', () => {
+  it('densidade maior põe mais personagens em cena', () => {
     const [few, normal, many] = [0.5, 1, 2].map((density) => {
       const choreographer = show(2, density);
       let total = 0;
@@ -42,37 +42,38 @@ describe('movimento do palco', () => {
   });
 });
 
-describe('irregularidades', () => {
-  it('cada fruta cresce diferente, sem se deformar demais', () => {
+describe('marcas da casca', () => {
+  it('variam em quem amadurece e só mudam a textura do resto', () => {
     const random = Random.seeded(3);
-    const point = new Vector3(60, 70, 20);
-    const results = Array.from({ length: 200 }, () =>
-      grownPoint(point.clone(), createGrowth(random)),
-    );
-    for (const result of results) expect(result.distanceTo(point)).toBeLessThan(25);
-    expect(new Set(results.map(({ x }) => x.toFixed(3))).size).toBeGreaterThan(190);
+    const natural = Array.from({ length: 200 }, () => createMarkings(random));
+    expect(
+      new Set(natural.map(({ blushStrength }) => blushStrength.toFixed(3))).size,
+    ).toBeGreaterThan(100);
+    const clean = Array.from({ length: 50 }, () => createMarkings(random, true));
+    for (const { blemishes, blushStrength } of clean) expect(blemishes + blushStrength).toBe(0);
   });
 });
 
 describe('oclusão ambiente', () => {
   it('escurece as dobras e nunca clareia', () => {
     let shaded = 0;
-    for (const fruit of FRUITS) {
-      const detail = fruit.detail();
-      const parts = detail ? [fruit.body(), detail] : [fruit.body()];
+    for (const character of CHARACTERS) {
+      const detail = character.detail();
+      const parts = detail ? [character.body(), detail] : [character.body()];
       const before = parts.map((part) => part.getAttribute('color').array.slice());
       bakeOcclusion(parts, 24);
       let darker = 0;
       parts.forEach((part, which) =>
         part.getAttribute('color').array.forEach((value, index) => {
           const original = before[which][index];
-          if (value > original + 1e-4 || value < 0) throw new Error(`cor inválida: ${fruit.name}`);
+          if (value > original + 1e-4 || value < 0)
+            throw new Error(`cor inválida: ${character.name}`);
           if (value < original * 0.97) darker++;
         }),
       );
       if (darker) shaded++;
     }
-    expect(shaded).toBeGreaterThan(FRUITS.length * 0.8);
+    expect(shaded).toBeGreaterThan(CHARACTERS.length * 0.8);
   });
 });
 
@@ -93,7 +94,7 @@ describe('melancia', () => {
   }
 
   it('a parte branca fica abaixo da polpa e da casca, sem dividir o mesmo plano', () => {
-    const watermelon = FRUITS.find(({ name }) => name === 'melancia');
+    const watermelon = CHARACTERS.find(({ name }) => name === 'melancia');
     const detail = watermelon?.detail();
     if (!watermelon || !detail) throw new Error('sem melancia');
     const [flesh] = topHeights(watermelon.body());

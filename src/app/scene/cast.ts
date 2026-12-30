@@ -1,0 +1,42 @@
+import { Random } from '../show/random';
+import { Character } from './character';
+import { FOODS } from './foods';
+import { FRUITS } from './fruits';
+import { INSTRUMENTS } from './instruments';
+import { PLAYTHINGS } from './playthings';
+import { SWEETS } from './sweets';
+import { VEGETABLES } from './vegetables';
+
+const CATEGORIES = [FRUITS, VEGETABLES, SWEETS, FOODS, INSTRUMENTS, PLAYTHINGS];
+
+/** Todo mundo que pode subir ao palco. */
+export const CHARACTERS: Character[] = CATEGORIES.flat();
+
+/** Versões de um mesmo personagem: melancia inteira, cortada e em fatia. */
+export interface Family {
+  name: string;
+  category: number;
+  /** Posições em `CHARACTERS`. */
+  members: number[];
+}
+
+export const FAMILIES: Family[] = CATEGORIES.flatMap((characters, category) => {
+  const families = new Map<string, number[]>();
+  for (const character of characters) {
+    const name = character.family ?? character.name;
+    families.set(name, [...(families.get(name) ?? []), CHARACTERS.indexOf(character)]);
+  }
+  return [...families].map(([name, members]) => ({ name, category, members }));
+});
+
+/** Quantas famílias entram em cada cena. */
+const CAST_SIZE = [12, 18] as const;
+
+/** Elenco de uma cena: às vezes tudo misturado, às vezes só um ou dois assuntos. */
+export function castFor(random: Random): Family[] {
+  const themes = random.shuffle(CATEGORIES.map((_, category) => category));
+  const count = random.chance(0.5) ? themes.length : random.int(1, 2);
+  const chosen = new Set(themes.slice(0, count));
+  const families = FAMILIES.filter(({ category }) => chosen.has(category));
+  return random.shuffle(families).slice(0, random.int(...CAST_SIZE));
+}

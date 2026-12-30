@@ -2,25 +2,25 @@
 <html lang="pt-BR">
   <head>
     <meta charset="utf-8" />
-    <title>Sensorial Fruits</title>
+    <title>Sensorial</title>
     <base href="/" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta
       name="description"
-      content="Frutas sorridentes dançando e dando cambalhotas bem devagar, com música calma e sem fim."
+      content="Frutas, legumes, doces, instrumentos e brinquedos sorridentes dançando e dando cambalhotas bem devagar, com música calma e sem fim."
     />
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#000000" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-title" content="Fruits" />
+    <meta name="apple-mobile-web-app-title" content="Sensorial" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="apple-touch-icon" href="icons/icon-192.png" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   </head>
   <body>
-    <p id="boot">Carregando as frutas…</p>
+    <p id="boot">Carregando…</p>
     <sf-root></sf-root>
     <script>
       // Em sintaxe antiga de propósito: precisa rodar mesmo onde o resto não roda.
@@ -68,13 +68,13 @@
           if (failed) clearInterval(timer);
           else if (seconds >= 5) {
             var stage = window.bootStage || 'início';
-            if (!write('Carregando as frutas… ' + stage + ', ' + seconds + ' s')) {
+            if (!write('Carregando… ' + stage + ', ' + seconds + ' s')) {
               clearInterval(timer);
             }
           }
         }, 1000);
       })();
     </script>
-    <noscript>Ative o JavaScript para ver as frutas.</noscript>
+    <noscript>Ative o JavaScript para ver o show.</noscript>
   </body>
 </html>

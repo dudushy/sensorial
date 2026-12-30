@@ -17,6 +17,14 @@ export const occlusionDirections = (): number => Math.round(48 * detailOf());
  * quem fica abaixo dele não enxerga o céu naquela direção.
  */
 export function bakeOcclusion(geometries: BufferGeometry[], directions = 48): void {
+  for (const _ of occlusionSteps(geometries, directions));
+}
+
+/** O mesmo cálculo com pausas, para ser dividido entre vários quadros. */
+export function* occlusionSteps(
+  geometries: BufferGeometry[],
+  directions = 48,
+): Generator<void, void> {
   const parts = geometries.map((geometry) => ({
     points: geometry.getAttribute('position').array,
     normals: geometry.getAttribute('normal').array,
@@ -37,7 +45,9 @@ export function bakeOcclusion(geometries: BufferGeometry[], directions = 48): vo
   const right = new Vector3();
   const up = new Vector3();
 
+  let done = 0;
   for (const sky of spread(directions)) {
+    if (++done % 4 === 0) yield;
     right.set(Math.abs(sky.y) < 0.9 ? 0 : 1, Math.abs(sky.y) < 0.9 ? 1 : 0, 0);
     right.cross(sky).normalize();
     up.crossVectors(sky, right);

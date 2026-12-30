@@ -1,12 +1,12 @@
 import { Random } from '../show/random';
 
-/** Espaço livre em volta da fruta, para dançar sem encostar nas vizinhas. */
+/** Espaço livre em volta do personagem, para dançar sem encostar nos vizinhos. */
 export interface Room {
   x: number;
   up: number;
 }
 
-/** Diferença em relação à fruta parada. */
+/** Diferença em relação ao personagem parado. */
 export interface Pose {
   dx: number;
   dy: number;
@@ -61,7 +61,7 @@ function jump(progress: number, ground: number): { height: number; air: number; 
 }
 
 /**
- * Passos de dança. Todos começam e terminam com a fruta em pé e parada
+ * Passos de dança. Todos começam e terminam com o personagem em pé e parado
  * (ou depois de uma volta completa), então qualquer um emenda no outro.
  */
 const MOVES = {
@@ -180,7 +180,7 @@ const MOVES = {
     dy: -room.up * plateau(progress, 0.45) * amount,
     turn: direction * TURN * smooth(progress),
   }),
-  /** Passinhos na ponta dos pés para o lado e de volta. */
+  /** Passinhos leves para o lado e de volta. */
   tiptoe: (progress, room, size, { direction, amount }) => {
     const envelope = sin(PI * progress);
     return {
@@ -212,13 +212,61 @@ const MOVES = {
       angle: direction * 0.38 * arc,
     };
   },
+  /** Rebola: o corpo vai para um lado e se inclina para o outro. */
+  hula: (progress, room, _size, { direction, amount }) => {
+    const swing = sin(TURN * 3 * progress) * sin(PI * progress);
+    return {
+      dx: direction * room.x * 0.4 * swing,
+      angle: -direction * 0.2 * swing * amount,
+      ...squashed(0.04 * swing ** 2),
+    };
+  },
+  /** Vira o rosto, envergonhado, e volta com um salto de alegria. */
+  peek: (progress, _room, _size, { direction, amount }) => {
+    const pop = sin(PI * smooth((progress - 0.68) / 0.32));
+    return {
+      tiltY: direction * 1.25 * plateau(min(1, progress / 0.75), 0.32) * (0.6 + 0.4 * amount),
+      scaleX: 1 + 0.09 * pop,
+      scaleY: 1 + 0.09 * pop,
+    };
+  },
+  /** Quica como uma bola, cada vez mais baixo. */
+  bounce: (progress, room, size, { amount }) => {
+    const { height, squash } = jump((progress * 3) % 1, 0.2);
+    const energy = 1 - 0.3 * min(2, Math.floor(progress * 3));
+    return {
+      dy: -min(room.up, size * 0.6) * height * energy * amount,
+      ...squashed(squash * 0.14 * energy),
+    };
+  },
+  /** Desliza para o lado, como no gelo, e volta. */
+  glide: (progress, room, _size, { direction, amount }) => ({
+    dx: direction * room.x * plateau(progress, 0.42),
+    angle: direction * 0.24 * sin(TURN * progress) * amount,
+    tiltY: direction * 0.4 * sin(TURN * progress) * amount,
+  }),
+  /** Espreguiça para um lado e depois para o outro. */
+  stretch: (progress, _room, _size, { direction, amount }) => {
+    const side = sin(TURN * progress);
+    const reach = 0.11 * side ** 2 * amount;
+    return { angle: direction * 0.3 * side * amount, scaleX: 1 - reach * 0.6, scaleY: 1 + reach };
+  },
 } satisfies Record<string, MoveFunction>;
 
 export type MoveKind = keyof typeof MOVES;
 export const MOVE_KINDS = Object.keys(MOVES) as MoveKind[];
 
 /** Passos no lugar, para quem está ouvindo a pergunta dos outros. */
-export const RESTING: MoveKind[] = ['sway', 'nod', 'twist', 'heartbeat', 'tiptoe'];
+export const RESTING: MoveKind[] = [
+  'sway',
+  'nod',
+  'twist',
+  'heartbeat',
+  'tiptoe',
+  'hula',
+  'peek',
+  'stretch',
+];
 
 /** Giros de 360 graus são a atração principal: saem com mais frequência. */
 export const FAVORITES: MoveKind[] = [
@@ -238,17 +286,22 @@ export const MOVE_ENERGY: Record<MoveKind, number> = {
   swirl: 0.85,
   starJump: 0.85,
   hops: 0.8,
+  bounce: 0.75,
   roll: 0.7,
   figureEight: 0.65,
   orbit: 0.6,
   swing: 0.6,
   spin: 0.5,
+  hula: 0.45,
+  glide: 0.4,
   jelly: 0.4,
   sway: 0.35,
   tiptoe: 0.35,
   twist: 0.35,
   balloon: 0.3,
   spinningTop: 0.3,
+  peek: 0.2,
+  stretch: 0.2,
   greet: 0.2,
   nod: 0.15,
   heartbeat: 0.1,

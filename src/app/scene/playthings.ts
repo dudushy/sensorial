@@ -1,0 +1,668 @@
+import { Vector3 } from 'three';
+import { starShape } from './accessories';
+import { Character, around, polygon, shaded } from './character';
+import {
+  Point,
+  ball,
+  blob,
+  box,
+  disc,
+  join,
+  lathe,
+  mix,
+  slab,
+  spike,
+  step,
+  torus,
+  tube,
+} from './geometry';
+
+const { PI, abs, atan2, cos, floor, hypot, max, sin } = Math;
+
+const PLASTIC = { roughness: 0.14 };
+const PLUSH = { roughness: 0.9, mottle: { scale: 6, strength: 0.12 }, fuzz: 0.5 };
+const RAINBOW = [0, 45, 100, 160, 210, 280];
+
+const wheel = (x: number, y: number, z: number, radius: number) =>
+  join(
+    ball([x, y, z], [9, radius, radius], '#2f3340', 24),
+    ball([x + Math.sign(x) * 6, y, z], [5, radius * 0.5, radius * 0.5], '#ffd23f', 16),
+  );
+
+/** Direções dos doze vértices de um icosaedro: os gomos pretos da bola de futebol. */
+const PENTAGONS = (() => {
+  const golden = (1 + Math.sqrt(5)) / 2;
+  return [-1, 1].flatMap((a) =>
+    [-golden, golden].flatMap((b) => [
+      new Vector3(0, a, b).normalize(),
+      new Vector3(a, b, 0).normalize(),
+      new Vector3(b, 0, a).normalize(),
+    ]),
+  );
+})();
+
+/** Brinquedos que dançam. */
+export const PLAYTHINGS: Character[] = [
+  {
+    name: 'bola de praia',
+    family: 'bola',
+    hues: [0, 60, 180],
+    faces: [{ x: 0, y: -4, scale: 1 }],
+    clip: [44, 52],
+    skin: PLASTIC,
+    clean: true,
+    body: () =>
+      blob(
+        ({ x, y, z }) => [x * 86, y * 86, z * 86],
+        (_, { x, y, z }) => {
+          if (y > 0.95) return mix('#ffffff', '#ffffff', 0);
+          const slice = floor((atan2(x, z) / (PI * 2) + 0.5 + 1 / 12) * 6) % 6;
+          return mix(
+            ['#ff4d5e', '#ffffff', '#ffd23f', '#ffffff', '#3fa7ff', '#ffffff'][slice],
+            '#ffffff',
+            0,
+          );
+        },
+        40,
+      ),
+    detail: () => null,
+  },
+  {
+    name: 'bola de futebol',
+    family: 'bola',
+    hues: [0],
+    faces: [{ x: 0, y: -2, scale: 0.94 }],
+    clip: [46, 50],
+    skin: { roughness: 0.3 },
+    clean: true,
+    body: () => ball([0, 0, 0], 86, '#fbfbff', 40),
+    detail: () =>
+      join(
+        ...PENTAGONS.filter(({ z }) => z < 0.8).map(({ x, y, z }) =>
+          disc(24, 7, '#2a2d3a', 2)
+            .translate(0, 0, 82.5)
+            .rotateX(-Math.asin(y))
+            .rotateY(atan2(x, z)),
+        ),
+      ),
+  },
+  {
+    name: 'bola de basquete',
+    family: 'bola',
+    hues: [0, 200],
+    faces: [{ x: 0, y: -20, scale: 0.84 }],
+    clip: [48, 48],
+    skin: { roughness: 0.6, pores: { cell: 6, radius: 2.4, depth: -0.6 } },
+    clean: true,
+    body: () => ball([0, 0, 0], 86, ({ y }) => mix('#d9601a', '#ff8f3a', (y + 86) / 172), 36),
+    detail: () =>
+      join(
+        torus(85.5, 2.4, '#3a2016'),
+        torus(85.5, 2.4, '#3a2016')
+          .rotateX(PI / 2)
+          .translate(0, 0.01, 0)
+          .rotateX(-0.45),
+        ...[-1, 1].map((side) =>
+          torus(70, 2.4, '#3a2016')
+            .rotateY(PI / 2)
+            .translate(side * 50, 0, 0),
+        ),
+      ),
+  },
+  {
+    name: 'bloco de montar',
+    family: 'bloco',
+    hues: RAINBOW,
+    faces: [{ x: 0, y: -18, scale: 0.94 }],
+    clip: [60, 22],
+    skin: PLASTIC,
+    clean: true,
+    body: () =>
+      join(
+        box([160, 108, 96], '#ff3b45', 7).translate(0, -18, 0),
+        ...[-46, 0, 46].flatMap((x) =>
+          [-22, 24].map((z) =>
+            lathe(
+              [
+                [0, 30],
+                [17, 30],
+                [17, 50],
+                [15, 53],
+                [0, 53],
+              ],
+              '#ff5a5e',
+              { smooth: false, sides: 24 },
+            ).translate(x, 0, z),
+          ),
+        ),
+      ),
+    detail: () => null,
+  },
+  {
+    name: 'dado',
+    family: 'bloco',
+    hues: RAINBOW,
+    faces: [{ x: 0, y: 0, scale: 0.92 }],
+    clip: [46, 48],
+    skin: PLASTIC,
+    clean: true,
+    body: () => box([134, 134, 124], '#ff8a3d', 20),
+    detail: () => {
+      const dot = (x: number, y: number, z: number, size: Point) =>
+        ball([x, y, z], size, '#ffffff', 16);
+      return join(
+        ...[-32, 0, 32].map((at) => dot(at, 66, at, [12, 3, 12])),
+        ...[-1, 1].flatMap((side) =>
+          [-30, 30].flatMap((y) => [-28, 28].map((z) => dot(side * 66, y, z, [3, 12, 12]))),
+        ),
+        dot(0, 0, -61, [16, 16, 3]),
+        dot(0, -66, 0, [14, 3, 14]),
+      );
+    },
+  },
+  {
+    name: 'torre de argolas',
+    hues: [0, 120, 240],
+    faces: [{ x: 0, y: -48, scale: 0.72 }],
+    clip: [54, -22],
+    skin: PLASTIC,
+    clean: true,
+    body: () =>
+      blob(
+        ({ x, y, z }) => [x * 90, Math.sign(y) * abs(y) ** 0.7 * 34 - 50, z * 84],
+        () => mix('#ff4d5e', '#ff4d5e', 0),
+        24,
+      ),
+    detail: () =>
+      join(
+        ...[
+          { y: -2, radius: 50, color: '#ff9f1c' },
+          { y: 24, radius: 40, color: '#ffd23f' },
+          { y: 47, radius: 30, color: '#43c97f' },
+          { y: 67, radius: 20, color: '#3fa7ff' },
+        ].map(({ y, radius, color }) =>
+          torus(radius, 15, color)
+            .rotateX(PI / 2)
+            .translate(0, y, 0),
+        ),
+        ball([0, 88, 0], 13, '#b56cff', 20),
+        lathe(
+          [
+            [9, -20],
+            [9, 84],
+          ],
+          '#fff0d6',
+          { smooth: false, sides: 16 },
+        ),
+      ),
+  },
+  {
+    name: 'ursinho',
+    family: 'pelúcia',
+    hues: [0, -14, 180],
+    faces: [{ x: 0, y: 28, scale: 0.88 }],
+    clip: [42, 74],
+    skin: PLUSH,
+    clean: true,
+    body: () => {
+      const fur = '#b9783f';
+      return join(
+        ball([0, 32, 0], [70, 60, 58], fur, 34),
+        ball([0, -52, 0], [56, 46, 48], fur, 28),
+        ...[-1, 1].map((side) => ball([side * 52, 76, -4], [24, 24, 14], fur, 20)),
+      );
+    },
+    detail: () =>
+      join(
+        ...[-1, 1].map((side) => ball([side * 52, 76, 8], [14, 14, 5], '#f5c9a0', 16)),
+        ball([0, -52, 18], [36, 32, 34], '#f0cda0', 24),
+        ...[-1, 1].map((side) => ball([side * 17, -18, 46], [17, 11, 8], '#e8323f', 16)),
+        ball([0, -18, 51], 7, '#ff7a80', 12),
+      ),
+  },
+  {
+    name: 'coelhinho',
+    family: 'pelúcia',
+    hues: [0, 200, 60],
+    faces: [{ x: 0, y: 4, scale: 0.86 }],
+    clip: [42, 42],
+    skin: PLUSH,
+    clean: true,
+    body: () => {
+      const fur = '#ffe3ea';
+      return join(
+        ball([0, 6, 0], [64, 52, 54], fur, 32),
+        ball([0, -62, 0], [50, 38, 44], fur, 26),
+        ball([0, 0, 0], [14, 40, 10], fur, 22).rotateZ(-0.16).translate(28, 66, -6),
+        ball([0, 0, 0], [14, 34, 10], fur, 22).rotateZ(0.42).translate(-32, 60, -6),
+      );
+    },
+    detail: () =>
+      join(
+        ball([0, 0, 0], [7, 30, 4], '#ff9ab8', 16).rotateZ(-0.16).translate(28, 66, 2),
+        ball([0, 0, 0], [7, 25, 4], '#ff9ab8', 16).rotateZ(0.42).translate(-32, 60, 2),
+        ball([0, -62, 16], [30, 26, 32], '#fffaf6', 20),
+        ball([0, -62, -46], 15, '#ffffff', 16),
+      ),
+  },
+  {
+    name: 'gatinho',
+    family: 'pelúcia',
+    hues: [0, 170, 240],
+    faces: [{ x: 0, y: 20, scale: 0.88 }],
+    clip: [30, 66],
+    skin: { ...PLUSH, streaks: { frequency: 6, strength: 0.4, color: '#d9701c' } },
+    clean: true,
+    body: () => {
+      const fur = '#ffa94d';
+      return join(
+        ball([0, 24, 0], [72, 58, 56], fur, 34),
+        ball([0, -58, 0], [50, 42, 44], fur, 26),
+        ...[-1, 1].map((side) =>
+          spike([side * 40, 58, 0], [side * 0.3, 1, 0], 38, 23, 14, () => mix(fur, fur, 0)),
+        ),
+      );
+    },
+    detail: () =>
+      join(
+        ...[-1, 1].map((side) =>
+          spike([side * 41, 60, 7], [side * 0.3, 1, 0], 25, 13, 8, () =>
+            mix('#ffc4d0', '#ffc4d0', 0),
+          ),
+        ),
+        ball([0, -58, 16], [30, 28, 32], '#fff6e8', 20),
+        tube(
+          [
+            [30, -80, -34],
+            [70, -66, -40],
+            [84, -30, -36],
+            [74, -6, -34],
+          ],
+          9,
+          '#ffa94d',
+        ),
+      ),
+  },
+  {
+    name: 'pião',
+    hues: RAINBOW,
+    faces: [{ x: 0, y: 4, scale: 0.72 }],
+    clip: [54, 28],
+    skin: PLASTIC,
+    clean: true,
+    body: () =>
+      lathe(
+        [
+          [0, -92],
+          [18, -74],
+          [62, -40],
+          [82, -6],
+          [80, 20],
+          [56, 44],
+          [16, 54],
+          [0, 54],
+        ],
+        ({ y }) =>
+          y > 38 || y < -34
+            ? mix('#ffd23f', '#ffd23f', 0)
+            : mix('#ff4d8d', '#ff6fa3', (y + 30) / 60),
+        { sides: 48 },
+      ),
+    detail: () =>
+      join(
+        spike([0, -80, 0], [0, -1, 0], 20, 8, 8, () => mix('#dfe6f2', '#dfe6f2', 0)),
+        lathe(
+          [
+            [9, 50],
+            [7, 78],
+            [0, 78],
+          ],
+          '#dfe6f2',
+          { smooth: false, sides: 16 },
+        ),
+        ball([0, 86, 0], [15, 12, 15], '#ff9f1c', 18),
+        torus(82, 5, '#ffffff')
+          .rotateX(PI / 2)
+          .translate(0, 34, 0)
+          .scale(0.86, 1, 0.86),
+      ),
+  },
+  {
+    name: 'foguete',
+    hues: [0, 50, 200, 270],
+    faces: [{ x: 0, y: -10, scale: 0.78 }],
+    clip: [26, 40],
+    skin: PLASTIC,
+    clean: true,
+    body: () =>
+      lathe(
+        [
+          [0, -78],
+          [38, -78],
+          [54, -40],
+          [57, 0],
+          [46, 44],
+          [22, 80],
+          [0, 98],
+        ],
+        ({ y }) => mix('#f6f8ff', '#ff3b52', step(42, 48, y)),
+        { sides: 44 },
+      ),
+    detail: () => {
+      const fin = (angle: number) =>
+        slab(
+          polygon([
+            [44, -10],
+            [90, -62],
+            [88, -92],
+            [34, -72],
+          ]),
+          11,
+          '#ff3b52',
+          4,
+        ).rotateY(angle);
+      return join(
+        fin(0),
+        fin(PI),
+        fin(PI / 2),
+        torus(50, 4, '#ffd23f')
+          .rotateX(PI / 2)
+          .translate(0, 36, 0),
+        lathe(
+          [
+            [30, -92],
+            [36, -76],
+          ],
+          '#5a6275',
+          { smooth: false, sides: 24 },
+        ),
+      );
+    },
+  },
+  {
+    name: 'trenzinho',
+    hues: [0, 60, 130, 220],
+    faces: [{ x: 0, y: -2, scale: 0.82 }],
+    clip: [32, 36],
+    skin: PLASTIC,
+    clean: true,
+    body: () =>
+      join(
+        disc(56, 104, '#2f8fff', 7).translate(0, -2, 10),
+        box([146, 40, 100], '#1f6fd9', 8).translate(0, -58, -4),
+        box([132, 140, 40], '#2f8fff', 8).translate(0, 14, -48),
+      ),
+    detail: () =>
+      join(
+        torus(57, 5, '#ffd23f').translate(0, -2, 54),
+        lathe(
+          [
+            [11, 48],
+            [12, 76],
+            [22, 92],
+            [18, 94],
+            [0, 92],
+          ],
+          '#ff4d5e',
+          { smooth: false, sides: 24 },
+        ).translate(0, 0, 34),
+        box([148, 12, 58], '#ff4d5e', 5).translate(0, 88, -48),
+        slab(
+          polygon([
+            [-62, -96],
+            [62, -96],
+            [38, -70],
+            [-38, -70],
+          ]),
+          16,
+          '#ffd23f',
+          3,
+        ).translate(0, 0, 52),
+        ...[-1, 1].flatMap((side) => [
+          wheel(side * 74, -74, 26, 23),
+          wheel(side * 74, -74, -32, 23),
+        ]),
+      ),
+  },
+  {
+    name: 'carrinho',
+    hues: [0, 45, 130, 210, 280],
+    faces: [{ x: 0, y: -16, scale: 0.84 }],
+    clip: [56, 14],
+    skin: { roughness: 0.08 },
+    clean: true,
+    body: () =>
+      join(
+        blob(
+          ({ x, y, z }) => {
+            const square = (value: number) => Math.sign(value) * abs(value) ** 0.5;
+            return [square(x) * 92, square(y) * 44 - 20, square(z) * 56];
+          },
+          shaded('#c9182f', '#ff3b45', '#ff6a5e'),
+          26,
+        ),
+        blob(
+          ({ x, y, z }) => [
+            Math.sign(x) * abs(x) ** 0.6 * 66,
+            max(0, y) ** 0.6 * 58 + 14,
+            Math.sign(z) * abs(z) ** 0.6 * 46,
+          ],
+          shaded('#c9182f', '#ff3b45', '#ff6a5e'),
+          20,
+        ),
+      ),
+    detail: () =>
+      join(
+        ball([0, 38, 34], [52, 22, 15], '#bfeaff', 24),
+        ...[-1, 1].map((side) => ball([side * 68, -18, 46], [15, 15, 13], '#fff6c9', 18)),
+        box([176, 13, 18], '#dfe6f2', 5).translate(0, -58, 48),
+        ...[-1, 1].flatMap((side) => [
+          wheel(side * 78, -62, 30, 25),
+          wheel(side * 78, -62, -30, 25),
+        ]),
+      ),
+  },
+  {
+    name: 'robô',
+    hues: [0, 60, 150, 230],
+    faces: [{ x: 0, y: 26, scale: 0.9 }],
+    clip: [54, 62],
+    skin: { roughness: 0.18 },
+    clean: true,
+    body: () =>
+      join(
+        box([142, 104, 92], '#6ec6ff', 16).translate(0, 26, 0),
+        box([104, 62, 74], '#4aa8ee', 12).translate(0, -62, 0),
+      ),
+    detail: () =>
+      join(
+        ...[-1, 1].map((side) =>
+          lathe(
+            [
+              [0, 0],
+              [17, 0],
+              [17, 14],
+              [9, 20],
+              [0, 20],
+            ],
+            '#ffd23f',
+            { smooth: false, sides: 24 },
+          )
+            .rotateZ((-side * PI) / 2)
+            .translate(side * 70, 26, 0),
+        ),
+        tube(
+          [
+            [0, 76, 0],
+            [0, 92, 0],
+          ],
+          3.4,
+          '#8a94a8',
+        ),
+        ball([0, 96, 0], 9, '#ff4d5e', 16),
+        ...['#ff4d5e', '#ffd23f', '#43c97f'].map((color, index) =>
+          ball([index * 24 - 24, -52, 37], [8, 8, 5], color, 14),
+        ),
+        box([62, 9, 6], '#22344a', 2).translate(0, -74, 37),
+      ),
+  },
+  {
+    name: 'pipa',
+    hues: RAINBOW,
+    faces: [{ x: 0, y: 24, scale: 0.72 }],
+    clip: [36, 48],
+    skin: { roughness: 0.4 },
+    clean: true,
+    body: () =>
+      slab(
+        polygon([
+          [0, -58],
+          [70, 26],
+          [0, 98],
+          [-70, 26],
+        ]),
+        36,
+        ({ x, y }) => mix('#ff5d8f', '#ffb03a', step(-40, 40, x + y - 24)),
+        7,
+      ),
+    detail: () =>
+      join(
+        tube(
+          [
+            [0, -54, 0],
+            [18, -68, 0],
+            [-12, -82, 0],
+            [14, -97, 0],
+          ],
+          2.4,
+          '#ffffff',
+          24,
+        ),
+        ...(
+          [
+            [17, -69, '#4cc9f0'],
+            [-10, -83, '#ffd23f'],
+            [12, -96, '#80ed99'],
+          ] as const
+        ).flatMap(([x, y, color]) =>
+          [-1, 1].map((side) => ball([x + side * 9, y, 2], [9, 6, 4], color, 12)),
+        ),
+      ),
+  },
+  {
+    name: 'boneca russa',
+    hues: [0, 50, 140, 220, 280],
+    faces: [{ x: 0, y: 42, scale: 0.62 }],
+    clip: [26, 76],
+    skin: { roughness: 0.1 },
+    clean: true,
+    body: () =>
+      join(
+        lathe(
+          [
+            [0, -96],
+            [54, -96],
+            [70, -62],
+            [72, -28],
+            [54, 8],
+            [50, 40],
+            [42, 74],
+            [16, 96],
+            [0, 98],
+          ],
+          ({ y }) => mix('#d91f4a', '#ff4d6e', (y + 96) / 190),
+          { sides: 44 },
+        ),
+        ball([0, 42, 16], [42, 40, 38], '#ffe0c4', 28),
+      ),
+    detail: () =>
+      join(
+        // Flor no avental.
+        ...around(6, (angle) =>
+          ball([cos(angle) * 17, sin(angle) * 17 - 44, 66], [11, 11, 6], '#ffd23f', 14),
+        ),
+        ball([0, -44, 70], [10, 10, 5], '#ffffff', 14),
+        ...[-1, 1].map((side) =>
+          ball([side * 34, -58, 56], [9, 17, 6], '#5fcf6a', 14).rotateZ(side * -0.02),
+        ),
+        torus(70, 4, '#ffd23f')
+          .rotateX(PI / 2)
+          .translate(0, -80, 0)
+          .scale(0.9, 1, 0.9),
+      ),
+  },
+  {
+    name: 'barquinho',
+    hues: RAINBOW,
+    faces: [{ x: 0, y: -44, scale: 0.74 }],
+    clip: [68, -20],
+    skin: PLASTIC,
+    clean: true,
+    body: () =>
+      blob(
+        ({ x, y, z }) => {
+          const down = max(0, -y);
+          return [
+            x * 98 * (1 - 0.3 * down * down),
+            Math.min(y, 0.1) * 80 - 10,
+            z * 58 * (1 - 0.35 * down * down),
+          ];
+        },
+        ({ y }) => mix('#ff4d5e', '#ffffff', step(-14, -10, y)),
+        32,
+      ),
+    detail: () =>
+      join(
+        tube(
+          [
+            [0, -10, 0],
+            [0, 94, 0],
+          ],
+          4,
+          '#a8622a',
+        ),
+        slab(
+          polygon([
+            [7, 0],
+            [72, 0],
+            [7, 86],
+          ]),
+          9,
+          '#ffd23f',
+          3,
+        ),
+        slab(
+          polygon([
+            [-7, 8],
+            [-52, 8],
+            [-7, 74],
+          ]),
+          9,
+          '#4cc9f0',
+          3,
+        ),
+        slab(starShape(12), 6, '#ffffff', 2).translate(28, 24, 6),
+        ball([10, 94, 0], [12, 7, 3], '#ff5d8f', 14),
+      ),
+  },
+  {
+    name: 'estrela de pelúcia',
+    family: 'pelúcia',
+    hues: [0, 150, 220, 290],
+    faces: [{ x: 0, y: -6, scale: 0.76 }],
+    clip: [28, 38],
+    skin: PLUSH,
+    clean: true,
+    body: () =>
+      blob(
+        ({ x, y, z }) => {
+          const angle = atan2(x, y);
+          const reach = 74 + 26 * cos(angle * 5) * hypot(x, y);
+          return [x * reach, y * reach, z * 44];
+        },
+        shaded('#f5a91c', '#ffcf3a', '#ffe680'),
+        30,
+      ),
+    detail: () => null,
+  },
+];

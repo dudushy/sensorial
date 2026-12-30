@@ -1,10 +1,10 @@
 import { Color, Material, MeshPhysicalMaterial, MeshStandardMaterial } from 'three';
 import type { Graphics } from '../settings/graphics';
 import { economyMaterial } from './economy';
-import { Growth, blushColor, growVertices, growthUniforms } from './growth';
+import { Markings, blushColor } from './markings';
 import { SKIN_NOISE } from './noise';
 
-/** Pintinhas espalhadas: `cell` é a distância média entre elas, nas unidades da fruta. */
+/** Pintinhas espalhadas: `cell` é a distância média entre elas, nas unidades do personagem. */
 interface Spots {
   cell: number;
   radius: number;
@@ -13,7 +13,7 @@ interface Spots {
 }
 
 /**
- * Textura da casca, calculada no shader a partir da posição na fruta. Não há imagem:
+ * Textura da casca, calculada no shader a partir da posição no personagem. Não há imagem:
  * o desenho acompanha a malha, não tem emenda e fica nítido em qualquer tamanho.
  */
 export interface Skin {
@@ -76,6 +76,7 @@ float skinFade(float detail) {
 
 vec3 skinRelief = vec3(0.0);
 float skinGloss = 0.0;
+float skinWear = 0.5;
 
 vec3 skinColor(vec3 color) {
   vec3 p = vSkin;
@@ -132,6 +133,14 @@ vec3 skinColor(vec3 color) {
     skinGloss = mask;
     color *= 1.0 + mask * (0.22 - 0.3 * drop.y);
   }
+  #ifdef CINEMATIC
+  // Microrrelevo e variação fina de cor: nada na natureza é liso de perto.
+  vec3 fine = vec3(skinNoise(s / 1.7), skinNoise(s / 1.7 + 7.0), skinNoise(s / 1.7 + 13.0)) - 0.5;
+  vec3 broad = vec3(skinNoise(s / 8.0), skinNoise(s / 8.0 + 7.0), skinNoise(s / 8.0 + 13.0)) - 0.5;
+  skinRelief += fine * 0.2 * skinFade(1.7) + broad * 0.09;
+  skinWear = skinNoise(s / 11.0 + 3.0);
+  color *= 1.0 + fine.x * 0.09 * skinFade(1.7) + (skinWear - 0.5) * 0.12;
+  #endif
   // Giro de matiz em torno do eixo dos cinzas (fórmula de Rodrigues).
   vec3 gray = vec3(0.57735);
   color = color * cos(uHue) + cross(gray, color) * sin(uHue)
@@ -141,7 +150,7 @@ vec3 skinColor(vec3 color) {
 `;
 
 /** `clearcoat` é o verniz com reflexos nítidos; `economy`, a versão para TV. */
-export type SkinGraphics = Pick<Graphics, 'clearcoat' | 'economy'>;
+export type SkinGraphics = Pick<Graphics, 'clearcoat' | 'economy' | 'cinematic'>;
 
 interface SkinOptions {
   /** Giro de matiz, em graus. */
@@ -149,24 +158,23 @@ interface SkinOptions {
   brightness?: number;
   dew?: number;
   graphics?: SkinGraphics;
-  growth?: Growth;
+  markings?: Markings;
 }
 
 /**
- * Material com a cor dos vértices, a textura da casca e giro de matiz por fruta.
- * Todas as peças usam o mesmo programa: trocar de fruta não compila shader.
+ * Material com a cor dos vértices, a textura da casca e giro de matiz por personagem.
+ * Todas as peças usam o mesmo programa: trocar de personagem não compila shader.
  */
 export function skinMaterial(
   skin: Skin,
-  { hue = 0, brightness = 1, dew = 0, graphics, growth }: SkinOptions = {},
+  { hue = 0, brightness = 1, dew = 0, graphics, markings }: SkinOptions = {},
 ): Material {
   const { mottle, spots, pores, streaks, net, fuzz = 0, flesh } = skin;
-  const strength = growth?.patternStrength ?? 1;
-  const shape = growthUniforms(growth);
+  const strength = markings?.patternStrength ?? 1;
   const uniforms = {
-    uVary: { value: [growth?.patternOffset ?? 0, growth?.blemishes ?? 0] },
-    uBlush: { value: [...(growth?.blush ?? [0, 1, 0]), growth?.blushStrength ?? 0] },
-    uBlushColor: { value: blushColor(growth) },
+    uVary: { value: [markings?.patternOffset ?? 0, markings?.blemishes ?? 0] },
+    uBlush: { value: [...(markings?.blush ?? [0, 1, 0]), markings?.blushStrength ?? 0] },
+    uBlushColor: { value: blushColor(markings) },
     uHue: { value: (hue * Math.PI) / 180 },
     uFuzz: { value: fuzz },
     uDew: { value: dew },
@@ -186,7 +194,7 @@ export function skinMaterial(
   };
   if (graphics?.economy) {
     const gloss = skin.fuzz ? 0.05 : Math.max(0.08, 0.55 - skin.roughness);
-    return economyMaterial({ ...uniforms, ...shape }, brightness, gloss);
+    return economyMaterial(uniforms, brightness, gloss);
   }
   const base = {
     vertexColors: true,
@@ -201,23 +209,26 @@ export function skinMaterial(
         clearcoatRoughness: 0.1,
       })
     : new MeshStandardMaterial(base);
+  const cinematic = !!graphics?.cinematic;
   material.color.setScalar(brightness);
 
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
-    growVertices(shader, shape);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX}`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkin = position;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${FRAGMENT}`)
+      .replace(
+        '#include <common>',
+        `#include <common>\n${cinematic ? '#define CINEMATIC' : ''}\n${FRAGMENT}`,
+      )
       .replace(
         '#include <color_fragment>',
         '#include <color_fragment>\ndiffuseColor.rgb = skinColor(diffuseColor.rgb);',
       )
       .replace(
         '#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.06, skinGloss);',
+        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor * (0.75 + 0.5 * skinWear), 0.06, skinGloss);',
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -229,9 +240,16 @@ export function skinMaterial(
         {
           float rim = 1.0 - abs(dot(normal, normalize(vViewPosition)));
           totalEmissiveRadiance += mix(diffuseColor.rgb, vec3(1.0), 0.35) * rim * rim * uFuzz;
+          #ifdef CINEMATIC
+          // Luz que entra na polpa e sai do lado da sombra, mais quente.
+          float facing = dot(normal, normalize(vec3(-0.36, 0.6, 0.72)));
+          float inside = clamp((facing + 0.55) / 1.55, 0.0, 1.0) - clamp(facing, 0.0, 1.0);
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.55, 0.42) * inside * 0.32;
+          totalEmissiveRadiance += diffuseColor.rgb * pow(rim, 3.0) * 0.2;
+          #endif
         }`,
       );
   };
-  material.customProgramCacheKey = () => 'skin';
+  material.customProgramCacheKey = () => (cinematic ? 'skin-cinematic' : 'skin');
   return material;
 }

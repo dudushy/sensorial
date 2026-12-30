@@ -1,14 +1,14 @@
 import { Object3D, WebGLRenderer } from 'three';
 import { MAX_ACTORS } from './formations';
 
-/** Fundo, uma fatia por fruta e frente. */
+/** Fundo, uma fatia por personagem e frente. */
 const SLOTS = MAX_ACTORS + 2;
 export const FRONT_SLOT = SLOTS - 1;
 
 /**
  * Cada camada do palco usa a própria fatia do buffer de profundidade: quem está na frente
  * nunca atravessa a malha de quem está atrás. Faz o papel de limpar o buffer entre uma
- * fruta e outra, que em placa de vídeo de TV custa uma tela inteira por fruta.
+ * personagem e outro, que em placa de vídeo de TV custa uma tela inteira por personagem.
  */
 export function sliceDepth(object: Object3D, slot: () => number): void {
   object.onBeforeRender = (renderer) => {

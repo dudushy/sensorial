@@ -15,6 +15,7 @@ const QUALITY_NAMES: Record<Quality, string> = {
   low: 'baixo',
   medium: 'médio',
   high: 'alto',
+  ultra: 'ultra',
 };
 const LEVELS: { key: Level; label: string }[] = [
   { key: 'volume', label: 'Volume' },

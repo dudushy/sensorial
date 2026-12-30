@@ -23,7 +23,7 @@ export type Expression = (typeof EXPRESSIONS)[number];
 
 const EYE = '#2a1230';
 
-/** Textura com todas as expressões de uma fruta; trocar de expressão é só deslocar. */
+/** Textura com todas as expressões de um personagem; trocar de expressão é só deslocar. */
 export function createFaceTexture(style: FaceStyle, cellPixels = 384): CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = cellPixels * EXPRESSIONS.length;

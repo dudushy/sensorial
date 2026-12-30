@@ -17,7 +17,9 @@ import {
 } from 'three';
 import { Random } from '../show/random';
 import { sliceDepth } from './depth';
+import { dustMotes } from './dust';
 import { smooth } from './moves';
+import { SKIN_NOISE } from './noise';
 
 /** Acende e apaga devagar: nada de piscar na frente de criança. */
 const FADE_SECONDS = 3;
@@ -50,7 +52,7 @@ interface Lamp {
   offAt: number;
 }
 
-const beamMaterial = () =>
+const beamMaterial = (foggy: boolean) =>
   new ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -61,6 +63,7 @@ const beamMaterial = () =>
       uWidth: { value: new Vector2() },
       uColor: { value: new Color() },
       uDepth: { value: 0 },
+      uTime: { value: 0 },
     },
     vertexShader: `
       uniform vec2 uFrom, uTo, uWidth;
@@ -75,10 +78,19 @@ const beamMaterial = () =>
       }`,
     fragmentShader: `
       uniform vec3 uColor;
+      uniform float uTime;
       varying vec2 vAt;
+      ${foggy ? SKIN_NOISE : ''}
       void main() {
         float edge = 1.0 - vAt.x * vAt.x;
         float fade = pow(1.0 - vAt.y, 1.6) * smoothstep(0.0, 0.04, vAt.y);
+        ${
+          foggy
+            ? `// Neblina que atravessa o facho devagar.
+        vec3 at = vec3(vAt.x * (0.4 + vAt.y) * 3.0, vAt.y * 6.0 - uTime * 0.12, uTime * 0.07);
+        fade *= 0.35 + 1.5 * skinNoise(at) * (0.5 + skinNoise(at * 2.7 + 5.0));`
+            : ''
+        }
         gl_FragColor = vec4(uColor, edge * edge * fade * 0.2);
         #include <colorspace_fragment>
       }`,
@@ -124,10 +136,10 @@ const lensMaterial = (core: boolean) =>
 
 /**
  * Palco: holofotes que acendem em partes da tela e uma parede preta laqueada, que só
- * aparece onde há luz. É nela que caem as sombras e os reflexos das frutas.
+ * aparece onde há luz. É nela que caem as sombras e os reflexos dos personagens.
  */
 export class StageLights {
-  /** Fachos e parede ficam atrás das frutas; os brilhos da lente, na frente de tudo. */
+  /** Fachos e parede ficam atrás dos personagens; os brilhos da lente, na frente de tudo. */
   readonly back = new Group();
   readonly lens = new Group();
   readonly wall: Mesh<PlaneGeometry, MeshLambertMaterial>;
@@ -144,12 +156,16 @@ export class StageLights {
   private readonly matrix = new Matrix4();
   private readonly tint = new Color();
   private brightest = 0;
+  /** Holofote mais forte, para os raios de luz: posição de 0 a 1 na tela e cor. */
+  readonly sun = { at: new Vector2(0.5, 1), color: new Color(0) };
+  private readonly dust?: ReturnType<typeof dustMotes>;
 
   constructor(
     private readonly scene: Scene,
     private readonly random: Random,
     count: number,
     shadowSize: number,
+    cinematic = false,
   ) {
     this.back.renderOrder = -2;
     this.lens.renderOrder = 2000;
@@ -170,7 +186,7 @@ export class StageLights {
       light.shadow.intensity = 0.72;
       light.shadow.bias = -0.0008;
       light.shadow.normalBias = 1.5;
-      const beam = new Mesh(this.plane, beamMaterial());
+      const beam = new Mesh(this.plane, beamMaterial(cinematic));
       beam.frustumCulled = false;
       sliceDepth(beam, () => 0);
       this.back.add(beam);
@@ -188,6 +204,10 @@ export class StageLights {
       mesh.setColorAt(0, this.tint);
       this.lens.add(mesh);
     }
+    if (cinematic) {
+      this.dust = dustMotes(random);
+      this.lens.add(this.dust.points);
+    }
     scene.add(this.back, this.lens);
   }
 
@@ -199,6 +219,8 @@ export class StageLights {
   update(seconds: number, width: number, height: number, calm: boolean): void {
     const unit = Math.min(width, height);
     this.brightest = 0;
+    this.sun.color.setScalar(0);
+    this.dust?.update(seconds, width, height);
     this.lamps.forEach((lamp, index) => {
       if (seconds > lamp.offAt + FADE_SECONDS) {
         this.aim(lamp, seconds + this.random.range(...OFF_SECONDS));
@@ -206,7 +228,11 @@ export class StageLights {
       const power =
         smooth((seconds - lamp.onAt) / FADE_SECONDS) *
         (1 - smooth((seconds - lamp.offAt) / FADE_SECONDS));
-      this.brightest = Math.max(this.brightest, power);
+      if (power > this.brightest) {
+        this.brightest = power;
+        this.sun.at.set(lamp.from, 0.99);
+        this.sun.color.copy(lamp.color).multiplyScalar(power);
+      }
       this.placeLamp(lamp, power, seconds, width, height, calm);
       this.placeLens(lamp, index, power, unit, width, height);
     });
@@ -223,6 +249,7 @@ export class StageLights {
     this.wall.position.z = -depth;
     this.wall.scale.set(width * scale, height * scale, 1);
     this.wallUniforms.uScreen.value.copy(pixels);
+    this.dust?.resize(pixels.y / height);
     for (const { light } of this.lamps) {
       light.shadow.camera.near = unit * 0.3;
       light.shadow.camera.far = unit * 6;
@@ -246,6 +273,7 @@ export class StageLights {
   dispose(): void {
     this.back.removeFromParent();
     this.lens.removeFromParent();
+    this.dust?.dispose();
     this.plane.dispose();
     this.quad.dispose();
     this.wall.material.dispose();
@@ -297,12 +325,13 @@ export class StageLights {
     light.shadow.autoUpdate = power > 0;
 
     beam.visible = power > 0;
-    const { uFrom, uTo, uWidth, uColor, uDepth } = beam.material.uniforms;
+    const { uFrom, uTo, uWidth, uColor, uDepth, uTime } = beam.material.uniforms;
     uFrom.value.set(lampX, height * 0.52);
     uTo.value.set(targetX, targetY);
     uWidth.value.set(unit * 0.015, unit * radius);
     uColor.value.copy(color).multiplyScalar(power);
     uDepth.value = -unit * 0.1;
+    uTime.value = seconds;
   }
 
   private placeLens(

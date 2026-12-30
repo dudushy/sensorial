@@ -1,7 +1,7 @@
 {
-  "name": "Sensorial Fruits",
-  "short_name": "Fruits",
-  "description": "Frutas sorridentes dançando bem devagar, com música calma e sem fim.",
+  "name": "Sensorial",
+  "short_name": "Sensorial",
+  "description": "Frutas, legumes, doces, instrumentos e brinquedos sorridentes dançando bem devagar, com música calma e sem fim.",
   "lang": "pt-BR",
   "start_url": "/",
   "display": "fullscreen",

@@ -8,8 +8,8 @@ import {
   MAX_ACTORS,
   Spot,
 } from './formations';
-import { FruitLook, createLook } from './looks';
-import { FRUITS } from './fruits';
+import { Look, createLook } from './looks';
+import { Family, castFor } from './cast';
 import { FAVORITES, MOVE_ENERGY, Move, Pose, RESTING, poseOf, randomMove, smooth } from './moves';
 
 /** Quanto dura a caminhada de uma formação para a outra. */
@@ -17,7 +17,7 @@ export const TRANSITION_BEATS = 16;
 /** Duração de cada dança, em frases de 8 batidas: de 30 s a 1 min. */
 const DANCE_PHRASES = [5, 9] as const;
 
-/** Como as frutas combinam os passos entre si. */
+/** Como os personagens combinam os passos entre si. */
 const ENSEMBLES = [
   /** Todas iguais. */
   'unison',
@@ -68,7 +68,7 @@ interface Dance {
 }
 
 interface Actor {
-  look: FruitLook;
+  look: Look;
   /** Lugar na dança atual e na anterior; -1 é fora da tela. */
   slot: number;
   previousSlot: number;
@@ -80,8 +80,8 @@ interface Actor {
   offstage: boolean;
 }
 
-export interface FruitOnStage {
-  look: FruitLook;
+export interface Performer {
+  look: Look;
   x: number;
   y: number;
   size: number;
@@ -92,18 +92,18 @@ export interface FruitOnStage {
 }
 
 /**
- * Monta o show sem fim: sorteia formação, elenco e passos, e leva as frutas
+ * Monta o show sem fim: sorteia formação, elenco e passos, e leva os personagens
  * de uma dança para a outra sem corte.
  */
 export class Choreographer {
-  /** Densidade do palco: abaixo de 1 prefere formações com poucas frutas; acima, com muitas. */
+  /** Densidade do palco: abaixo de 1 prefere formações com poucos personagens; acima, com muitas. */
   density = 1;
   private readonly actors: Actor[];
   private readonly formationBag: Bag<FormationKind>;
   private readonly ensembleBag: Bag<Ensemble>;
   private readonly vigorBag: Bag<number>;
   private measured?: { movement: number; beat: number };
-  private castBag: Bag<number>;
+  private castBag: Bag<Family>;
   private sceneIndex = 0;
   private current: Dance;
   private previous?: Dance;
@@ -122,7 +122,7 @@ export class Choreographer {
     this.castBag = this.createCast();
     this.current = this.createDance(0);
     this.actors = Array.from({ length: MAX_ACTORS }, (_, index) => ({
-      look: createLook(random, this.castBag.draw()),
+      look: this.drawLook(),
       slot: index < this.current.formation.count ? index : -1,
       previousSlot: -1,
       wing: { x: -width, y: height / 2, size: 1, room: { x: 0, up: 0 } },
@@ -142,6 +142,11 @@ export class Choreographer {
     return this.measured?.movement ?? this.current.vigor;
   }
 
+  /** Quem espera fora da tela, para as malhas ficarem prontas antes da estreia. */
+  get waiting(): number[] {
+    return this.actors.filter(({ offstage }) => offstage).map(({ look }) => look.species);
+  }
+
   /** Tela cheia só estica as posições; girar o aparelho pede uma formação nova. */
   resize(width: number, height: number, beat: number): void {
     if (!width || !height || (width === this.width && height === this.height)) return;
@@ -157,7 +162,7 @@ export class Choreographer {
   }
 
   /** Estado do palco em uma batida. Deve ser chamado com o tempo sempre avançando. */
-  stageAt(beat: number): FruitOnStage[] {
+  stageAt(beat: number): Performer[] {
     const scene = this.timeline.sceneAt(beat);
     if (scene.index !== this.sceneIndex) {
       this.sceneIndex = scene.index;
@@ -165,15 +170,15 @@ export class Choreographer {
     }
     while (beat >= this.current.endBeat) this.nextDance(this.current.endBeat);
 
-    const stage: FruitOnStage[] = [];
+    const stage: Performer[] = [];
     let energy = 0;
     for (const actor of this.actors) {
       while (beat >= actor.moveStart + actor.moveBeats) this.nextMove(actor);
       const home = this.homeOf(actor, beat);
       const offstage = this.isOffstage(home);
       if (offstage) {
-        // Troca de fruta escondida: quem volta é sempre outra.
-        if (!actor.offstage) actor.look = createLook(this.random, this.castBag.draw());
+        // Troca escondida: quem volta é sempre outro.
+        if (!actor.offstage) actor.look = this.drawLook();
       } else {
         energy += MOVE_ENERGY[actor.move.kind] * (0.6 + 0.4 * actor.move.amount);
         const progress = (beat - actor.moveStart) / actor.moveBeats;
@@ -195,7 +200,7 @@ export class Choreographer {
   }
 
   private measure(energy: number, count: number, beat: number): void {
-    // Com mais frutas em cena, os mesmos passos agitam mais a tela.
+    // Com mais personagens em cena, os mesmos passos agitam mais a tela.
     const crowd = 0.8 + 0.2 * Math.min(1, count / 8);
     const raw = count ? (energy / count) * crowd : 0;
     const movement = Math.min(1, Math.max(0, (raw - 0.25) / 0.55));
@@ -207,9 +212,13 @@ export class Choreographer {
     };
   }
 
-  private createCast(): Bag<number> {
-    const species = this.random.shuffle(FRUITS.map((_, index) => index));
-    return new Bag(this.random, species.slice(0, this.random.int(9, 13)));
+  private createCast(): Bag<Family> {
+    return new Bag(this.random, castFor(this.random));
+  }
+
+  /** Um da família, em uma das versões: inteiro, cortado, descascado... */
+  private drawLook(): Look {
+    return createLook(this.random, this.random.pick(this.castBag.draw().members));
   }
 
   private createDance(startBeat: number): Dance {
@@ -253,7 +262,7 @@ export class Choreographer {
       actor.previousSlot = actor.slot;
       actor.slot = -1;
     }
-    // Cada lugar chama a fruta mais próxima, mas às vezes prefere uma de fora.
+    // Cada lugar chama o personagem mais próximo, mas às vezes prefere um de fora.
     const slots = this.random.shuffle([...Array(this.current.formation.count).keys()]);
     for (const slot of slots) {
       const spot = this.spotIn(this.current, slot, arrival, arrival);
@@ -312,7 +321,7 @@ export class Choreographer {
     };
   }
 
-  /** Lugar de repouso da fruta, já com a caminhada entre as formações. */
+  /** Lugar de repouso do personagem, já com a caminhada entre as formações. */
   private homeOf(actor: Actor, beat: number): Spot {
     const { startBeat } = this.current;
     const arrival = startBeat + TRANSITION_BEATS;

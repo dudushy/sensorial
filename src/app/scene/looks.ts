@@ -1,35 +1,33 @@
 import { Random } from '../show/random';
-import { ACCESSORIES, Accessory } from './accessories';
+import { Outfit, createOutfit } from './accessories';
 import { FaceStyle, MOUTHS } from './faces';
-import { FRUITS } from './fruits';
-import { Growth, createGrowth } from './growth';
+import { CHARACTERS } from './cast';
+import { Markings, createMarkings } from './markings';
 
-/** Aparência única de uma fruta: espécie, cor, rosto, proporção e enfeite. */
-export interface FruitLook {
+/** Aparência única de um personagem: espécie, cor, rosto e acessórios. */
+export interface Look {
   species: number;
   hueShift: number;
   brightness: number;
   /** Gotinhas de orvalho na casca, de 0 a 1. */
   dew: number;
   scale: number;
-  stretch: number;
-  growth: Growth;
+  markings: Markings;
   face: FaceStyle;
-  accessory: Accessory | null;
-  accessoryHue: number;
+  outfit: Outfit;
   /** Defasagem das piscadas e do balanço, em segundos. */
   timeOffset: number;
 }
 
-export function createLook(random: Random, species: number): FruitLook {
+export function createLook(random: Random, species: number): Look {
+  const { hues, clean } = CHARACTERS[species];
   return {
     species,
-    hueShift: random.pick(FRUITS[species].hues) + random.range(-10, 10),
+    hueShift: random.pick(hues) + random.range(-10, 10),
     brightness: random.range(0.92, 1),
-    dew: random.chance(0.28) ? 1 : 0,
+    dew: !clean && random.chance(0.28) ? 1 : 0,
     scale: random.range(0.84, 1),
-    stretch: random.range(-0.08, 0.08),
-    growth: createGrowth(random),
+    markings: createMarkings(random, clean),
     face: {
       iris: `hsl(${random.range(0, 360)}, 75%, 42%)`,
       eyeScale: random.range(0.88, 1.15),
@@ -39,8 +37,7 @@ export function createLook(random: Random, species: number): FruitLook {
       lashes: random.int(0, 2),
       freckles: random.chance(0.2),
     },
-    accessory: random.chance(0.45) ? random.pick(ACCESSORIES) : null,
-    accessoryHue: random.range(0, 360),
+    outfit: createOutfit(random),
     timeOffset: random.range(0, 20),
   };
 }

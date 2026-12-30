@@ -6,7 +6,7 @@
   },
   "newProjectRoot": "projects",
   "projects": {
-    "sensorial-fruits": {
+    "sensorial": {
       "projectType": "application",
       "schematics": {
         "@schematics/angular:component": {
@@ -60,10 +60,10 @@
           "builder": "@angular/build:dev-server",
           "configurations": {
             "production": {
-              "buildTarget": "sensorial-fruits:build:production"
+              "buildTarget": "sensorial:build:production"
             },
             "development": {
-              "buildTarget": "sensorial-fruits:build:development"
+              "buildTarget": "sensorial:build:development"
             }
           },
           "defaultConfiguration": "development"
