@@ -17,9 +17,10 @@ import {
   torus,
   tube,
 } from './geometry';
-import { rig } from './limbs';
+import { arms } from './arms';
+import { lifted, rig, whirled } from './limbs';
 
-const { PI, abs, atan2, cos, floor, hypot, max, sin } = Math;
+const { PI, abs, atan2, cos, floor, hypot, max, sin, min } = Math;
 
 const PLASTIC: Skin = { surface: 'plastic', roughness: 0.14 };
 const PLUSH: Skin = {
@@ -34,9 +35,19 @@ const flop = (geometry: BufferGeometry, at: Point, side: number, length = 46) =>
 const RAINBOW = [0, 45, 100, 160, 210, 280];
 
 const wheel = (x: number, y: number, z: number, radius: number) =>
-  join(
-    ball([x, y, z], [9, radius, radius], '#2f3340', 24),
-    ball([x + Math.sign(x) * 6, y, z], [5, radius * 0.5, radius * 0.5], '#ffd23f', 16),
+  whirled(
+    join(
+      ball([x, y, z], [9, radius, radius], '#2f3340', 24),
+      ball([x + Math.sign(x) * 6, y, z], [5, radius * 0.5, radius * 0.5], '#ffd23f', 16),
+      // Raios, para dar para ver que ela gira.
+      ...[0, 1, 2].map((spoke) =>
+        box([5, radius * 1.5, radius * 0.2], '#ffd23f', 1)
+          .rotateX((spoke * PI) / 3)
+          .translate(x + Math.sign(x) * 5, y, z),
+      ),
+    ),
+    [x, y, z],
+    [2, 0, 0],
   );
 
 /** Direções dos doze vértices de um icosaedro: os gomos pretos da bola de futebol. */
@@ -190,12 +201,17 @@ export const PLAYTHINGS: Character[] = [
           { y: 24, radius: 40, color: '#ffd23f' },
           { y: 47, radius: 30, color: '#43c97f' },
           { y: 67, radius: 20, color: '#3fa7ff' },
-        ].map(({ y, radius, color }) =>
-          torus(radius, 15, color)
-            .rotateX(PI / 2)
-            .translate(0, y, 0),
+        ].map(({ y, radius, color }, index) =>
+          // A de cima sai primeiro, e cada uma sobe mais que a de baixo.
+          lifted(
+            torus(radius, 15, color)
+              .rotateX(PI / 2)
+              .translate(0, y, 0),
+            [index % 2 ? 7 : -7, 9 + index * 10, 0],
+            0.8 - index * 0.2,
+          ),
         ),
-        ball([0, 88, 0], 13, '#b56cff', 20),
+        lifted(ball([0, 88, 0], 13, '#b56cff', 20), [0, 50, 0]),
         lathe(
           [
             [9, -20],
@@ -212,6 +228,8 @@ export const PLAYTHINGS: Character[] = [
     hues: [0, -14, 180],
     faces: [{ x: 0, y: 28, scale: 0.88 }],
     clip: [42, 74],
+    // Já tem laço.
+    neck: null,
     skin: PLUSH,
     clean: true,
     trim: 'plush',
@@ -220,6 +238,12 @@ export const PLAYTHINGS: Character[] = [
       return join(
         ball([0, 32, 0], [70, 60, 58], fur, 34),
         ball([0, -52, 0], [56, 46, 48], fur, 28),
+        ...arms(fur, {
+          shoulder: [44, -34, 16],
+          elbow: [58, -44, 28],
+          wrist: [62, -55, 39],
+          thick: 13,
+        }),
         ...[-1, 1].map((side) =>
           flop(ball([side * 52, 76, -4], [24, 24, 14], fur, 20), [side * 40, 62, -4], side),
         ),
@@ -241,6 +265,7 @@ export const PLAYTHINGS: Character[] = [
     hues: [0, 200, 60],
     faces: [{ x: 0, y: 4, scale: 0.86 }],
     clip: [42, 42],
+    neck: [0, -44, 0.8],
     skin: PLUSH,
     clean: true,
     trim: 'plush',
@@ -249,6 +274,7 @@ export const PLAYTHINGS: Character[] = [
       return join(
         ball([0, 6, 0], [64, 52, 54], fur, 32),
         ball([0, -62, 0], [50, 38, 44], fur, 26),
+        ...arms(fur, { shoulder: [37, -44, 16], elbow: [50, -54, 29], wrist: [54, -65, 40] }),
         flop(
           ball([0, 0, 0], [14, 40, 10], fur, 22).rotateZ(-0.16).translate(28, 66, -6),
           [22, 38, -6],
@@ -287,6 +313,7 @@ export const PLAYTHINGS: Character[] = [
     hues: [0, 170, 240],
     faces: [{ x: 0, y: 20, scale: 0.88 }],
     clip: [30, 66],
+    neck: [0, -40, 0.8],
     skin: { ...PLUSH, streaks: { frequency: 6, strength: 0.4, color: '#d9701c' } },
     clean: true,
     trim: 'plush',
@@ -295,6 +322,7 @@ export const PLAYTHINGS: Character[] = [
       return join(
         ball([0, 24, 0], [72, 58, 56], fur, 34),
         ball([0, -58, 0], [50, 42, 44], fur, 26),
+        ...arms(fur, { shoulder: [38, -40, 16], elbow: [51, -50, 28], wrist: [55, -61, 39] }),
         ...[-1, 1].map((side) =>
           flop(
             spike([side * 40, 58, 0], [side * 0.3, 1, 0], 38, 23, 14, () => mix(fur, fur, 0)),
@@ -425,6 +453,19 @@ export const PLAYTHINGS: Character[] = [
           '#5a6275',
           { smooth: false, sides: 24 },
         ),
+        // O fogo dorme dentro do casco e sai no salto.
+        lifted(
+          blob(
+            ({ x, y, z }) => [
+              x * 22 * (1 + 0.7 * min(0, y)),
+              y > 0 ? y * 8 - 62 : y * 27 - 62,
+              z * 22 * (1 + 0.7 * min(0, y)),
+            ],
+            ({ y }) => mix('#ff5a1f', '#ffe066', (y + 90) / 30),
+            14,
+          ),
+          [0, -40, 0],
+        ),
       );
     },
   },
@@ -433,6 +474,7 @@ export const PLAYTHINGS: Character[] = [
     hues: [0, 60, 130, 220],
     faces: [{ x: 0, y: -2, scale: 0.82 }],
     clip: [32, 36],
+    neck: null,
     skin: PLASTIC,
     clean: true,
     body: () =>
@@ -667,21 +709,55 @@ export const PLAYTHINGS: Character[] = [
           [
             [0, -96],
             [54, -96],
+            [64, -78],
             [70, -62],
+            [72.5, -45],
             [72, -28],
-            [54, 8],
-            [50, 40],
-            [42, 74],
-            [16, 96],
-            [0, 98],
+            [0, -28],
           ],
           ({ y }) => mix('#d91f4a', '#ff4d6e', (y + 96) / 190),
-          { sides: 44 },
+          { smooth: false, sides: 44 },
         ),
-        ball([0, 42, 16], [42, 40, 38], '#ffe0c4', 28),
+        // A metade de cima se abre e mostra a bonequinha de dentro.
+        lifted(
+          join(
+            lathe(
+              [
+                [0, -28],
+                [72, -28],
+                [70, -18],
+                [62, -4],
+                [55, 10],
+                [51, 26],
+                [49, 44],
+                [46, 60],
+                [40, 76],
+                [28, 89],
+                [14, 96],
+                [0, 98],
+              ],
+              ({ y }) => mix('#d91f4a', '#ff4d6e', (y + 96) / 190),
+              { smooth: false, sides: 44 },
+            ),
+            ball([0, 42, 16], [42, 40, 38], '#ffe0c4', 28),
+          ),
+          [0, 62, 0],
+        ),
       ),
     detail: () =>
       join(
+        // A bonequinha.
+        blob(
+          ({ x, y, z }) => {
+            const slim = 1 - 0.3 * max(0, y);
+            return [x * 40 * slim, y * 40 - 18, z * 40 * slim];
+          },
+          ({ y }) => mix('#3fa7ff', '#8fd3ff', (y + 58) / 80),
+          20,
+        ),
+        ball([0, 2, 12], [20, 17, 22], '#ffe0c4', 18),
+        ...[-1, 1].map((side) => ball([side * 7, 5, 31.5], [2.4, 3.2, 2.4], '#2b2430', 10)),
+        ball([0, -3, 33], [3.6, 1.8, 1.8], '#e8324f', 10),
         // Flor no avental.
         ...around(6, (angle) =>
           ball([cos(angle) * 17, sin(angle) * 17 - 44, 66], [11, 11, 6], '#ffd23f', 14),
@@ -731,9 +807,9 @@ export const PLAYTHINGS: Character[] = [
           join(
             slab(
               polygon([
-                [7, 0],
+                [2, 0],
                 [72, 0],
-                [7, 86],
+                [2, 86],
               ]),
               9,
               '#ffd23f',
@@ -747,9 +823,9 @@ export const PLAYTHINGS: Character[] = [
         rig(
           slab(
             polygon([
-              [-7, 8],
+              [-2, 8],
               [-52, 8],
-              [-7, 74],
+              [-2, 74],
             ]),
             9,
             '#4cc9f0',

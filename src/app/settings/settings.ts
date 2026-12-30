@@ -1,13 +1,19 @@
 import { Service, computed, effect, signal } from '@angular/core';
 import {
+  GRAPHICS,
   DEFINITIONS,
   Definition,
+  EFFECTS,
+  Effect,
+  Effects,
   Preset,
   QUALITIES,
   Quality,
   comfortOf,
+  effectsOf,
   firstGuess,
   readDevice,
+  renderingOf,
 } from './graphics';
 import { Autopilot, Rung } from './autopilot';
 
@@ -39,6 +45,12 @@ export function parseChoices(text: string | null): Choices {
   if (DEFINITIONS.includes(saved['definition'] as Definition)) {
     choices.definition = saved['definition'] as Definition;
   }
+  const effects: Effects = {};
+  for (const effect of EFFECTS) {
+    const value = (Object(saved['effects']) as Effects)[effect];
+    if (typeof value === 'boolean') effects[effect] = value;
+  }
+  if (Object.keys(effects).length) choices.effects = effects;
   for (const level of Object.keys(LIMITS) as Level[]) {
     const value = saved[level];
     const { min, max } = LIMITS[level];
@@ -53,13 +65,15 @@ export class Settings {
   private readonly device = readDevice();
   private readonly autopilot = Autopilot.startingAt(firstGuess(this.device));
   private readonly rung = signal<Rung>(this.autopilot.rung);
-  private readonly automatic = computed<Preset>(() => ({
-    ...comfortOf(this.device),
-    ...this.rung(),
-    definition: 'auto',
-  }));
   readonly choices = signal<Choices>(parseChoices(this.read()));
-  readonly current = computed<Preset>(() => ({ ...this.automatic(), ...this.choices() }));
+  readonly current = computed<Preset>(() => this.mixed(this.rung()));
+  /** O que está ligado de verdade, com o nível e as escolhas somados. */
+  readonly effects = computed(() => {
+    const { quality, definition, scale, effects } = this.current();
+    return effectsOf(renderingOf(quality, definition, scale, effects));
+  });
+  /** O desenho em 2D não tem efeitos para ligar. */
+  readonly flat = computed(() => GRAPHICS[this.current().quality].economy);
   readonly allAutomatic = computed(() => !Object.keys(this.choices()).length);
 
   constructor() {
@@ -75,6 +89,13 @@ export class Settings {
 
   choose(choices: Choices): void {
     this.choices.update((current) => ({ ...current, ...choices }));
+  }
+
+  chooseEffect(effect: Effect, on: boolean): void {
+    this.choices.update((current) => ({
+      ...current,
+      effects: { ...current.effects, [effect]: on },
+    }));
   }
 
   /** Volta um ajuste, ou todos, para o automático. */
@@ -113,14 +134,23 @@ export class Settings {
   }
 
   private readonly matters = (rung: Rung): boolean => {
-    const { quality, density, scale } = { ...rung, ...this.choices() };
-    const now = this.current();
-    return (
-      quality !== now.quality ||
-      density !== now.density ||
-      (scale !== now.scale && now.definition === 'auto')
-    );
+    const visible = ({ quality, definition, scale, density, effects }: Preset) =>
+      JSON.stringify([density, renderingOf(quality, definition, scale, effects)]);
+    return visible(this.mixed(rung)) !== visible(this.current());
   };
+
+  /** As escolhas da pessoa por cima do que o automático decidiu. */
+  private mixed(rung: Rung): Preset {
+    const choices = this.choices();
+    return {
+      ...comfortOf(this.device),
+      definition: 'auto',
+      ...rung,
+      ...choices,
+      // Quem escolhe o nível o recebe inteiro; o automático só dispensa efeitos dos dele.
+      effects: { ...(choices.quality ? {} : rung.effects), ...choices.effects },
+    };
+  }
 
   private climbed(): true {
     this.rung.set(this.autopilot.rung);

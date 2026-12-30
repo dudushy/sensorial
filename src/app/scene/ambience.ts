@@ -7,30 +7,37 @@ import {
   InstancedMesh,
   Material,
   Matrix4,
+  Mesh,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
+  PlaneGeometry,
   Quaternion,
+  Scene,
   ShaderMaterial,
   Vector3,
   WebGLProgramParametersWithUniforms,
+  WebGLRenderTarget,
 } from 'three';
 import { Bag, Random } from '../show/random';
-import { smooth } from './moves';
+import { smooth } from './easing';
 import { FRONT_SLOT, sliceDepth } from './depth';
 import type { Graphics } from '../settings/graphics';
 import { economyToyMaterial } from './economy';
+import { Ink, cutoutMaterial } from './ink';
 import { bakeOcclusion, occlusionDirections } from './occlusion';
 import { SURFACES, SURFACE_SHADER, surfaceUniforms } from './surfaces';
 import { TOYS, TOY_KINDS, ToyKind } from './toys';
 
 /** Objetos ao fundo e na frente dos personagens. Em tela de pé cabem menos. */
-const BACK = { landscape: 60, portrait: 36 };
-const FRONT = { landscape: 9, portrait: 5 };
+const BACK = { landscape: 48, portrait: 30 };
+const FRONT = { landscape: 6, portrait: 4 };
 /** Quantos existem para a densidade máxima. */
 const CAPACITY = { back: BACK.landscape * 2, front: FRONT.landscape * 2 };
 /** Quanto dura cada clima, em segundos. */
-const WEATHER_SECONDS = [55, 110] as const;
+const WEATHER_SECONDS = [35, 70] as const;
 const LONG_PAUSE_SECONDS = 2;
+/** Lado da folha de um objeto no desenho em 2D, em pixels. */
+const CUTOUT_PIXELS = 160;
 const TURN = Math.PI * 2;
 
 const MODELS = TOY_KINDS.flatMap((kind) => TOYS[kind].models.map((_, model) => ({ kind, model })));
@@ -48,7 +55,7 @@ const PALETTES: Palette[] = [
   { saturation: [0.7, 1], lightness: [0.46, 0.7] },
 ];
 
-/** O que está caindo, subindo e voando em um trecho do show. */
+/** O que está caindo, subindo e voando em um trecho do show: poucos tipos, para ter um tema. */
 interface Weather {
   kinds: ToyKind[];
   palette: Palette;
@@ -227,10 +234,13 @@ export class Ambience {
   readonly front = new Group();
   /** 1 é o normal; vai de 0,25 a 2. */
   density = 1;
-  /** Quanto disso aparece agora: a música lenta deixa o palco mais vazio. */
+  /** Quanto disso aparece agora: na hora da dança, o fundo fica limpo. */
   flow = 1;
   private readonly back = new Group();
   private materials?: Record<'solid' | 'bubble' | 'glow', Material>;
+  /** Só no desenho em 2D: a folha de cada modelo, no lugar da malha. */
+  private ink?: Ink;
+  private readonly cutouts = new Map<string, { sheet: WebGLRenderTarget; material: Material }>();
   /** Malhas prontas, por tipo e modelo. As duas camadas usam as mesmas. */
   private readonly shapes = new Map<string, BufferGeometry>();
   private readonly layers = {
@@ -269,10 +279,11 @@ export class Ambience {
   }
 
   /** Monta as malhas no detalhe atual; quem já está voando continua de onde estava. */
-  build({ economy, cinematic }: Partial<Graphics> = {}): void {
+  build({ economy, textures }: Partial<Graphics> = {}, ink?: Ink): void {
     this.clear();
+    this.ink = ink;
     this.materials = {
-      solid: economy ? economyToyMaterial() : solidMaterial(cinematic),
+      solid: economy ? economyToyMaterial() : solidMaterial(textures),
       bubble: bubbleMaterial(),
       glow: glowMaterial(),
     };
@@ -283,8 +294,10 @@ export class Ambience {
     let shape = this.shapes.get(key);
     if (!shape) {
       const { models, look = 'solid', surface = 'plastic' } = TOYS[kind];
-      this.shapes.set(key, (shape = models[model]()));
-      if (look === 'solid') {
+      shape = models[model]();
+      if (this.ink && look !== 'glow') shape = this.flatten(key, shape, look, this.ink);
+      this.shapes.set(key, shape);
+      if (look === 'solid' && !this.ink) {
         bakeOcclusion([shape], occlusionDirections() / 2);
         // Todos os objetos usam o mesmo programa: o material vai na malha.
         const matter = SURFACES.indexOf(surface);
@@ -295,6 +308,29 @@ export class Ambience {
     return shape;
   }
 
+  /** Copia a malha para uma folha e devolve o recorte, que tem dois triângulos. */
+  private flatten(
+    key: string,
+    shape: BufferGeometry,
+    look: 'solid' | 'bubble',
+    ink: Ink,
+  ): BufferGeometry {
+    shape.computeBoundingSphere();
+    const { center, radius } = shape.boundingSphere!;
+    // Sobra papel para o contorno.
+    const reach = (center.length() + radius) * 1.1;
+    const model = new InstancedMesh(shape, this.materials?.[look], 1);
+    model.setMatrixAt(0, this.matrix.identity());
+    model.setColorAt(0, new Color('#ffffff'));
+    model.frustumCulled = false;
+    const studio = new Scene().add(model);
+    const sheet = ink.draw(studio, reach, CUTOUT_PIXELS, { outlined: look === 'solid' });
+    this.cutouts.set(key, { sheet, material: cutoutMaterial(sheet.texture, true) });
+    model.dispose();
+    shape.dispose();
+    return new PlaneGeometry(reach * 2, reach * 2);
+  }
+
   /** Lote de um modelo em uma camada, criado na primeira vez em que ele aparece. */
   private meshOf({ kind, model, front }: Particle): InstancedMesh {
     const layer = this.layers[front ? 'front' : 'back'];
@@ -303,7 +339,9 @@ export class Ambience {
     if (!mesh) {
       const { look = 'solid' } = TOYS[kind];
       const capacity = front ? CAPACITY.front : CAPACITY.back;
-      mesh = new InstancedMesh(this.shapeOf(kind, model), this.materials?.[look], capacity);
+      const shape = this.shapeOf(kind, model);
+      const material = this.cutouts.get(key)?.material ?? this.materials?.[look];
+      mesh = new InstancedMesh(shape, material, capacity);
       mesh.name = kind;
       mesh.frustumCulled = false;
       mesh.castShadow = look === 'solid';
@@ -334,6 +372,11 @@ export class Ambience {
     this.front.clear();
     for (const shape of this.shapes.values()) shape.dispose();
     this.shapes.clear();
+    for (const { sheet, material } of this.cutouts.values()) {
+      sheet.dispose();
+      material.dispose();
+    }
+    this.cutouts.clear();
     for (const material of Object.values(this.materials ?? {})) material.dispose();
   }
 
@@ -419,6 +462,11 @@ export class Ambience {
 
     if (upright) {
       this.euler.set(0, turned ? Math.PI : 0, calm ? 0 : -Math.cos(beat) * 0.22);
+    } else if (this.ink) {
+      // Papel não vira de lado: gira no plano e, ao cair, mostra a frente e o verso.
+      const spin = calm ? 0 : age;
+      this.scale.x *= Math.cos(tumble.y * spin * 0.8) * 0.4 + 0.6;
+      this.euler.set(0, 0, phase * 2 + tumble.z * spin);
     } else {
       const spin = calm ? 0 : age;
       this.euler.set(phase + tumble.x * spin, tumble.y * spin, phase * 2 + tumble.z * spin);
@@ -429,7 +477,7 @@ export class Ambience {
   private createWeather(seconds: number): Weather {
     const { random } = this;
     return {
-      kinds: Array.from({ length: random.int(3, 5) }, () => this.bag.draw()),
+      kinds: Array.from({ length: random.int(1, 3) }, () => this.bag.draw()),
       palette: this.paletteBag.draw(),
       wind: random.range(-0.012, 0.012),
       until: seconds + random.range(...WEATHER_SECONDS),

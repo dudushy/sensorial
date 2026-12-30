@@ -15,6 +15,7 @@ import {
   torus,
   tube,
 } from './geometry';
+import { beaten, pressed, rig } from './limbs';
 
 const { PI, abs, atan2, cos, sin } = Math;
 
@@ -33,8 +34,13 @@ const hoop = (radius: number, thickness: number, y: number, paint: string): Buff
     .rotateX(PI / 2)
     .translate(0, y, 0);
 
-const stick = (from: Point, to: Point, tip: string): BufferGeometry =>
-  join(tube([from, to], 4, '#e6bd80'), ball(to, 9, tip, 14));
+/** Baqueta que toca sozinha, no tempo da música: `swing` é o giro da batida. */
+const stick = (from: Point, to: Point, tip: string, swing: Point, phase = 0): BufferGeometry =>
+  rig(join(tube([from, to], 4, '#e6bd80'), ball(to, 9, tip, 14)), 'strike', {
+    at: from,
+    axis: swing,
+    phase,
+  });
 
 const strings = (xs: number[], bottom: number, top: number, z: number): BufferGeometry[] =>
   xs.map((x) =>
@@ -97,8 +103,8 @@ export const INSTRUMENTS: Character[] = [
             4,
           );
         }),
-        stick([-66, 52, 20], [40, 74, -6], '#ff9f1c'),
-        stick([66, 52, 20], [-40, 80, 6], '#4cc9f0'),
+        stick([-64, 43, 20], [40, 70, -6], '#ff9f1c', [0, 0, 0.3]),
+        stick([64, 43, 20], [-40, 77, 6], '#4cc9f0', [0, 0, -0.3], 0.5),
       ),
   },
   {
@@ -271,24 +277,30 @@ export const INSTRUMENTS: Character[] = [
             '#3a1408',
           ),
         ),
-        // Arco.
-        tube(
-          [
-            [74, -86, 6],
-            [66, 0, 12],
-            [74, 86, 6],
-          ],
-          2.6,
-          '#7a3f1a',
-        ),
-        tube(
-          [
-            [74, -84, 6],
-            [74, 84, 6],
-          ],
-          1.1,
-          '#fff6e0',
-          3,
+        // O arco toca as cordas, para lá e para cá.
+        rig(
+          join(
+            tube(
+              [
+                [-66, 10, 33],
+                [8, 5, 40],
+                [82, -3, 33],
+              ],
+              2.6,
+              '#7a3f1a',
+            ),
+            tube(
+              [
+                [-65, 9, 33],
+                [81, -3, 33],
+              ],
+              1.6,
+              '#fff6e0',
+              3,
+            ),
+          ),
+          'glide',
+          { at: [0, 0, 0], axis: [23, -2, 0] },
         ),
       ),
   },
@@ -342,12 +354,17 @@ export const INSTRUMENTS: Character[] = [
         ...around(7, (angle) => {
           const turn = angle + PI / 2;
           const at = (z: number): Point => [cos(turn) * 91, sin(turn) * 91, z];
-          return join(...[-6, 5].map((z) => ball(at(z), [13, 13, 3], GOLD, 18)));
+          // As platinelas chacoalham.
+          return pressed(
+            join(...[-6, 5].map((z) => ball(at(z), [13, 13, 3], GOLD, 18))),
+            [cos(turn) * 4, sin(turn) * 4, 0],
+            angle,
+          );
         }),
         ...[0, 1].map((side) =>
           tube(
             [
-              [70, -66, 0],
+              [60, -57, 0],
               [84 + side * 12, -86 + side * 10, 6],
               [90 + side * 8, -100 + side * 14, 0],
             ],
@@ -362,6 +379,8 @@ export const INSTRUMENTS: Character[] = [
     hues: [0, -12, 160],
     faces: [{ x: 0, y: -16, scale: 0.84 }],
     clip: [32, 34],
+    // Já tem laço.
+    neck: null,
     skin: { surface: 'metal', roughness: 0.1 },
     clean: true,
     body: () =>
@@ -381,7 +400,7 @@ export const INSTRUMENTS: Character[] = [
       ),
     detail: () =>
       join(
-        ball([0, -70, 0], 17, '#b8740f'),
+        beaten(ball([0, -70, 0], 17, '#b8740f'), [0, 0, 0], [0, 0, 0.3]),
         torus(11, 4, '#d98f12').translate(0, 72, 0),
         ...[-1, 1].map((side) => ball([side * 26, 74, 6], [22, 15, 9], '#e8323f')),
         ball([0, 72, 12], 9, '#ff7a80', 14),
@@ -440,15 +459,22 @@ export const INSTRUMENTS: Character[] = [
     detail: () =>
       join(
         torus(9, 2.6, '#e8323f').translate(0, 98, 0),
-        tube(
-          [
-            [-20, 30, 26],
-            [54, 6, 20],
-          ],
-          5,
-          STEEL,
+        // A vareta bate no triângulo.
+        rig(
+          join(
+            tube(
+              [
+                [-24, 30, 19],
+                [54, 6, 16],
+              ],
+              5,
+              STEEL,
+            ),
+            ball([-26, 31, 19], 9, '#e8323f', 14),
+          ),
+          'strike',
+          { at: [54, 6, 16], axis: [0, 0.32, 0] },
         ),
-        ball([-22, 31, 26], 9, '#e8323f', 14),
       ),
   },
   {
@@ -474,7 +500,7 @@ export const INSTRUMENTS: Character[] = [
             ),
         ),
         box([166, 9, 14], '#a8622a', 4).translate(0, 62, -4).rotateZ(-0.16),
-        stick([88, -78, 30], [70, 8, 34], '#ff5d8f'),
+        stick([84, -78, 27], [70, 8, 26], '#ff5d8f', [0.4, 0, 0]),
       ),
   },
   {
@@ -482,6 +508,8 @@ export const INSTRUMENTS: Character[] = [
     hues: [0, 40, 130, 210, 290],
     faces: [{ x: 0, y: 34, scale: 0.84 }],
     clip: [58, 64],
+    // Cairia nas teclas.
+    neck: null,
     skin: { roughness: 0.08 },
     clean: true,
     body: () =>
@@ -493,10 +521,18 @@ export const INSTRUMENTS: Character[] = [
     detail: () =>
       join(
         ...Array.from({ length: 9 }, (_, index) =>
-          box([15.4, 9, 36], '#fffdf7', 2.5).translate(index * 16.4 - 65.6, -30, 34),
+          pressed(
+            box([15.4, 9, 36], '#fffdf7', 2.5).translate(index * 16.4 - 65.6, -30, 34),
+            [0, -4.5, 0],
+            index * 0.38,
+          ),
         ),
         ...[0, 1, 3, 4, 5, 7].map((index) =>
-          box([9, 9, 21], '#22242c', 2.5).translate(index * 16.4 - 57.4, -24, 26),
+          pressed(
+            box([9, 9, 21], '#22242c', 2.5).translate(index * 16.4 - 57.4, -24, 26),
+            [0, -4, 0],
+            index * 0.38 + 0.5,
+          ),
         ),
         ...[-1, 1].map((side) => box([13, 52, 13], '#8f1429', 4).translate(side * 72, -70, 40)),
         box([168, 10, 62], '#8f1429', 4).translate(0, 90, -10),
@@ -515,7 +551,7 @@ export const INSTRUMENTS: Character[] = [
         ...[-46, -36, 36, 46].map((x) => box([6, 122, 66], '#c9182f', 2.5).translate(x, 0, 0)),
       ),
     detail: () => {
-      const side = (at: number) => box([40, 134, 70], '#fff0d6', 9).translate(at * 74, 0, 0);
+      const side = (at: number) => box([50, 134, 70], '#fff0d6', 9).translate(at * 70, 0, 0);
       return join(
         side(1),
         side(-1),
@@ -564,15 +600,15 @@ export const INSTRUMENTS: Character[] = [
           join(
             lathe(
               [
-                [0, 46],
-                [9, 46],
+                [0, 2],
+                [9, 2],
                 [9, 84],
                 [0, 84],
               ],
               '#f0b429',
               { smooth: false, sides: 18 },
             ).translate(x, 0, -12),
-            ball([x, 92, -12], [10, 5, 10], '#ffffff', 14),
+            pressed(ball([x, 86, -12], [10, 6, 10], '#ffffff', 14), [0, 9, 0], x / 72 + 0.4),
           ),
         ),
         tube(

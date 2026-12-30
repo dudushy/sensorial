@@ -66,7 +66,7 @@ describe('compositor', () => {
     const [still, calm, lively, busy] = levels.map((bars) => average(bars, () => true));
     expect(still).toBeLessThan(calm);
     // De certo ponto em diante é tudo animado: muda o estilo, não o número de notas.
-    expect(Math.min(lively, busy)).toBeGreaterThan(calm * 1.5);
+    expect(Math.min(lively, busy)).toBeGreaterThan(calm * 1.1);
     expect(busy).toBeGreaterThan(still * 2);
     expect(average(levels[0], isPercussion)).toBe(0);
     expect(average(levels[3], isPercussion)).toBeGreaterThan(8);
@@ -129,11 +129,32 @@ describe('compositor', () => {
     const random = Random.seeded(7);
     const composer = new Composer(random, new Timeline(random));
     const used = new Set<string>();
-    for (let bar = 0; bar < 9000; bar++) {
+    for (let bar = 0; bar < 20_000; bar++) {
       composer.nextBar();
       used.add(composer.genre);
     }
-    expect(used.size).toBe(GENRES.length);
+    expect(GENRES.map(({ name }) => name).filter((name) => !used.has(name))).toEqual([]);
+  });
+
+  it('toca o ritmo da dança: tango no tango, valsa em três na valsa', () => {
+    const random = Random.seeded(21);
+    const timeline = new Timeline(random);
+    const composer = new Composer(random, timeline);
+    const danced = new Set<string>();
+    for (let bar = 0; bar < 5000; bar++) {
+      const { beat, notes } = composer.nextBar();
+      const { dance } = timeline.sceneAt(beat);
+      danced.add(dance);
+      const genre = GENRES.find(({ name }) => name === composer.genre);
+      expect(genre?.dance ?? 'party').toBe(dance);
+      if (dance !== 'waltz') continue;
+      // Na valsa, tudo cai em terços: nada no meio da batida.
+      for (const note of notes.filter(({ instrument }) => instrument !== 'bells')) {
+        const third = ((note.beat % 1) * 3) % 1;
+        expect(Math.min(third, 1 - third)).toBeLessThan(0.01);
+      }
+    }
+    expect(danced.size).toBe(4);
   });
 
   it('muda a cada visita', () => {

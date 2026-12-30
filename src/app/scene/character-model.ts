@@ -1,30 +1,42 @@
 import {
   BufferAttribute,
   BufferGeometry,
+  CustomBlending,
+  Euler,
   Group,
   Material,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
+  OneFactor,
+  Quaternion,
   Texture,
   Vector3,
+  ZeroFactor,
 } from 'three';
 import { Slot, accessoryGeometry, accessorySkin } from './accessories';
 import { sliceDepth } from './depth';
 import { EXPRESSIONS, Expression, FACE_REACH, createFaceTexture } from './faces';
-import { CHARACTERS } from './cast';
+import { CHARACTERS, isEdible } from './cast';
 import { Character, Face } from './character';
 import { detailOf, frontRelief } from './geometry';
+import { follow, hasArms, swivel, trickNear } from './limbs';
 import { Look } from './looks';
-import { Motion, STILL, addMotion, motionShadow } from './motion';
+import { ArmPose, Motion, addMotion, isShift, motionShadow, trickShare } from './motion';
 import { feelOf, visageOf } from './natures';
 import { occlusionDirections, occlusionSteps } from './occlusion';
+import { settlePalette } from './palette';
 import { FOLIAGE, SkinGraphics, skinMaterial, trimSkin } from './skin';
+import { TONES } from './tones';
+import { Trick, bodyMove, trickArms, trickOf, trickProgress } from './tricks';
 
 const FACE_CELLS = 28;
 /** Distância entre o rosto e a casca, para os dois não disputarem o mesmo pixel. */
 const FACE_LIFT = 0.8;
+/** De um olho só: degrau a partir do qual a malha já é de outra parte do corpo. */
+const SPILL = 14;
 
 /** Tamanho de quem usa chapéu. */
 const HAT_FIT = 0.9;
@@ -38,6 +50,9 @@ interface SpeciesParts {
   faces: BufferGeometry[];
   /** Onde encaixa cada tipo de acessório. Vazio quando o formato não permite. */
   anchors: Record<Slot, Anchor[]>;
+  /** Altura do ponto mais baixo: é onde ele pisa. */
+  sole: number;
+  armed: boolean;
   /** Detalhe com que as malhas foram feitas. */
   fineness: number;
 }
@@ -46,6 +61,12 @@ interface Anchor {
   position: [x: number, y: number, z: number];
   rotation: [x: number, y: number, z: number];
   scale: number;
+  /** Parte em que o enfeite se apoia, quando ela sai do lugar no número do personagem. */
+  ride?: { root: number[]; way: number[] } | null;
+  /** Quanto a armação dos óculos se curva para trás nas pontas. */
+  wrap?: number;
+  /** Só há corpo para uma gravata-borboleta: a comprida ficaria pendurada no ar. */
+  short?: boolean;
 }
 
 const species = new Map<number, SpeciesParts>();
@@ -107,22 +128,50 @@ function* buildSpecies(character: Character): Generator<void, SpeciesParts> {
   const body = character.body();
   yield;
   const detail = character.detail();
+  if (detail)
+    settlePalette(detail, isEdible(character) ? (TONES[character.name] ?? null) : undefined);
   yield;
   const parts = detail ? [body, detail] : [body];
   yield* occlusionSteps(parts, occlusionDirections());
   const faces: BufferGeometry[] = [];
   for (const face of character.faces) {
-    faces.push(faceGeometry(body, face));
+    const geometry = faceGeometry(body, face, character.profile !== undefined);
+    const position = geometry.getAttribute('position');
+    const center = Math.floor(position.count / 2);
+    // Rosto na tampa ou na ervilha que pula vai junto com ela.
+    follow(
+      geometry,
+      trickNear([body], position.getX(center), position.getY(center), position.getZ(center)),
+    );
+    faces.push(geometry);
+    if (character.profile !== undefined) faces.push(otherSide(geometry, character.profile));
     yield;
+  }
+  const anchors = anchorsOf(character, parts);
+  for (const anchor of Object.values(anchors).flat()) {
+    anchor.ride = trickNear(parts, ...anchor.position);
   }
   return {
     body,
     detail,
     faces,
-    anchors: anchorsOf(character, parts),
+    anchors,
+    sole: Math.min(...parts.map(lowest)),
+    armed: parts.some(hasArms),
     fineness,
   };
 }
+
+const lowest = (geometry: BufferGeometry): number => {
+  const position = geometry.getAttribute('position');
+  let low = Infinity;
+  for (let index = 0; index < position.count; index++) low = Math.min(low, position.getY(index));
+  return low;
+};
+
+/** Curva da armação, em poucos tamanhos: cada um é uma malha. */
+const MOST_WRAP = 24;
+const wrapOf = (drop: number) => Math.min(MOST_WRAP, Math.max(0, Math.round(drop / 6) * 6));
 
 /** Lado da grade usada para achar o topo, e a distância entre os pontos dela. */
 const TOP_CELLS = 28;
@@ -140,7 +189,7 @@ function anchorsOf(character: Character, parts: BufferGeometry[]): Record<Slot, 
   const [clipX, clipY] = character.clip;
   const clipDepth = depthAt(clipX, clipY);
   const heightAt = topOf(parts);
-  const { rise = 2, single } = visageOf(character);
+  const { rise = 2, single, eyes } = visageOf(character);
   return {
     hat: character.faces.flatMap((face) => {
       // Com mais de um rosto, o chapéu fica perto do dono.
@@ -149,31 +198,62 @@ function anchorsOf(character: Character, parts: BufferGeometry[]): Record<Slot, 
     }),
     // De lado só aparece um olho, e os óculos ficariam no vazio.
     eyes: character.faces
-      .filter(() => !single)
-      .map(({ x, y, scale }): Anchor => ({
-        position: [x, y + rise * scale, depthAt(x, y + rise * scale, [parts[0]])],
-        rotation: upright,
-        scale,
-      }))
+      // O visor do robô já é o que ele tem nos olhos.
+      .filter(() => !single && eyes !== 'screen')
+      .map(({ x, y, scale }): Anchor => {
+        const middle = y + rise * scale;
+        // Olho saltado, como o do sapo, fica à frente do meio do rosto.
+        const depths = [0, -24, 24].map((away) => depthAt(x + away * scale, middle, [parts[0]]));
+        const depth = depths[0] > -Infinity ? Math.max(...depths) : -Infinity;
+        // A armação acompanha a curva do rosto e as hastes entram na cabeça.
+        const edge = Math.min(...[-46, 46].map((away) => depthAt(x + away * scale, middle)));
+        const drop = edge > -Infinity ? (depth - edge) / scale : MOST_WRAP;
+        return { position: [x, middle, depth], rotation: upright, scale, wrap: wrapOf(drop) };
+      })
       // Olho na ponta de haste não tem onde apoiar os óculos.
       .filter(({ position }) => position[2] > -Infinity),
     clip:
       clipDepth > 0
         ? [{ position: [clipX, clipY, clipDepth], rotation: [-0.35, 0.35, -0.45], scale: 1 }]
         : [],
-    // Só onde ainda há corpo abaixo do rosto, sem um degrau no meio.
-    neck: character.faces.flatMap(({ x, y, scale }): Anchor[] => {
-      const below = y - 47 * scale;
-      const [face, chest, belly, end] = [y, below, below - 10, below - 28 * scale].map((at) =>
-        depthAt(x, at),
-      );
-      if (character.faces.length > 1 || Math.abs(face - chest) > 24 || belly + end === -Infinity) {
-        return [];
-      }
-      const lean = Math.atan2(chest - belly, 10);
-      return [{ position: [x, below, chest], rotation: [Math.min(0.7, lean), 0, 0], scale }];
-    }),
+    neck:
+      character.neck !== undefined
+        ? collarOf(character.neck, depthAt)
+        : character.faces.flatMap(({ x, y, scale }): Anchor[] => {
+            // Só onde ainda há corpo abaixo do rosto, sem um degrau no meio.
+            const below = y - 47 * scale;
+            const [face, chest, belly, end] = [y, below, below - 10, below - 28 * scale].map((at) =>
+              depthAt(x, at),
+            );
+            if (
+              character.faces.length > 1 ||
+              Math.abs(face - chest) > 24 ||
+              belly + end === -Infinity
+            ) {
+              return [];
+            }
+            const lean = Math.atan2(chest - belly, 10);
+            const short = depthAt(x, below - 42 * scale) === -Infinity;
+            return [
+              { position: [x, below, chest], rotation: [Math.min(0.7, lean), 0, 0], scale, short },
+            ];
+          }),
   };
+}
+
+/** Gravata no pescoço marcado, encostada no peito e inclinada como ele. */
+function collarOf(
+  neck: NonNullable<Character['neck']> | null,
+  depthAt: (x: number, y: number) => number,
+): Anchor[] {
+  if (!neck) return [];
+  const [x, y, scale = 0.86] = neck;
+  const [chest, belly] = [depthAt(x, y), depthAt(x, y - 10)];
+  if (chest === -Infinity) return [];
+  const lean = belly === -Infinity ? 0 : Math.atan2(chest - belly, 10);
+  return [
+    { position: [x, y, chest], rotation: [Math.min(0.7, Math.max(-0.5, lean)), 0, 0], scale },
+  ];
 }
 
 /** Altura do topo da malha em cada ponto, vista de cima. */
@@ -220,12 +300,16 @@ function hatSeat(
 }
 
 /** Adesivo com o relevo da casca, onde a textura do rosto é aplicada. */
-function faceGeometry(body: BufferGeometry, face: Face): BufferGeometry {
+function faceGeometry(body: BufferGeometry, face: Face, single: boolean): BufferGeometry {
   const reach = FACE_REACH * 0.96;
   const half = reach * face.scale;
   const region = { x: face.x, y: face.y, halfWidth: half, halfHeight: half };
   const relief = frontRelief(body, region, FACE_CELLS);
   const side = FACE_CELLS + 1;
+  const middle = relief(FACE_CELLS / 2, FACE_CELLS / 2);
+  /** Olho em calombo não escorre para a cabeça que está lá atrás. */
+  const spills = (row: number, column: number) =>
+    single && Math.abs(relief(column, row) - middle) > SPILL;
   const positions = new Float32Array(side * side * 3);
   const uvs = new Float32Array(side * side * 2);
   const indices: number[] = [];
@@ -239,7 +323,7 @@ function faceGeometry(body: BufferGeometry, face: Face): BufferGeometry {
         vertex * 3,
       );
       uvs.set([(u * 0.96 + 1) / 2, (v * 0.96 + 1) / 2], vertex * 2);
-      if (row < FACE_CELLS && column < FACE_CELLS) {
+      if (row < FACE_CELLS && column < FACE_CELLS && !spills(row, column)) {
         indices.push(vertex, vertex + 1, vertex + side);
         indices.push(vertex + 1, vertex + side + 1, vertex + side);
       }
@@ -251,6 +335,17 @@ function faceGeometry(body: BufferGeometry, face: Face): BufferGeometry {
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
+}
+
+/** O mesmo rosto, no outro lado de um corpo simétrico que está virado em `turned`. */
+function otherSide(face: BufferGeometry, turned: number): BufferGeometry {
+  const geometry = swivel(face.clone(), -turned).scale(1, 1, -1);
+  const { array } = geometry.index!;
+  for (let at = 0; at < array.length; at += 3) {
+    [array[at], array[at + 1]] = [array[at + 1], array[at]];
+  }
+  geometry.computeVertexNormals();
+  return swivel(geometry, turned);
 }
 
 /** Um personagem pronto para dançar. `root` fica no chão; `pivot`, no centro dos giros. */
@@ -266,10 +361,29 @@ export class CharacterModel {
   /** Enfeites, que acompanham o corpo sem se deformar. */
   private readonly worn: { mesh: Mesh; anchor: Anchor }[] = [];
   private readonly at = new Vector3();
+  private readonly back = new Quaternion();
+  private readonly shift = new Vector3();
+  private readonly hinge = new Vector3();
+  private readonly tilt = new Euler();
+  private readonly rigid = new Matrix4();
+  private readonly step = new Matrix4();
+  private readonly sole: number;
+  /** Se tem braços. */
+  readonly armed: boolean;
+  private readonly trick: Trick;
+  /** De quem é a vez de se exibir: cada um faz o seu número em uma hora. */
+  private readonly turn: number;
+  private progress = 0;
+  private lively = 0;
+  private fit = 1;
 
   constructor(look: Look, graphics: SkinGraphics) {
     const character = CHARACTERS[look.species];
     const parts = speciesParts(look.species);
+    this.sole = parts.sole;
+    this.armed = parts.armed;
+    this.trick = trickOf(character);
+    this.turn = Math.floor(look.timeOffset);
     this.root.add(this.pivot);
     this.pivot.position.y = 100;
 
@@ -288,6 +402,8 @@ export class CharacterModel {
       this.add(
         parts.detail,
         skinMaterial(character.clean || character.trim ? trimSkin(character.trim) : FOLIAGE, {
+          hue,
+          brightness,
           motion,
           graphics,
           markings,
@@ -296,7 +412,7 @@ export class CharacterModel {
       );
     }
 
-    this.texture = createFaceTexture(look.face, graphics.economy ? 192 : 384);
+    this.texture = createFaceTexture(look.face, graphics.economy ? 256 : 384);
     if (graphics.economy) this.texture.anisotropy = 1;
     const decal = {
       map: this.texture,
@@ -307,7 +423,14 @@ export class CharacterModel {
       polygonOffsetUnits: -2,
     };
     const faceMaterial = graphics.economy
-      ? new MeshBasicMaterial({ ...decal, toneMapped: false })
+      ? new MeshBasicMaterial({
+          ...decal,
+          toneMapped: false,
+          // A transparência do desenho guarda a profundidade do corpo: o rosto não mexe nela.
+          blending: CustomBlending,
+          blendSrcAlpha: ZeroFactor,
+          blendDstAlpha: OneFactor,
+        })
       : new MeshStandardMaterial({ ...decal, roughness: 0.25 });
     if (look.face.visage.eyes === 'screen' && faceMaterial instanceof MeshStandardMaterial) {
       // Tela acesa: brilha até no escuro.
@@ -315,8 +438,16 @@ export class CharacterModel {
       faceMaterial.emissiveMap = this.texture;
     }
     // O rosto é um adesivo sobre a pele, e se deforma junto com ela.
-    faceMaterial.onBeforeCompile = (shader) => addMotion(shader, motion);
-    faceMaterial.customProgramCacheKey = () => 'face';
+    faceMaterial.onBeforeCompile = (shader) => {
+      addMotion(shader, motion);
+      if (!graphics.economy) return;
+      // O desenho já sai nas cores da tela, como a casca.
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <colorspace_fragment>',
+        'gl_FragColor = sRGBTransferOETF(gl_FragColor);',
+      );
+    };
+    faceMaterial.customProgramCacheKey = () => (graphics.economy ? 'face-flat' : 'face');
     for (const face of parts.faces) this.add(face, faceMaterial, 2).castShadow = false;
 
     for (const slot of Object.keys(look.outfit) as Slot[]) {
@@ -325,17 +456,67 @@ export class CharacterModel {
       if (!piece || !anchors.length) continue;
       const material = skinMaterial(accessorySkin(piece.kind), { hue: piece.hue, graphics });
       for (const anchor of anchors) {
-        const mesh = this.add(accessoryGeometry(piece.kind), material, 3);
+        const kind = anchor.short ? 'bowTie' : piece.kind;
+        const mesh = this.add(accessoryGeometry(kind, anchor.wrap), material, 3);
         mesh.customDepthMaterial = undefined;
-        mesh.scale.setScalar(anchor.scale);
+        mesh.matrixAutoUpdate = false;
         this.worn.push({ mesh, anchor });
       }
       // O conjunto continua cabendo no lugar que era só do corpo.
-      if (slot === 'hat') this.pivot.scale.setScalar(HAT_FIT);
+      if (slot === 'hat') this.fit = HAT_FIT;
     }
+    this.pivot.scale.setScalar(this.fit);
 
     this.dress();
     this.root.traverse((object) => (object.frustumCulled = false));
+  }
+
+  /** Do chão de `root` até a parte mais baixa do corpo: os baixinhos não encostam sozinhos. */
+  get gap(): number {
+    return 100 + this.sole * this.pivot.scale.y;
+  }
+
+  /**
+   * O número do personagem, por cima da dança. Chamado com `pivot` já girado pelo passo, e antes
+   * de `gap` e `move`.
+   */
+  perform(beat: number, calm: boolean): void {
+    const { pivot, trick, fit } = this;
+    this.progress = calm ? 0 : trickProgress(trick, beat, this.turn);
+    const move = bodyMove(trick, this.progress);
+    this.lively = move.lively;
+    pivot.position.set(move.x, 100 + move.y, 0);
+    pivot.scale.set(fit * move.wide, fit * move.tall, fit * move.wide);
+    if (this.progress > 0) {
+      pivot.rotation.x += move.tiltX;
+      pivot.rotation.y += move.tiltY;
+      pivot.rotation.z += move.tiltZ;
+    }
+  }
+
+  /** Tamanho do corpo em repouso. */
+  get stature(): number {
+    return this.fit;
+  }
+
+  /** Quanto do número já foi feito, de 0 a 1. */
+  get performed(): number {
+    return this.progress;
+  }
+
+  /** Assume uma pose parada, virada para `yaw`: é a que o desenho em 2D copia. */
+  strike(yaw: number, beat: number, trick: number, arms: readonly ArmPose[]): void {
+    const { pivot, motion } = this;
+    pivot.position.set(0, 100, 0);
+    pivot.scale.setScalar(this.fit);
+    pivot.rotation.set(0.05, yaw, 0);
+    motion.hold(
+      beat,
+      trickArms(this.trick, trick, arms),
+      trick,
+      bodyMove(this.trick, trick).lively,
+    );
+    this.dress();
   }
 
   /** Quanto o corpo achata e estica nos passos: metal quase nada, gelatina muito. */
@@ -345,28 +526,68 @@ export class CharacterModel {
 
   /** Balança a carne e as partes soltas. Depois de `root` e `pivot` estarem no lugar. `unit` é a
    * escala do personagem, sem os achatamentos do passo. */
-  move(seconds: number, beat: number, vigor: number, unit: number, calm: boolean): void {
+  move(
+    seconds: number,
+    beat: number,
+    vigor: number,
+    unit: number,
+    calm: boolean,
+    arms?: readonly ArmPose[],
+  ): void {
     const { root, pivot, motion, at } = this;
     at.copy(root.position).divideScalar(unit);
-    motion.update(seconds, beat, vigor, at, pivot.quaternion, calm);
+    const { progress, trick, lively } = this;
+    const pose = arms && trickArms(trick, progress, arms);
+    motion.update(seconds, beat, vigor, at, pivot.quaternion, calm, pose, progress, lively);
     this.dress();
   }
 
   /** Leva os enfeites para onde a carne foi. */
   private dress(): void {
-    const { x: leanX, z: leanZ, w: wring } = this.motion.uniforms.uSoft.value;
+    const { uSoft, uTrick } = this.motion.uniforms;
+    const { x: leanX, z: leanZ, w: wring } = uSoft.value;
+    // O passo achata o corpo, até no meio de um giro. O enfeite é duro: desfaz o achatamento e
+    // guarda só o tamanho, senão os óculos ficariam tortos.
+    const { rigid, step, pivot, root } = this;
+    const [tall, wide] = [root.scale.y, root.scale.x];
+    const size = Math.sqrt(tall * wide * pivot.scale.x * pivot.scale.y);
+    this.back.copy(pivot.quaternion).invert();
+    rigid
+      .makeScale(1 / pivot.scale.x, 1 / pivot.scale.y, 1 / pivot.scale.z)
+      .multiply(step.makeRotationFromQuaternion(this.back))
+      .multiply(step.makeScale(size / wide, size / tall, size / wide))
+      .multiply(step.makeRotationFromQuaternion(pivot.quaternion));
     for (const {
       mesh,
-      anchor: { position, rotation },
+      anchor: { position, rotation, ride, scale },
     } of this.worn) {
       const height = position[1] / 100;
       const slope = Math.max(0, height * 0.5 + 0.5);
-      this.motion.carry(mesh.position.set(...position));
+      mesh.position.set(...position);
+      let tip = 0;
+      if (ride) {
+        const [x, y, z, kind] = ride.way;
+        const share = trickShare(kind, uTrick.value.x, uTrick.value.y) * ride.root[3];
+        if (isShift(kind)) mesh.position.add(this.shift.set(x, y, z).multiplyScalar(share));
+        else {
+          const [rootX, rootY, rootZ] = ride.root;
+          this.shift.set(x, y, z).multiplyScalar(share);
+          tip = this.shift.x;
+          mesh.position.sub(this.hinge.set(rootX, rootY, rootZ));
+          mesh.position.applyEuler(this.tilt.setFromVector3(this.shift)).add(this.hinge);
+        }
+      }
+      this.motion.carry(mesh.position);
       mesh.rotation.set(
-        rotation[0] + leanZ * slope,
+        rotation[0] + leanZ * slope + tip,
         rotation[1] + wring * height,
         rotation[2] - leanX * slope,
       );
+      mesh.matrix
+        .copy(rigid)
+        .multiply(step.makeRotationFromEuler(mesh.rotation))
+        .scale(this.shift.setScalar(scale))
+        .setPosition(mesh.position);
     }
   }
 

@@ -11,7 +11,7 @@
         (valueChange)="setQuality($event)"
       >
         <shy-segmented-item value="auto">Auto</shy-segmented-item>
-        <shy-segmented-item value="minimal">Mín.</shy-segmented-item>
+        <shy-segmented-item value="minimal">2D</shy-segmented-item>
         <shy-segmented-item value="low">Baixo</shy-segmented-item>
         <shy-segmented-item value="medium">Médio</shy-segmented-item>
         <shy-segmented-item value="high">Alto</shy-segmented-item>
@@ -31,6 +31,22 @@
         <shy-segmented-item value="low">Baixa</shy-segmented-item>
         <shy-segmented-item value="high">Alta</shy-segmented-item>
       </shy-segmented>
+    </div>
+    <div class="field" role="group" aria-label="Efeitos">
+      <span class="label">Efeitos</span>
+      @if (settings.flat()) {
+        <p class="reading">O desenho em 2D é o modo mais leve e não usa efeitos.</p>
+      } @else {
+        @for (effect of effects(); track effect.key) {
+          <shy-switch
+            [checked]="effect.on"
+            [disabled]="effect.disabled"
+            (checkedChange)="setEffect(effect.key, $event)"
+          >
+            {{ effect.label }}
+          </shy-switch>
+        }
+      }
     </div>
     @for (level of levels(); track level.key) {
       <shy-form-field [label]="level.label">

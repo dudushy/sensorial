@@ -394,7 +394,7 @@ const STARS: Build[] = [
       ...[-0.24, 0, 0.24].map((shift) =>
         line(
           [
-            [0.05 + shift, 0.05 - shift, -0.04],
+            [0.24 + shift, 0.16 - shift, -0.04],
             [-0.75 + shift - abs(shift), -0.6 - shift - abs(shift), -0.04],
           ],
           0.06,
@@ -424,7 +424,7 @@ const HEARTS: Build[] = [
   () =>
     join(
       slab(heartShape(0.6), 0.34, WHITE, 0.09).rotateZ(0.25).translate(-0.34, -0.14, 0),
-      slab(heartShape(0.42), 0.3, bright, 0.07).rotateZ(-0.3).translate(0.52, 0.42, 0.1),
+      slab(heartShape(0.42), 0.3, bright, 0.07).rotateZ(-0.3).translate(0.34, 0.36, 0.14),
     ),
   // Coração com asinhas.
   () =>
@@ -434,7 +434,7 @@ const HEARTS: Build[] = [
         [0, 1, 2].map((feather) =>
           ball([0.34, 0, 0], [0.36 - feather * 0.06, 0.12, 0.06], bright, 12)
             .rotateZ(0.6 - feather * 0.42)
-            .translate(0.42, 0.12 - feather * 0.14, -0.04)
+            .translate(0.3, 0.12 - feather * 0.14, -0.04)
             .rotateY(side > 0 ? 0 : PI),
         ),
       ),
@@ -888,8 +888,10 @@ const MUSHROOMS: Build[] = [
     join(
       ball([-0.26, 0.3, 0], [0.56, 0.4, 0.56], WHITE),
       ball([-0.26, -0.24, 0], [0.18, 0.56, 0.18], bright, 14),
-      ball([0.48, -0.16, 0.1], [0.38, 0.28, 0.38], '#d0d0d0', 16),
-      ball([0.48, -0.5, 0.1], [0.12, 0.34, 0.12], bright, 12),
+      ball([0.44, -0.16, 0.1], [0.38, 0.28, 0.38], '#d0d0d0', 16),
+      ball([0.44, -0.5, 0.1], [0.12, 0.34, 0.12], bright, 12),
+      // Montinho de terra em que os dois crescem.
+      ball([0.06, -0.78, 0.04], [0.56, 0.14, 0.34], '#8a8a8a', 14),
     ),
 ];
 

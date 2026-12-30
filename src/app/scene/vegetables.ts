@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import { Character, STEM, around, calyx, halved, shaded, sideLeaves } from './character';
 import { ball, blob, join, lathe, leaf, mix, spread, step, tube } from './geometry';
+import { pressed } from './limbs';
 
 const { PI, abs, atan2, cos, exp, hypot, max, min, sin } = Math;
 const GREEN = '#5fae3a';
@@ -200,7 +201,9 @@ export const VEGETABLES: Character[] = [
         ball([0, 42, 22], [20, 14, 9], '#fff0c9'),
         ...spread(26)
           .filter(({ z }) => z > 0.1)
-          .map(({ x, y }) => ball([x * 24, 40 + y * 18, 29], [3, 3.6, 2.4], '#ffe08a', 8)),
+          .map(({ x, y, z }) =>
+            ball([x * 19, 42 + y * 13, 22 + z * 8.6], [3, 3.6, 2.4], '#ffe08a', 8),
+          ),
         tube(
           [
             [0, 74, 0],
@@ -451,9 +454,10 @@ export const VEGETABLES: Character[] = [
           ({ z }) => mix('#2f8f35', '#58b947', (z + 40) / 44),
           26,
         ),
-        ball([-52, 2, 14], 29, pea),
-        ball([0, -4, 16], 32, pea),
-        ball([52, 2, 14], 29, pea),
+        // Pulam uma de cada vez, com o rosto junto.
+        pressed(ball([-52, 2, 14], 29, pea), [0, 22, 6], 0),
+        pressed(ball([0, -4, 16], 32, pea), [0, 24, 6], 0.33),
+        pressed(ball([52, 2, 14], 29, pea), [0, 22, 6], 0.66),
       );
     },
     detail: () =>
@@ -510,7 +514,7 @@ export const VEGETABLES: Character[] = [
         },
         shaded('#b98545', '#d9a962', '#ecc98a'),
       ),
-    detail: () => join(leaf([0, 86, 0], 0.4, 0.5, 26), leaf([0, 86, 0], PI + 0.2, 0.7, 22)),
+    detail: () => join(leaf([0, 80, 0], 0.4, 0.5, 28), leaf([0, 80, 0], PI + 0.2, 0.7, 24)),
   },
   {
     name: 'repolho',

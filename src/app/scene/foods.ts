@@ -17,6 +17,7 @@ import {
   torus,
   tube,
 } from './geometry';
+import { lifted, pressed } from './limbs';
 
 const { PI, abs, atan2, cos, hypot, max, min, sin } = Math;
 
@@ -108,7 +109,11 @@ export const FOODS: Character[] = [
     clean: true,
     body: () =>
       join(
-        blob(({ x, y, z }) => [x * 88, y > 0 ? y * 72 + 18 : y * 10 + 18, z * 84], golden, 22),
+        // As camadas sobem uma a uma e voltam a se empilhar.
+        lifted(
+          blob(({ x, y, z }) => [x * 88, y > 0 ? y * 72 + 18 : y * 10 + 18, z * 84], golden, 22),
+          [0, 34, 0],
+        ),
         blob(({ x, y, z }) => [x * 84, y > 0 ? y * 8 - 52 : y * 32 - 52, z * 80], golden, 18),
       ),
     detail: () =>
@@ -134,33 +139,50 @@ export const FOODS: Character[] = [
           ],
           '#6b3a1f',
         ),
-        made(
-          'leaf',
-          blob(
-            ({ x, y, z }) => {
-              const wave = sin(atan2(x, z) * 11) * 6 * hypot(x, z);
-              return [x * 97, y * 5 + 4 + wave, z * 93];
-            },
-            () => mix('#6cc644', '#6cc644', 0),
-            22,
+        lifted(
+          made(
+            'leaf',
+            blob(
+              ({ x, y, z }) => {
+                const wave = sin(atan2(x, z) * 11) * 6 * hypot(x, z);
+                return [x * 97, y * 5 + 4 + wave, z * 93];
+              },
+              () => mix('#6cc644', '#6cc644', 0),
+              22,
+            ),
           ),
+          [0, 23, 0],
+          0.25,
         ),
-        box([128, 7, 128], '#ffc42e', 3)
-          .rotateY(PI / 4)
-          .translate(0, -14, 0),
-        lathe(
-          [
-            [0, -14],
-            [82, -12],
-            [84, -6],
-            [82, 0],
-            [0, 2],
-          ],
-          '#e8412f',
+        lifted(
+          box([128, 7, 128], '#ffc42e', 3)
+            .rotateY(PI / 4)
+            .translate(0, -14, 0),
+          [0, 6, 0],
+          0.75,
         ),
-        ...spread(70)
-          .filter(({ x, y, z }) => y > 0.3 && !(z > 0.2 && abs(x) < 0.6 && y < 0.82))
-          .map(({ x, y, z }) => ball([x * 88, y * 72 + 18, z * 84], [3, 4.6, 3], '#fff1c9', 8)),
+        lifted(
+          lathe(
+            [
+              [0, -14],
+              [82, -12],
+              [84, -6],
+              [82, 0],
+              [0, 2],
+            ],
+            '#e8412f',
+          ),
+          [0, 14, 0],
+          0.5,
+        ),
+        lifted(
+          join(
+            ...spread(70)
+              .filter(({ x, y, z }) => y > 0.3 && !(z > 0.2 && abs(x) < 0.6 && y < 0.82))
+              .map(({ x, y, z }) => ball([x * 88, y * 72 + 18, z * 84], [3, 4.6, 3], '#fff1c9', 8)),
+          ),
+          [0, 34, 0],
+        ),
       ),
   },
   {
@@ -176,27 +198,31 @@ export const FOODS: Character[] = [
         blob(({ x, y, z }) => [x * 96, y * 48 - 14, z * 32 - 28], golden, 18),
       ),
     detail: () =>
-      join(
-        tube(
-          [
-            [-84, 20, 0],
-            [0, 24, 0],
-            [84, 20, 0],
-          ],
-          24,
-          '#c8472f',
-          24,
+      // A salsicha pula do pão.
+      pressed(
+        join(
+          tube(
+            [
+              [-84, 20, 0],
+              [0, 24, 0],
+              [84, 20, 0],
+            ],
+            24,
+            '#c8472f',
+            24,
+          ),
+          tube(
+            Array.from({ length: 13 }, (_, index): Point => [
+              index * 13 - 78,
+              46,
+              sin(index * 1.57) * 11,
+            ]),
+            5,
+            '#ffd23f',
+            60,
+          ),
         ),
-        tube(
-          Array.from({ length: 13 }, (_, index): Point => [
-            index * 13 - 78,
-            46,
-            sin(index * 1.57) * 11,
-          ]),
-          5,
-          '#ffd23f',
-          60,
-        ),
+        [0, 24, 0],
       ),
   },
   {
@@ -411,11 +437,14 @@ export const FOODS: Character[] = [
           () => mix('#fffdf6', '#fffdf6', 0),
           26,
         ),
-        blob(
-          ({ x, y, z }) => [x * 98, y * 24 + 34 - x * x * 20, z * 62],
-          ({ x, y, z }) =>
-            mix('#ff7a4a', '#ffd0b0', step(0.75, 0.95, sin((x + z * 0.4 + y * 0.4) * 0.22))),
-          34,
+        pressed(
+          blob(
+            ({ x, y, z }) => [x * 98, y * 24 + 34 - x * x * 20, z * 62],
+            ({ x, y, z }) =>
+              mix('#ff7a4a', '#ffd0b0', step(0.75, 0.95, sin((x + z * 0.4 + y * 0.4) * 0.22))),
+            34,
+          ),
+          [0, 22, 0],
         ),
       ),
     detail: () => null,
@@ -523,11 +552,15 @@ export const FOODS: Character[] = [
         ...around(15, (_, index) => {
           const angle = PI * (0.06 + (index / 14) * 0.88);
           const paint = ['#6cc644', '#e8412f', '#8a4a26'][index % 3];
-          return ball(
-            [cos(angle) * 78, sin(angle) * 92 - 32, (index % 2) * 10 - 5],
-            [17, 13, 15],
-            paint,
-            14,
+          return pressed(
+            ball(
+              [cos(angle) * 78, sin(angle) * 92 - 32, (index % 2) * 10 - 5],
+              [17, 13, 15],
+              paint,
+              14,
+            ),
+            [0, 13, 0],
+            index * 0.37,
           );
         }),
       ),
@@ -558,14 +591,13 @@ export const FOODS: Character[] = [
       join(
         ...Array.from({ length: 17 }, (_, index) => {
           const column = index % 6;
-          const height = 72 + ((index * 23) % 34);
-          return box([14, height, 14], index % 3 ? '#ffd257' : '#f5b93a', 3)
-            .rotateZ((column - 2.5) * -0.07)
-            .translate(
-              (column - 2.5) * 21,
-              46 + ((index * 11) % 16),
-              Math.floor(index / 6) * 16 - 16,
-            );
+          // Todas saem de dentro da caixa: só a ponta de cima fica em alturas diferentes.
+          const height = 96 + ((index * 23) % 32);
+          const fry = made('crust', box([15, height, 14], index % 3 ? '#ffd257' : '#f5b93a', 3))
+            .translate(0, height / 2, 0)
+            .rotateZ((column - 2.5) * -0.075)
+            .translate((column - 2.5) * 18.5, -28, Math.floor(index / 6) * 16 - 16);
+          return pressed(fry, [(column - 2.5) * 1.2, 15, 0], index * 0.29);
         }),
       ),
   },
@@ -588,14 +620,21 @@ export const FOODS: Character[] = [
       ),
     detail: () => {
       const kernel = ({ x, y, z }: Vector3, index: number) =>
-        join(
-          ball([x * 64, 24 + y * 46, z * 62], 15, '#fff6d9', 12),
-          ball([x * 64 + 10, 30 + y * 46, z * 62], 11, '#fffdf2', 10),
-          ball([x * 64 - 6, 34 + y * 46, z * 62 + 7], 9, index % 2 ? '#ffe08a' : '#fff6d9', 10),
+        pressed(
+          join(
+            ball([x * 64, 24 + y * 46, z * 62], 14, '#fff6d9', 10),
+            ball([x * 64 + 9, 30 + y * 46, z * 62], 10, '#fffdf2', 8),
+            ball([x * 64 - 6, 33 + y * 46, z * 62 + 7], 9, index % 2 ? '#ffe08a' : '#fff6d9', 8),
+          ),
+          // Só as de cima saltam alto.
+          [x * 8, 6 + max(0, y) * 24, z * 6],
+          index * 0.37,
         );
       return join(
-        ...spread(44)
-          .filter(({ y }) => y > -0.12)
+        // Balde cheio até a boca, com um monte em cima: nada de casca oca.
+        ball([0, 14, 0], [66, 50, 64], '#f7e6b4', 20),
+        ...spread(84)
+          .filter(({ y }) => y > -0.1)
           .map(kernel),
       );
     },
@@ -648,9 +687,9 @@ export const FOODS: Character[] = [
         ...[0.2, 1.2, 2.4, 3.3, 4.2, 5.3].map((angle, index) =>
           ball([cos(angle) * 78, 8 - (index % 3) * 9, sin(angle) * 74], [10, 24, 9], '#b8560f', 14),
         ),
-        box([36, 15, 36], '#fff0a0', 4).rotateY(0.4).translate(0, 36, 0),
-        ball([42, 34, 10], 12, '#4a78f2'),
-        ball([-40, 34, 14], 12, '#e8304c'),
+        pressed(box([36, 15, 36], '#fff0a0', 4).rotateY(0.4).translate(0, 36, 0), [0, 18, 0]),
+        pressed(ball([42, 34, 10], 12, '#4a78f2'), [0, 20, 0], 0.33),
+        pressed(ball([-40, 34, 14], 12, '#e8304c'), [0, 20, 0], 0.66),
       ),
   },
   {

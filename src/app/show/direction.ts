@@ -1,0 +1,94 @@
+import type { Act, DanceStyle, Scene } from './score';
+
+/** Como os holofotes acompanham a dança. Todos andam em compassos inteiros, sem piscar. */
+export type LightPlan =
+  /** Um só, que passeia devagar: é o das partes calmas. */
+  | 'drift'
+  /** Todos varrem o palco juntos, de um lado para o outro. */
+  | 'sweep'
+  /** Partem das pontas, cruzam no meio e voltam. */
+  | 'cross'
+  /** Acendem um depois do outro. */
+  | 'chase'
+  /** Crescem e baixam juntos, como quem respira. */
+  | 'breathe'
+  /** Um forte no meio do palco, os outros quase apagados. */
+  | 'solo';
+
+/**
+ * O foco de cada parte da música. Ou o palco é da dança, com luz e fundo limpo, ou é dos
+ * objetos que passam devagar: os dois ao mesmo tempo só no auge da festa, e bem de leve.
+ */
+export interface Direction {
+  /** Quanto dos objetos do cenário aparece, de 0 a 1. */
+  objects: number;
+  /** Quanto as luzes seguem a coreografia, de 0 a 1. */
+  lights: number;
+  plan: LightPlan;
+}
+
+const CALM: Direction = { objects: 0.8, lights: 0, plan: 'drift' };
+/** Abaixo desta fração do auge da música, a parte é calma. */
+const CALM_SHARE = 0.68;
+/** Música tão mansa que nunca vira dança de palco. */
+const LULLABY_LEVEL = 0.4;
+/** Chuva leve de objetos no último refrão de uma música animada. */
+const CELEBRATION = { energy: 0.7, objects: 0.3 };
+
+const PLANS: Record<DanceStyle | 'club', readonly LightPlan[]> = {
+  party: ['sweep', 'breathe', 'chase', 'cross'],
+  club: ['cross', 'sweep', 'chase'],
+  tango: ['solo', 'cross'],
+  waltz: ['breathe', 'sweep'],
+  ballet: ['solo', 'breathe'],
+};
+
+/** A mesma parte da mesma música tem sempre a mesma direção: ninguém precisa guardá-la. */
+export function directionOf(scene: Scene, act: Act): Direction {
+  const { acts, club, dance, energy, index } = scene;
+  const place = acts.indexOf(act);
+  const peak = Math.max(...acts.map(({ level }) => level));
+  const { role, level } = act;
+  if (role === 'intro' || role === 'outro' || role === 'break') return CALM;
+  if (peak < LULLABY_LEVEL) return CALM;
+  // A subida prepara o refrão: o fundo se esvazia antes de ele chegar.
+  if (role === 'build') return { objects: 0, lights: 0.7, plan: 'breathe' };
+  if (level < peak * CALM_SHARE) return CALM;
+  const plans = PLANS[club ? 'club' : dance];
+  const last = place === acts.length - 2;
+  return {
+    objects: last && energy >= CELEBRATION.energy ? CELEBRATION.objects : 0,
+    lights: 1,
+    plan: plans[(index + place) % plans.length],
+  };
+}
+
+/** Onde está e quanto acende o holofote `index` de `count`: posição de 0 a 1 e força. */
+export function lampAt(
+  plan: LightPlan,
+  beat: number,
+  index: number,
+  count: number,
+): { x: number; from: number; power: number } {
+  const side = count > 1 ? (index / (count - 1)) * 2 - 1 : 0;
+  const wave = (beats: number, shift = 0) => Math.cos((beat / beats + shift) * Math.PI * 2);
+  const from = 0.5 + side * 0.42;
+  switch (plan) {
+    case 'sweep':
+      return { x: 0.5 + 0.3 * wave(16, side * 0.14), from, power: 0.85 };
+    case 'cross':
+      return { x: 0.5 + (side || 0.4) * 0.34 * wave(16), from, power: 0.85 };
+    case 'chase': {
+      const turn = 0.5 + 0.5 * wave(8, -index / count);
+      return { x: 0.5 + side * 0.32, from, power: 0.2 + 0.8 * turn * turn };
+    }
+    case 'breathe':
+      return { x: 0.5 + side * 0.28, from, power: 0.65 - 0.3 * wave(8) };
+    case 'solo':
+      return index
+        ? { x: 0.5 + (side || 0.8) * 0.36, from, power: 0.22 }
+        : { x: 0.5 + 0.06 * wave(32), from: 0.5, power: 1 };
+    default:
+      return { x: 0.5, from, power: index ? 0 : 0.7 };
+  }
+}

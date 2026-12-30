@@ -7,10 +7,18 @@ export type Quality = (typeof QUALITIES)[number];
 export const DEFINITIONS = ['auto', 'low', 'high'] as const;
 export type Definition = (typeof DEFINITIONS)[number];
 
+/** O que a pessoa pode ligar e desligar por conta própria, do mais leve ao mais pesado. */
+export const EFFECTS = ['lights', 'shadows', 'bloom', 'reflections', 'textures', 'cinema'] as const;
+export type Effect = (typeof EFFECTS)[number];
+/** Efeitos fora do padrão do nível: ligados ou desligados. */
+export type Effects = Partial<Record<Effect, boolean>>;
+
 /** O que cada nível de gráficos liga. */
 export interface Graphics {
-  /** Cena em 16 bits por cor, com bloom e conversão para a tela só no final. */
+  /** Cena em 16 bits por cor, com conversão para a tela só no final. */
   hdr: boolean;
+  /** O que passa do branco da tela espalha luz. */
+  bloom: boolean;
   /** Amostras de antisserrilhado da cena em HDR. */
   samples: number;
   spotlights: number;
@@ -22,18 +30,21 @@ export interface Graphics {
   clearcoat: boolean;
   /** Fração do detalhe das malhas. */
   detail: number;
-  /** Luz e textura por vértice, sem antisserrilhado: para placa de vídeo de TV. */
-  economy: boolean;
   /**
-   * Acabamento de cinema: casca com microrrelevo e luz que atravessa a polpa, neblina nos
-   * fachos, raios de luz, poeira no ar, lente e grão de filme.
+   * Desenho animado em 2D: cores chapadas e contorno preto (`cartoon.ts`). É o mais leve, e os
+   * outros efeitos não se aplicam a ele.
    */
+  economy: boolean;
+  /** Casca com microrrelevo, luz que atravessa a polpa e mapas de textura realistas. */
+  textures: boolean;
+  /** Acabamento de cinema: neblina nos fachos, raios de luz, poeira no ar, lente e grão. */
   cinematic: boolean;
 }
 
 export const GRAPHICS: Record<Quality, Graphics> = {
   minimal: {
     hdr: false,
+    bloom: false,
     samples: 0,
     spotlights: 0,
     shadowSize: 0,
@@ -41,10 +52,12 @@ export const GRAPHICS: Record<Quality, Graphics> = {
     clearcoat: false,
     detail: 0.45,
     economy: true,
+    textures: false,
     cinematic: false,
   },
   low: {
     hdr: false,
+    bloom: false,
     samples: 0,
     spotlights: 1,
     shadowSize: 0,
@@ -52,10 +65,12 @@ export const GRAPHICS: Record<Quality, Graphics> = {
     clearcoat: false,
     detail: 0.6,
     economy: false,
+    textures: false,
     cinematic: false,
   },
   medium: {
     hdr: true,
+    bloom: true,
     samples: 4,
     spotlights: 2,
     shadowSize: 1024,
@@ -63,10 +78,12 @@ export const GRAPHICS: Record<Quality, Graphics> = {
     clearcoat: true,
     detail: 0.8,
     economy: false,
+    textures: false,
     cinematic: false,
   },
   high: {
     hdr: true,
+    bloom: true,
     samples: 4,
     spotlights: 3,
     shadowSize: 2048,
@@ -74,10 +91,12 @@ export const GRAPHICS: Record<Quality, Graphics> = {
     clearcoat: true,
     detail: 1,
     economy: false,
+    textures: false,
     cinematic: false,
   },
   ultra: {
     hdr: true,
+    bloom: true,
     samples: 8,
     spotlights: 4,
     shadowSize: 4096,
@@ -85,6 +104,7 @@ export const GRAPHICS: Record<Quality, Graphics> = {
     clearcoat: true,
     detail: 1.25,
     economy: false,
+    textures: true,
     cinematic: true,
   },
 };
@@ -99,12 +119,51 @@ export interface Rendering extends Graphics {
 
 const LOW_DEFINITION = 0.6;
 
+/** O mínimo para um efeito ligado à mão em um nível que não o tem. */
+const ADDED = { spotlights: 2, shadowSize: 1024, samples: 4 };
+
+/** Liga e desliga os efeitos escolhidos, com o que cada um precisa para funcionar. */
+function withEffects(graphics: Graphics, effects: Effects): Graphics {
+  if (graphics.economy) return graphics;
+  const { lights, shadows, bloom, reflections, textures, cinema } = effects;
+  const next = { ...graphics };
+  if (lights !== undefined) next.spotlights = lights ? graphics.spotlights || ADDED.spotlights : 0;
+  if (shadows !== undefined)
+    next.shadowSize = shadows ? graphics.shadowSize || ADDED.shadowSize : 0;
+  next.bloom = bloom ?? graphics.bloom;
+  // Quem reflete é a parede do palco, que só existe onde há holofote.
+  next.reflections = (reflections ?? graphics.reflections) && next.spotlights > 0;
+  next.textures = textures ?? graphics.textures;
+  next.clearcoat ||= next.textures;
+  next.cinematic = cinema ?? graphics.cinematic;
+  if (!graphics.hdr && (next.bloom || next.reflections || next.cinematic)) {
+    next.hdr = true;
+    next.samples = ADDED.samples;
+  }
+  return next;
+}
+
+/** Quais efeitos estão mesmo no ar. */
+export const effectsOf = (graphics: Graphics): Record<Effect, boolean> => ({
+  lights: graphics.spotlights > 0,
+  shadows: graphics.shadowSize > 0,
+  bloom: graphics.bloom,
+  reflections: graphics.reflections,
+  textures: graphics.textures,
+  cinema: graphics.cinematic,
+});
+
 /**
  * Alta: resolução cheia e bordas lisas, sempre. Baixa: imagem menor e sem antisserrilhado.
  * Automática: como a alta, mas `scale` cai se nada mais segurar os quadros.
  */
-export function renderingOf(quality: Quality, definition: Definition, scale = 1): Rendering {
-  const graphics = GRAPHICS[quality];
+export function renderingOf(
+  quality: Quality,
+  definition: Definition,
+  scale = 1,
+  effects: Effects = {},
+): Rendering {
+  const graphics = withEffects(GRAPHICS[quality], effects);
   if (definition === 'low') {
     return { ...graphics, samples: 0, scale: LOW_DEFINITION, antialias: false };
   }
@@ -135,6 +194,8 @@ export interface Preset {
   volume: number;
   speed: number;
   density: number;
+  /** O que foge do padrão do nível. */
+  effects?: Effects;
 }
 
 const SOFTWARE_GPU = /swiftshader|llvmpipe|software|basic render/i;

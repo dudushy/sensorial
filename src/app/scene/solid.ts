@@ -74,3 +74,106 @@ export function hollowness(parts: BufferGeometry[], views = 26): number {
   }
   return worst;
 }
+
+/** Distância entre as sondas que atravessam o personagem, e a folga em que duas peças se tocam. */
+const PROBE = { step: 1.6, slack: 1.2, shift: 0.37 };
+
+/** Onde estão as peças que não encostam em nada ligado ao corpo: aparecem soltas no ar. */
+export function loosePieces(parts: BufferGeometry[], slack = PROBE.slack): string[] {
+  const points: number[] = [];
+  const corners: number[] = [];
+  const welded = new Map<string, number>();
+  for (const part of parts) {
+    const { array, count } = part.getAttribute('position');
+    const ids: number[] = [];
+    for (let index = 0; index < count; index++) {
+      const point = [0, 1, 2].map((axis) => array[index * 3 + axis]);
+      const key = point.map((value) => Math.round(value * 50)).join();
+      let id = welded.get(key);
+      if (id === undefined) {
+        welded.set(key, (id = points.length / 3));
+        points.push(...point);
+      }
+      ids.push(id);
+    }
+    for (const index of part.index?.array ?? []) corners.push(ids[index]);
+  }
+  const parent = Array.from({ length: points.length / 3 }, (_, index) => index);
+  const find = (index: number): number => {
+    while (parent[index] !== index) index = parent[index] = parent[parent[index]];
+    return index;
+  };
+  const unite = (a: number, b: number) => (parent[find(a)] = find(b));
+  for (let at = 0; at < corners.length; at += 3) {
+    unite(corners[at], corners[at + 1]);
+    unite(corners[at], corners[at + 2]);
+  }
+  const shells = parent.map((_, index) => find(index));
+
+  // Cada sonda anota onde entra e sai de cada casca: cascas com trechos em comum se tocam.
+  const { step, shift } = PROBE;
+  const cell = (value: number) => value / step - shift;
+  for (const [u, v, w] of [
+    [0, 1, 2],
+    [2, 0, 1],
+    [1, 2, 0],
+  ]) {
+    const probes = new Map<number, Map<number, number[]>>();
+    for (let at = 0; at < corners.length; at += 3) {
+      const [a, b, c] = [corners[at] * 3, corners[at + 1] * 3, corners[at + 2] * 3];
+      const [startU, startV] = [points[a + u], points[a + v]];
+      const [bu, bv] = [points[b + u] - startU, points[b + v] - startV];
+      const [cu, cv] = [points[c + u] - startU, points[c + v] - startV];
+      const area = bu * cv - cu * bv;
+      if (Math.abs(area) < 1e-9) continue;
+      const lastU = Math.floor(cell(startU + Math.max(0, bu, cu)));
+      const lastV = Math.floor(cell(startV + Math.max(0, bv, cv)));
+      for (let i = Math.ceil(cell(startU + Math.min(0, bu, cu))); i <= lastU; i++) {
+        for (let j = Math.ceil(cell(startV + Math.min(0, bv, cv))); j <= lastV; j++) {
+          const [pu, pv] = [(i + shift) * step - startU, (j + shift) * step - startV];
+          const toB = (pu * cv - cu * pv) / area;
+          const toC = (bu * pv - pu * bv) / area;
+          if (toB < 0 || toC < 0 || toB + toC > 1) continue;
+          const depth = points[a + w] * (1 - toB - toC) + points[b + w] * toB + points[c + w] * toC;
+          const key = (i + 500) * 1000 + j + 500;
+          const probe = probes.get(key) ?? new Map<number, number[]>();
+          probes.set(key, probe);
+          const shell = shells[corners[at]];
+          probe.set(shell, [...(probe.get(shell) ?? []), depth]);
+        }
+      }
+    }
+    for (const probe of probes.values()) {
+      const ranges = [...probe].flatMap(([shell, depths]) => {
+        depths.sort((x, y) => x - y);
+        return depths.flatMap((from, at) =>
+          at % 2 ? [] : [{ shell, from, to: depths[at + 1] ?? from }],
+        );
+      });
+      ranges.sort((x, y) => x.from - y.from);
+      let farthest = { shell: -1, to: -Infinity };
+      for (const range of ranges) {
+        if (range.from <= farthest.to + slack) unite(range.shell, farthest.shell);
+        if (range.to > farthest.to) farthest = range;
+      }
+    }
+  }
+
+  const groups = new Map<number, number[]>();
+  parent.forEach((_, index) => {
+    const root = find(index);
+    groups.get(root)?.push(index) ?? groups.set(root, [index]);
+  });
+  return [...groups.values()]
+    .sort((x, y) => y.length - x.length)
+    .slice(1)
+    .map((group) =>
+      [0, 1, 2]
+        .map((axis) =>
+          Math.round(
+            group.reduce((sum, index) => sum + points[index * 3 + axis], 0) / group.length,
+          ),
+        )
+        .join(', '),
+    );
+}

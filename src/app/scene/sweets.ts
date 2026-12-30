@@ -18,6 +18,7 @@ import {
   torus,
   tube,
 } from './geometry';
+import { opened, pressed, whirled } from './limbs';
 
 const { PI, abs, atan2, cos, hypot, max, min, sin } = Math;
 
@@ -27,17 +28,20 @@ const CANDY: Skin = { surface: 'plastic', roughness: 0.12 };
 const PASTEL = [0, 45, 120, 190, 250];
 
 const cherry = (x: number, y: number, z: number) =>
-  join(
-    ball([x, y, z], 13, '#e01f3d'),
-    tube(
-      [
-        [x, y + 10, z],
-        [x + 4, y + 20, z],
-        [x + 12, y + 26, z],
-      ],
-      2.2,
-      '#5fae3a',
+  pressed(
+    join(
+      ball([x, y, z], 13, '#e01f3d'),
+      tube(
+        [
+          [x, y + 10, z],
+          [x + 4, y + 20, z],
+          [x + 12, y + 26, z],
+        ],
+        2.2,
+        '#5fae3a',
+      ),
     ),
+    [0, 18, 0],
   );
 
 /** Copinho de papel plissado. */
@@ -144,9 +148,13 @@ export const SWEETS: Character[] = [
       join(
         cherry(0, 82, 0),
         ...sprinkles(
-          spread(40)
-            .filter(({ y }) => y > 0.05 && y < 0.8)
-            .map(({ x, y, z }): Point => [x * 74, 8 + y * 66, z * 74]),
+          // Pousado na espiral da cobertura.
+          Array.from({ length: 28 }, (_, index): Point => {
+            const along = 0.02 + (index / 28) * 0.86;
+            const angle = along * PI * 7;
+            const reach = 54 * (1 - along * 0.86) + 16;
+            return [cos(angle) * reach, 17 + along * 62, sin(angle) * reach];
+          }),
         ),
       ),
   },
@@ -227,10 +235,10 @@ export const SWEETS: Character[] = [
     clean: true,
     body: () =>
       join(
-        ball([0, 18, 16], 50, '#ffb0cf', 30),
-        ball([-42, 14, -14], 40, '#a8ecc4', 24),
-        ball([42, 14, -14], 40, '#ffe7a3', 24),
-        ball([0, 52, -14], 38, '#c9a27e', 24),
+        pressed(ball([0, 18, 16], 50, '#ffb0cf', 30), [0, 7, 0], 0.5),
+        pressed(ball([-42, 14, -14], 40, '#a8ecc4', 24), [0, 14, 0], 0),
+        pressed(ball([42, 14, -14], 40, '#ffe7a3', 24), [0, 14, 0], 0.25),
+        pressed(ball([0, 52, -14], 38, '#c9a27e', 24), [0, 10, 0], 0.75),
       ),
     detail: () =>
       join(
@@ -431,7 +439,11 @@ export const SWEETS: Character[] = [
             ball([cos(angle) * 85, sin(angle) * 85, side * 14], 7, '#ff86a9', 10),
           ),
         );
-      return join(shell(1), shell(1).rotateY(PI));
+      // As duas metades se abrem por cima, como uma concha.
+      return join(
+        opened(shell(1), [0, -86, 0], [0.2, 0, 0]),
+        opened(shell(1).rotateY(PI), [0, -86, 0], [-0.2, 0, 0]),
+      );
     },
     detail: () => disc(80, 26, '#fff3e0', 8),
   },
@@ -464,8 +476,8 @@ export const SWEETS: Character[] = [
           ({ x, y }) => mix('#ffffff', '#ff3d7f', step(-0.1, 0.1, sin((x + y * 0.6) * 0.16))),
           48,
         ),
-        wrapper(1),
-        wrapper(-1),
+        whirled(wrapper(1), [0, 0, 0], [2, 0, 0]),
+        whirled(wrapper(-1), [0, 0, 0], [-2, 0, 0]),
       );
     },
     detail: () => null,
@@ -480,9 +492,11 @@ export const SWEETS: Character[] = [
     body: () => box([126, 118, 40], '#e8344e', 7).translate(0, -38, 0),
     detail: () =>
       join(
-        box([112, 100, 24], '#5c2f18', 5).translate(0, 42, 0),
+        made('chocolate', box([112, 100, 24], '#5c2f18', 5)).translate(0, 42, 0),
         ...[-36, 0, 36].flatMap((x) =>
-          [38, 72].map((y) => box([31, 29, 14], '#7a4224', 5).translate(x, y, 12)),
+          [38, 72].map((y) =>
+            made('chocolate', box([31, 29, 14], '#7a4224', 5)).translate(x, y, 12),
+          ),
         ),
         // Papel-alumínio rasgado.
         ...[-52, -31, -10, 11, 32, 53].map((x, index) =>
@@ -512,10 +526,13 @@ export const SWEETS: Character[] = [
         ),
         box([156, 12, 88], '#fff6e8', 5).translate(0, -76, 0),
         ...[-46, 46].map((x) => ball([x, 48, 6], [20, 13, 20], '#fff6e8')),
-        blob(
-          ({ x, y, z }) => [x * 24 * (1 - 0.35 * y), y * 27 + 68, z * 24 * (1 - 0.35 * y)],
-          shaded('#d3123f', '#f8304c', '#ff5a62'),
-          12,
+        pressed(
+          blob(
+            ({ x, y, z }) => [x * 24 * (1 - 0.35 * y), y * 27 + 68, z * 24 * (1 - 0.35 * y)],
+            shaded('#d3123f', '#f8304c', '#ff5a62'),
+            12,
+          ),
+          [0, 20, 0],
         ),
       ),
   },

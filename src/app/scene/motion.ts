@@ -1,6 +1,7 @@
 import { MeshDepthMaterial, Quaternion, Vector3, Vector4 } from 'three';
 import type { IUniform, WebGLProgramParametersWithUniforms } from 'three';
-import { LIMBS, LIMB_NAMES } from './limbs';
+import { smooth } from './easing';
+import { FIRST_LIMB, FIRST_TRICK, LIMBS, LIMB_NAMES, Limb } from './limbs';
 
 /** Consistência do corpo, da pedra à gelatina. */
 export interface Feel {
@@ -55,6 +56,21 @@ export interface MotionUniforms {
   uRipple: IUniform<Vector4>;
   /** Por tipo de parte: fase, atraso, soltura e força. */
   uLimb: IUniform<Vector4[]>;
+  /** Braço esquerdo e direito: quanto sobe, vai à frente, dobra à frente e dobra para cima. */
+  uArms: IUniform<Vector4[]>;
+  /** Quanto do número do personagem já passou, e a batida da música. */
+  uTrick: IUniform<Vector4>;
+}
+
+/** Gesto dos braços, em radianos. Tudo em zero é o braço solto ao lado do corpo. */
+export interface ArmPose {
+  /** Para o lado e para cima. */
+  raise: number;
+  /** Para a frente. */
+  reach: number;
+  /** Cotovelo: para a frente e para cima. */
+  bend: number;
+  curl: number;
 }
 
 const motionUniforms = (): MotionUniforms => ({
@@ -63,10 +79,32 @@ const motionUniforms = (): MotionUniforms => ({
   uSoft: { value: new Vector4() },
   uRipple: { value: new Vector4() },
   uLimb: { value: LIMB_NAMES.map(() => new Vector4()) },
+  uArms: { value: [new Vector4(), new Vector4()] },
+  uTrick: { value: new Vector4() },
 });
 
 /** De quem não se mexe por conta própria, como os chapéus. */
 export const STILL = motionUniforms();
+
+/** Número do braço no atributo da junta; o do antebraço é o seguinte. */
+const ARM = LIMB_NAMES.indexOf('arm') + FIRST_LIMB;
+const trick = (limb: Limb) => LIMB_NAMES.indexOf(limb) + FIRST_LIMB;
+
+/** A parte sai do lugar em vez de girar? */
+export const isShift = (way: number): boolean =>
+  Math.floor(way) === trick('lift') || Math.floor(way) === trick('press');
+
+/** Quanto uma parte já saiu do lugar no número, igual ao que o shader calcula. */
+export function trickShare(way: number, progress: number, beat: number): number {
+  if (progress <= 0 || way < FIRST_TRICK) return 0;
+  const [kind, phase] = [Math.floor(way), way % 1];
+  if (kind === trick('beat') || kind === trick('press')) {
+    const pulse = 0.5 - 0.5 * Math.cos(TAU * (beat + phase));
+    return pulse * smooth(progress / 0.12) * smooth((1 - progress) / 0.12);
+  }
+  const own = Math.min(1, Math.max(0, progress * 1.5 - phase * 0.5));
+  return kind === trick('whirl') ? smooth(own) : smooth(own / 0.32) * smooth((1 - own) / 0.32);
+}
 
 /** Move os vértices: primeiro as partes, da ponta para o corpo, e depois a carne toda. */
 export const MOTION_SHADER = `
@@ -74,6 +112,18 @@ attribute vec4 joint, swing, jointOuter, swingOuter;
 uniform vec3 uPull[${LINKS}];
 uniform vec4 uSpin, uSoft, uRipple;
 uniform vec4 uLimb[${LIMB_NAMES.length}];
+uniform vec4 uArms[2];
+uniform vec4 uTrick;
+
+float motionTrick(int kind, float phase) {
+  if (kind >= ${trick('beat')}) {
+    float pulse = 0.5 - 0.5 * cos(6.28318 * (uTrick.y + phase));
+    return pulse * smoothstep(0.0, 0.12, uTrick.x) * smoothstep(0.0, 0.12, 1.0 - uTrick.x);
+  }
+  float own = clamp(uTrick.x * 1.5 - phase * 0.5, 0.0, 1.0);
+  if (kind == ${trick('whirl')}) return smoothstep(0.0, 1.0, own);
+  return smoothstep(0.0, 0.32, own) * smoothstep(0.0, 0.32, 1.0 - own);
+}
 
 vec3 motionTurn(vec3 v, vec3 turn) {
   float angle = length(turn);
@@ -85,10 +135,26 @@ vec3 motionTurn(vec3 v, vec3 turn) {
 
 void motionLimb(vec4 root, vec4 way, inout vec3 p, inout vec3 n) {
   int kind = int(way.w);
-  if (kind < 2) return;
+  if (kind < ${FIRST_LIMB}) return;
+  if (kind >= ${FIRST_TRICK}) {
+    if (uTrick.x <= 0.0) return;
+    vec3 go = way.xyz * motionTrick(kind, fract(way.w)) * root.w;
+    if (kind == ${trick('lift')} || kind == ${trick('press')}) {
+      p += go;
+      return;
+    }
+    p = root.xyz + motionTurn(p - root.xyz, go);
+    n = motionTurn(n, go);
+    return;
+  }
   vec4 limb = uLimb[kind - 2];
   float along = root.w;
   float wave = sin(6.28318 * (limb.x + fract(way.w)) - max(limb.y, 0.0) * along);
+  if (kind == ${trick('glide')}) {
+    p += way.xyz * wave * limb.w;
+    return;
+  }
+  if (kind == ${trick('strike')}) wave = 0.5 + 0.5 * wave;
   // Atraso negativo marca o que abre e fecha de uma vez.
   if (limb.y < 0.0) wave = smoothstep(-0.35, 0.35, wave) * 2.0 - 1.0;
   vec3 arm = p - root.xyz;
@@ -97,7 +163,15 @@ void motionLimb(vec4 root, vec4 way, inout vec3 p, inout vec3 n) {
   vec3 pull = mix(uPull[near], uPull[near + 1], link - float(near));
   vec3 way3 = arm / (length(arm) + 0.001);
   pull += (way3 - uSpin.xyz * dot(uSpin.xyz, way3)) * uSpin.w;
-  vec3 turn = (way.xyz * wave * limb.w + cross(way3, pull) * limb.z) * along;
+  vec3 turn = way.xyz * wave * limb.w;
+  if (kind == ${ARM}) {
+    vec4 gesture = way.x > 0.0 ? uArms[1] : uArms[0];
+    turn = vec3(-gesture.y, 0.0, way.x * gesture.x);
+  } else if (kind == ${ARM + 1}) {
+    vec4 gesture = way.x > 0.0 ? uArms[1] : uArms[0];
+    turn = vec3(-gesture.z, 0.0, way.x * gesture.w);
+  }
+  turn = (turn + cross(way3, pull) * limb.z) * along;
   p = root.xyz + motionTurn(arm, turn);
   n = motionTurn(n, turn);
 }
@@ -164,6 +238,8 @@ const CHAIN = [
 ];
 
 const UP = new Vector3(0, 1, 0);
+/** O braço persegue o gesto nesta velocidade: a troca de passo não dá tranco. */
+const ARM_PACE = 13;
 
 /** Um passo de mola: `value` persegue `target` e passa um pouco do ponto. */
 const spring = (
@@ -214,9 +290,14 @@ export class Motion {
     place: Vector3,
     turn: Quaternion,
     calm: boolean,
+    arms?: readonly ArmPose[],
+    trick = 0,
+    lively = 0,
   ): void {
+    this.uniforms.uTrick.value.set(calm ? 0 : trick, beat % 1, 0, 0);
     const gap = seconds - this.seconds;
     this.seconds = seconds;
+    if (arms) this.gesture(arms, gap > 0 ? 1 - Math.exp(-gap * ARM_PACE) : 1, calm ? 0.35 : 1);
     if (gap > 0 && gap < LONGEST_GAP && !calm) this.simulate(gap, beat, place, turn);
     else if (gap !== 0) {
       this.velocity.set(0, 0, 0);
@@ -225,7 +306,28 @@ export class Motion {
     }
     this.place.copy(place);
     this.turn.copy(turn);
-    this.publish(beat, calm ? 0.25 : vigor, calm);
+    this.publish(beat, calm ? 0.25 : vigor, calm, calm ? 0 : lively);
+  }
+
+  /**
+   * Pose parada, sem física e sem passado: a mesma batida dá sempre o mesmo desenho. O movimento
+   * das partes se repete a cada duas batidas.
+   */
+  hold(beat: number, arms: readonly ArmPose[], trick: number, lively: number): void {
+    this.seconds = beat;
+    this.settle();
+    this.uniforms.uTrick.value.set(trick, beat % 1, 0, 0);
+    this.gesture(arms, 1, 1);
+    this.publish(beat, 0.8, false, lively, 0.5);
+  }
+
+  private gesture(arms: readonly ArmPose[], share: number, amount: number): void {
+    const { uArms } = this.uniforms;
+    arms.forEach(({ raise, reach, bend, curl }, side) => {
+      const now = uArms.value[side];
+      const toward = (from: number, to: number) => from + (to * amount - from) * share;
+      now.set(toward(now.x, raise), toward(now.y, reach), toward(now.z, bend), toward(now.w, curl));
+    });
   }
 
   private settle(): void {
@@ -277,7 +379,14 @@ export class Motion {
     }
   }
 
-  private publish(beat: number, vigor: number, calm: boolean): void {
+  private publish(
+    beat: number,
+    vigor: number,
+    calm: boolean,
+    lively: number,
+    /** Ritmo da parte mais lenta. */
+    slowest = 0,
+  ): void {
     const { uPull, uSpin, uSoft, uRipple, uLimb } = this.uniforms;
     const { feel, flesh, twist, spin } = this;
     this.chain.forEach(({ value }, link) => uPull.value[link].copy(value));
@@ -303,10 +412,10 @@ export class Motion {
     LIMB_NAMES.forEach((name, index) => {
       const limb: (typeof LIMBS)[typeof name] & { snap?: boolean } = LIMBS[name];
       uLimb.value[index].set(
-        (beat * limb.rate) % 1,
+        (beat * (limb.rate && Math.max(slowest, limb.rate))) % 1,
         limb.snap ? -1 : limb.delay,
         calm ? 0 : limb.loose,
-        1 - limb.eager + limb.eager * vigor,
+        (1 - limb.eager + limb.eager * vigor) * (1 + lively),
       );
     });
   }

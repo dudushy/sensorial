@@ -3,42 +3,40 @@ import { MOTION_SHADER } from './motion';
 import { SKIN_NOISE } from './noise';
 
 /**
- * Luz do estúdio para placa de vídeo de TV: cor, textura e luz são calculadas por vértice,
- * e cada pixel só soma o brilho. As intensidades imitam as luzes do `scene-renderer.ts`.
+ * Pintura de desenho animado, para placa de vídeo de TV: cor e textura são calculadas por
+ * vértice, e cada pixel só escolhe entre luz, sombra e brilho, sem meio-termo. O contorno fica
+ * com o `ink.ts`.
  */
 const LIGHT = `
 varying mediump vec3 vShade;
 varying mediump vec3 vFacing;
+varying mediump float vDepth;
 void shine(vec3 color, vec3 normal, float brightness) {
-  vec3 n = normalize(normalMatrix * normal);
-  float key = max(dot(n, vec3(-0.358, 0.597, 0.717)), 0.0);
-  float rim = max(dot(n, vec3(0.76, 0.228, -0.608)), 0.0);
-  vec3 light = vec3(0.62, 0.57, 0.48) * key + vec3(0.17, 0.24, 0.5) * rim
-    + mix(vec3(0.3, 0.26, 0.36), vec3(0.58), n.y * 0.5 + 0.5);
   // Já nas cores da tela, para não converter pixel a pixel.
-  vShade = pow(min(color * light * brightness, vec3(1.0)), vec3(0.4545));
-  vFacing = n;
+  vShade = pow(min(color * brightness, vec3(1.0)), vec3(0.4545));
+  vFacing = normalize(normalMatrix * normal);
 }
 `;
 
 const FRAGMENT = `
 varying mediump vec3 vShade;
 varying mediump vec3 vFacing;
+varying mediump float vDepth;
 uniform mediump float uGloss;
 void main() {
   mediump vec3 n = normalize(vFacing);
-  mediump float shine = max(dot(n, vec3(-0.193, 0.322, 0.927)), 0.0);
-  shine *= shine;
-  shine *= shine;
-  shine *= shine;
-  shine *= shine;
-  shine *= shine;
-  mediump float edge = 1.0 - max(n.z, 0.0);
-  gl_FragColor = vec4(vShade * (1.0 + 0.25 * edge * edge) + shine * uGloss, 1.0);
+  mediump float lit = smoothstep(0.1, 0.16, dot(n, vec3(-0.45, 0.62, 0.64)));
+  mediump vec3 color = vShade * mix(vec3(0.68, 0.6, 0.76), vec3(1.0), lit);
+  // Mancha de brilho com borda, como a de um desenho.
+  mediump float shine = smoothstep(0.955, 0.965, dot(n, vec3(-0.42, 0.55, 0.722)));
+  color = mix(color, vec3(1.0), shine * min(uGloss * 1.6, 0.75));
+  // A transparência guarda a profundidade, para o \`ink.ts\` saber onde passar as linhas.
+  gl_FragColor = vec4(color, 0.35 + 0.6 * (1.0 - vDepth));
 }
 `;
 
 const SKIN_VERTEX = `
+attribute float steady;
 uniform float uHue, uBrightness;
 uniform vec2 uMottle, uStreaks, uVary;
 uniform vec3 uFlesh, uStreakColor, uBlushColor;
@@ -68,13 +66,16 @@ void main() {
     tint = mix(tint, uBlushColor, smoothstep(0.1, 1.1, side) * uBlush.w * peel);
   }
   vec3 gray = vec3(0.57735);
-  tint = tint * cos(uHue) + cross(gray, tint) * sin(uHue)
-    + gray * dot(gray, tint) * (1.0 - cos(uHue));
+  float turning = uHue * (1.0 - steady);
+  tint = tint * cos(turning) + cross(gray, tint) * sin(turning)
+    + gray * dot(gray, tint) * (1.0 - cos(turning));
   // A textura fica na posição de repouso: a carne se mexe e leva o desenho junto.
   vec3 facing = normal;
   motionMove(p, facing);
   shine(clamp(tint, 0.0, 1.0), facing, uBrightness);
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+  // A câmera do desenho não tem perspectiva: a profundidade anda em passos iguais.
+  vDepth = gl_Position.z * 0.5 + 0.5;
 }
 `;
 
@@ -87,6 +88,7 @@ void main() {
     * mix(vec3(1.0), 0.82 + 0.32 * sin(seed.yzx + vec3(0.0, 2.1, 4.2)), tone);
   shine(tint, mat3(instanceMatrix) * normal, 1.0);
   gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+  vDepth = gl_Position.z * 0.5 + 0.5;
 }
 `;
 
@@ -103,7 +105,7 @@ export const economyMaterial = (
     fragmentShader: FRAGMENT,
   });
 
-/** Objetos em volta, que são desenhados em lote. */
+/** Objetos em volta: cada modelo é desenhado uma vez só, em uma folha. */
 export const economyToyMaterial = (): ShaderMaterial =>
   new ShaderMaterial({
     vertexColors: true,

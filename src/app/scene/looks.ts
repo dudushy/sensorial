@@ -30,10 +30,11 @@ export function createLook(random: Random, species: number): Look {
   const visage = visageOf(character, INSTRUMENTS.includes(character));
   const hueShift = random.pick(hues) + random.range(-10, 10);
   const tone = TONES[name] ?? null;
+  const hue = tone === null ? null : (tone + hueShift + 360) % 360;
   return {
     species,
     hueShift,
-    hue: tone === null ? null : (tone + hueShift + 360) % 360,
+    hue,
     brightness: random.range(0.92, 1),
     dew: !clean && random.chance(0.28) ? 1 : 0,
     scale: random.range(0.84, 1),
@@ -48,7 +49,7 @@ export function createLook(random: Random, species: number): Look {
       lashes: random.int(0, 2),
       freckles: random.chance(0.2),
     },
-    outfit: createOutfit(random),
+    outfit: createOutfit(random, hue),
     timeOffset: random.range(0, 20),
   };
 }

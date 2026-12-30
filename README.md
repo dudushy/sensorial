@@ -1,6 +1,6 @@
 # Sensorial
 
-Um show sem fim de frutas, legumes, doces, comidas, instrumentos, brinquedos e animais 3D com rosto feliz, que dançam e dão cambalhotas de 360° em câmera lenta em um fundo preto, com música infantil em sincronia com a dança. Feito para abrir na TV ou no celular, em tela cheia, e deixar tocando.
+Um show sem fim de frutas, legumes, doces, comidas, instrumentos, brinquedos e animais 3D com rosto feliz, que dançam e dão cambalhotas de 360° em câmera lenta em um fundo preto, com música infantil em sincronia com a dança. Em aparelho fraco, o mesmo show vira um desenho animado em 2D. Feito para abrir na TV ou no celular, em tela cheia, e deixar tocando.
 
 **No ar:** https://sensorial.dudushy.dev
 
@@ -15,45 +15,52 @@ Tudo é sorteado e desenhado na hora; não há vídeo, imagem nem arquivo de áu
 
 - **Partitura** (`src/app/show/score.ts` e `timeline.ts`): cada cena é uma música inteira, de 2 a 6 minutos, dividida em partes: chegada, estrofe, refrão, ponte e despedida, ou subida, refrão e respiro nas de pista. Cada parte tem um nível de animação, e tudo sai dele: quantos personagens dançam, o vigor dos passos, quantos objetos passam no fundo e a que velocidade, quais instrumentos tocam e o andamento. Quem entra caminha durante o fim de uma parte e chega ao lugar junto com a próxima. No último acorde o palco esvazia, e a música seguinte traz outro elenco. Música lenta tem pouca gente e fundo calmo.
 - **Coreografia** (`src/app/scene/choreographer.ts`): a cada entrada, sorteia uma das 15 formações (`formations.ts`: coração, infinito, estrela, carrossel, valsa, pirâmide...), um jeito de o grupo combinar os passos (uníssono, espelho, cânone, onda, pergunta e resposta...) e uma sequência de passos (`moves.ts`) com refrão. Todos giram juntos no começo de cada refrão da música e no fim de cada dança. Os personagens caminham de uma formação para a outra sem parar de dançar, então não há corte.
-- **Personagens** (`cast.ts`, `faces.ts` e `looks.ts`): 173 modelos 3D feitos em código e desenhados com WebGL ([three.js](https://threejs.org)), em sete categorias: `fruits.ts`, `vegetables.ts`, `sweets.ts`, `foods.ts`, `instruments.ts`, `playthings.ts` e `animals.ts`. Vários têm versões inteira, cortada ao meio, descascada ou em fatia. Cor e rosto são sorteados, e chapéu, óculos, enfeite e gravata (`accessories.ts`) também, cada um à parte: o mesmo personagem aparece com ou sem cada um deles. Quem sai da tela volta como outro. Cada cena mistura todas as categorias ou fica em duas ou três.
+- **Danças de palco** (`stage.ts`, `steps.ts` e `gestures.ts`): em parte do show o grupo desce para um chão (`floor.ts`), que se reconhece pela luz e pelas sombras, e dança com o pé nele: casal, baile, tango, fila de coristas, corpo de balé, quadrilha, conga e solos em que cada um tem a sua vez antes de todos juntos.
+- **Número de cada um** (`tricks.ts`): o caranguejo anda de lado, o baiacu incha, a banana se descasca, os anéis do brinquedo saem do lugar, o polvo e a lula nadam com os tentáculos.
+- **Braços** (`arms.ts`): só os bichos que têm patas da frente, e curtas. Peixe tem nadadeira, ave tem asa, polvo tem tentáculo, e objeto não tem braço.
+- **Personagens** (`cast.ts`, `faces.ts` e `looks.ts`): 176 modelos 3D feitos em código e desenhados com WebGL ([three.js](https://threejs.org)), em sete categorias: `fruits.ts`, `vegetables.ts`, `sweets.ts`, `foods.ts`, `instruments.ts`, `playthings.ts` e `animals.ts`. Vários têm versões inteira, cortada ao meio, descascada ou em fatia. Cor e rosto são sorteados, e chapéu, óculos, enfeite e gravata (`accessories.ts`) também, cada um à parte: o mesmo personagem aparece com ou sem cada um deles. Quem sai da tela volta como outro. Cada cena mistura todas as categorias ou fica em duas ou três.
 - **Rostos** (`faces.ts` e `natures.ts`): cada um tem a cara do que é. Bicho tem focinho, íris e boca na própria malha, com dentes dentro dela; o robô tem uma tela de tubo; os brinquedos e instrumentos, olhos de desenho antigo; as pelúcias, botões; as frutas e os doces, o rosto de anime.
 - **Física** (`motion.ts` e `limbs.ts`): cada material se comporta como é. O pudim treme, o pão amassa, a fruta cortada escorre suco e o robô não cede. Uma simulação de molas mede o tranco do corpo, e o vertex shader move a malha. As partes presas por articulação (asas, rabos, línguas, patas, pinças, cascas, folhas) mexem-se na batida da música e seguem o embalo com atraso, como tecido.
 - **Malhas fechadas** (`geometry.ts` e `solid.ts`): toda peça nasce com tampa e virada para fora. O teste `solid.spec.ts` olha cada personagem, acessório e enfeite de 26 direções, nas malhas leves e nas normais, e falha se aparecer o lado de dentro de algum.
 - **Textura** (`skin.ts`): poros, pintas, riscos, manchas, penugem, rede do melão e gotas de orvalho, calculados no shader com parâmetros por espécie.
-- **Objetos em volta** (`ambience.ts` e `toys.ts`): 20 tipos, cada um com três modelos ou mais (menos as luzes), como folhas, bolhas, confete, pétalas, balões, borboletas e luzes, caindo, subindo e voando atrás e na frente dos personagens. O clima muda a cada 1 ou 2 minutos, sem corte.
-- **Cores** (`colors.ts` e `tones.ts`): o cenário nunca fica de uma cor só. Quem entra no palco é, entre os próximos da fila, o de cor mais diferente de quem já está lá; os enfeites usam sempre o arco-íris inteiro; e cada holofote acende longe da cor dos outros.
+- **Objetos em volta** (`ambience.ts` e `toys.ts`): 20 tipos, cada um com três modelos ou mais (menos as luzes), como folhas, bolhas, confete, pétalas, balões, borboletas e luzes, caindo, subindo e voando atrás e na frente dos personagens. O clima mistura de um a três tipos e muda a cada 35 a 70 segundos, sem corte.
+- **Direção de cena** (`direction.ts`): luzes e objetos não disputam a atenção. Quando a música anima, o fundo fica limpo e os holofotes dançam na batida, com um plano por parte (varredura, cruzamento, perseguição, solo...). Na parte calma, as luzes param e os objetos passeiam. Nada pisca.
+- **Cores** (`colors.ts` e `tones.ts`): o cenário nunca fica de uma cor só. As peças de um personagem mudam de cor junto com o corpo (`palette.ts`), sem ficar todas iguais. Quem entra no palco é, entre os próximos da fila, o de cor mais diferente de quem já está lá; os enfeites usam sempre o arco-íris inteiro; e cada holofote acende longe da cor dos outros.
 - **Marcas** (`markings.ts`): frutas e legumes têm marquinhas e um lado mais corado pelo sol, diferentes em cada um. A forma nunca é distorcida: a variedade vem de modelos diferentes.
 - **Palco** (`stage-lights.ts`): holofotes coloridos acendem e apagam devagar em partes da tela, com facho, clarão e reflexos de lente. Atrás há uma parede preta laqueada, que só aparece onde há luz e recebe as sombras e os reflexos dos personagens.
 - **Imagem** (`pipeline.ts` e `occlusion.ts`): cena em HDR de 16 bits com bloom, convertida para as cores da tela no final (não é saída HDR para o monitor). A oclusão ambiente é calculada uma vez por modelo e guardada nas cores dos vértices, então não pesa nos quadros.
-- **Música** (`src/app/music`): `composer.ts` inventa melodia, harmonia, forma, tom e instrumentos; `synth.ts` toca com Web Audio. São 14 estilos (`genres.ts`), da canção de ninar ao samba e à festa, e cinco de pista: synth-pop, disco, future bass, drum and bass e dubstep. Os de pista (`club.ts`) têm estrofe, subida, refrão e respiro, com baixo que oscila na batida, viradas e o resto abaixando a cada bumbo. As ondas são somadas uma vez só e guardadas em memória, para a TV aguentar. O compositor segue a partitura da cena: o estilo vem da energia dela, e cada parte põe ou tira percussão e acompanhamento.
+- **Música** (`src/app/music`): `composer.ts` inventa melodia, harmonia, forma, tom e instrumentos; `synth.ts` toca com Web Audio. São 22 estilos: 9 em `genres.ts`, da canção de ninar ao samba e à festa; 8 em `dances.ts`, com funk, salsa, rock, frevo, tango, milonga, valsa e balé; e 5 de pista, com synth-pop, disco, future bass, drum and bass e dubstep. A dança da cena escolhe o estilo: tango toca tango, valsa toca em três tempos. Os de pista (`club.ts`) têm estrofe, subida, refrão e respiro, com baixo que oscila na batida, viradas e o resto abaixando a cada bumbo. As ondas são somadas uma vez só e guardadas em memória, para a TV aguentar. O compositor segue a partitura da cena: o estilo vem da energia dela, e cada parte põe ou tira percussão e acompanhamento.
 - **Ajustes** (`src/app/settings`): ver abaixo.
 - **Carregamento** (`index.html`, `boot.ts` e `load` em `scene-renderer.ts`): a barra aparece antes do Angular e diz o que está sendo feito. Nesse tempo, o site monta o elenco e testa o aparelho com o show de verdade, no momento mais pesado e no tamanho da tela cheia. Se um arquivo não existir mais, como nos instantes de uma publicação, a página se recarrega sozinha até cinco vezes.
 - **Aparelho lento** (`pace.ts`): se os quadros atrasarem durante o show, o automático cede mais um pouco. Antes, o show para de desenhar por 12 quadros para saber se a demora é da tela: na bateria, muitos navegadores limitam a 30 quadros por segundo, e aí nada é reduzido. Janela coberta por outra, que o navegador desenha uma vez por segundo, também não conta. Com 20 segundos de folga, ele recupera o que cedeu, uma vez por degrau, sem passar do que o teste da abertura aprovou.
 - **Menos trabalho por quadro:** sombras e reflexo se revezam, um quadro cada. Quando o nível muda no meio do show, as malhas são refeitas aos poucos.
 - **TVs antigas:** o site é compilado para Chrome 68 (LG webOS 5, de 2020). Navegadores sem as funções mais novas baixam também `src/compat.ts`. O build falha se sobrar sintaxe mais nova (`scripts/check-syntax.mjs`); por isso ele desliga a otimização de chunks do Angular, que a traz de volta. Se algo impedir a abertura, o motivo aparece na tela.
-- **Desempenho em TV:** o nível mínimo calcula luz e textura por vértice (`economy.ts`) e usa malhas com cerca de um quinto dos triângulos. Em todos os níveis, cada personagem usa uma fatia do buffer de profundidade (`depth.ts`), então a placa de vídeo pula os pixels escondidos; os opacos são desenhados da frente para trás, para haver o que pular.
+- **Desenho animado em 2D** (`cartoon.ts`, `ink.ts` e `flat-lights.ts`): no nível mínimo, nada do que está na tela é 3D. Personagens e objetos são recortes planos com contorno preto grosso, os holofotes são fachos chapados e a cena inteira tem menos de cem triângulos. Cada pose é desenhada uma vez a partir da malha leve (`economy.ts`), guardada e reaproveitada; a placa de vídeo só move, gira e achata os recortes, na mesma coreografia. Os desenhos guardados têm um teto de memória.
+- **Menos pixels:** nos outros níveis, cada personagem usa uma fatia do buffer de profundidade (`depth.ts`), então a placa de vídeo pula os pixels escondidos; os opacos são desenhados da frente para trás, para haver o que pular.
 - **Acessibilidade:** com "reduzir movimento" ligado no aparelho, os personagens não giram e quase não saem do lugar.
 
 ### Ajustes
 
-O botão de controles abre os quadros por segundo, gráficos, definição, volume, velocidade e densidade de elementos. Tudo começa no automático, e o que a pessoa mudar fica guardado no navegador. Tocar fora do painel fecha os ajustes. No mesmo painel dá para gravar um vídeo.
+O botão de controles abre os quadros por segundo, gráficos, efeitos, definição, volume, velocidade e densidade de elementos. Tudo começa no automático, e o que a pessoa mudar fica guardado no navegador. Tocar fora do painel fecha os ajustes. No mesmo painel dá para gravar um vídeo.
 
 O automático não é um pacote pronto: é uma escada (`autopilot.ts`) que o teste da abertura sobe ou desce até caber em 60 quadros por segundo. A prioridade é, do que mais se protege ao que cede primeiro:
 
 1. **Nitidez:** resolução cheia e bordas lisas. Só cai se, com todo o resto no mínimo, o show não passar de 28 quadros por segundo, e volta se a perda não deixar o show mais rápido.
 2. **Música:** nunca é reduzida.
-3. **Densidade:** menos objetos e personagens.
-4. **Gráficos:** os níveis da tabela.
+3. **Gráficos e efeitos:** os níveis da tabela, cedendo um efeito de cada vez (cinema, reflexos, sombras) antes de descer de nível.
+4. **Densidade:** já começa baixa, para sobrar placa de vídeo para a beleza, e é a primeira a cair.
 
 O teste começa pelo palpite de uma medição rápida da placa (`benchmark.ts` e `graphics.ts`), e o console mostra o que foi escolhido. TV e celular seguem a mesma regra dos outros aparelhos.
 
-| Gráficos | Bloom e HDR | Sombras | Verniz | Reflexos | Holofotes |
-| -------- | ----------- | ------- | ------ | -------- | --------- |
-| Mínimo   | não         | não     | não    | não      | 0         |
-| Baixo    | não         | não     | não    | não      | 1         |
-| Médio    | sim         | sim     | sim    | não      | 2         |
-| Alto     | sim         | sim     | sim    | sim      | 3         |
-| Ultra    | sim         | sim     | sim    | sim      | 4         |
+| Gráficos    | Bloom e HDR | Sombras | Verniz | Reflexos | Holofotes |
+| ----------- | ----------- | ------- | ------ | -------- | --------- |
+| Mínimo (2D) | não         | não     | não    | não      | chapados  |
+| Baixo       | não         | não     | não    | não      | 1         |
+| Médio       | sim         | sim     | sim    | não      | 2         |
+| Alto        | sim         | sim     | sim    | sim      | 3         |
+| Ultra       | sim         | sim     | sim    | sim      | 4         |
+
+Holofotes, sombras, bloom, reflexos, texturas realistas e cinema também ligam e desligam um a um, em qualquer nível que não seja o 2D. O que a pessoa não mexe segue o padrão do nível.
 
 A **definição** é separada dos efeitos: **Alta** usa a resolução cheia da tela (até 4K), suaviza as bordas em qualquer nível e nunca perde resolução; **Baixa** desenha com 60% da resolução e sem antisserrilhado; **Auto** é como a alta, com a exceção acima.
 
@@ -78,7 +85,7 @@ O código fica em `src/app/video`:
 
 Precisa de um navegador com WebCodecs e H.264, como Chrome, Edge ou Brave; nos outros e nas TVs, a opção não aparece. Onde o navegador não faz AAC, como no Linux, o som sai em Opus.
 
-Para uma parte se mexer, prenda-a com `rig` no ponto e no eixo da articulação, depois de posicionar a peça. Para criar um personagem, acrescente um item na lista da categoria dele e a cor dele em `tones.ts` (o teste diz o valor), com o material em `surface`, dentro de uma esfera de raio 100; `made` dá a uma peça um material diferente do resto, e `trim` é o das peças sem material próprio; `family` junta as versões da mesma coisa. Para criar um objeto, acrescente um item em `TOY_CATALOG`, com pelo menos três modelos. Para criar um acessório, acrescente um item em `HATS`, `EYEWEAR`, `CLIPS` ou `NECKWEAR`; o lugar dele em cada personagem é calculado pela malha. Para criar um passo, acrescente uma função em `MOVES` que comece e termine com o personagem em pé e parado, e diga em `MOVE_ENERGY` quanto ele agita a tela. Para criar um estilo de música, acrescente um item em `GENRES`; com `club`, ele ganha subida e refrão.
+Para uma parte se mexer, prenda-a com `rig` no ponto e no eixo da articulação, depois de posicionar a peça. Para criar um personagem, acrescente um item na lista da categoria dele e a cor dele em `tones.ts` (o teste diz o valor), com o material em `surface`, dentro de uma esfera de raio 100; `made` dá a uma peça um material diferente do resto, e `trim` é o das peças sem material próprio; `family` junta as versões da mesma coisa. Para criar um objeto, acrescente um item em `TOY_CATALOG`, com pelo menos três modelos. Para criar um acessório, acrescente um item em `HATS`, `EYEWEAR`, `CLIPS` ou `NECKWEAR`; o lugar dele em cada personagem é calculado pela malha. Para criar um passo, acrescente uma função em `MOVES` que comece e termine com o personagem em pé e parado, e diga em `MOVE_ENERGY` quanto ele agita a tela. Para criar um número, acrescente o personagem em `TRICKS`, em `tricks.ts`. Para criar um estilo de música, acrescente um item em `GENRES`; com `club`, ele ganha subida e refrão, e com `dance`, toca só naquela dança.
 
 ## Desenvolvimento
 

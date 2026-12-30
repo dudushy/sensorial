@@ -46,6 +46,9 @@ export const FOLIAGE: Skin = {
 
 const VERTEX = `
 varying vec3 vSkin;
+/** Quanto a peça conserva a própria cor. Sem o atributo, vale zero: gira com o corpo. */
+attribute float steady;
+varying float vTurning;
 `;
 
 const CINEMATIC_VERTEX = `
@@ -65,6 +68,7 @@ ${SURFACE_SHADER}
 
 const FRAGMENT = `
 varying vec3 vSkin;
+varying float vTurning;
 uniform mat3 normalMatrix;
 uniform float uHue, uFuzz, uDew, uWet;
 uniform vec4 uRipple;
@@ -187,8 +191,9 @@ vec3 skinColor(vec3 color) {
   #endif
   // Giro de matiz em torno do eixo dos cinzas (fórmula de Rodrigues).
   vec3 gray = vec3(0.57735);
-  color = color * cos(uHue) + cross(gray, color) * sin(uHue)
-    + gray * dot(gray, color) * (1.0 - cos(uHue));
+  float turning = uHue * vTurning;
+  color = color * cos(turning) + cross(gray, color) * sin(turning)
+    + gray * dot(gray, color) * (1.0 - cos(turning));
   return clamp(color, 0.0, 1.0);
 }
 `;
@@ -201,7 +206,7 @@ export const trimSkin = (surface: Surface = 'plastic'): Skin => ({
 });
 
 /** `clearcoat` é o verniz com reflexos nítidos; `economy`, a versão para TV. */
-export type SkinGraphics = Pick<Graphics, 'clearcoat' | 'economy' | 'cinematic'>;
+export type SkinGraphics = Pick<Graphics, 'clearcoat' | 'economy' | 'textures'>;
 
 interface SkinOptions {
   /** Giro de matiz, em graus. */
@@ -273,7 +278,7 @@ export function skinMaterial(
         clearcoatRoughness: 0.1,
       })
     : new MeshStandardMaterial(base);
-  const cinematic = !!graphics?.cinematic;
+  const cinematic = !!graphics?.textures;
   const { surface = 'plastic' } = skin;
   const uSurface = { value: SURFACES.indexOf(surface) };
   if (cinematic && surface === 'metal') {
@@ -294,6 +299,7 @@ export function skinMaterial(
         'vec3 transformed = motionPosition;',
         `vec3 transformed = motionPosition;
         vSkin = position;
+        vTurning = 1.0 - steady;
         ${cinematic ? 'vSkinNormal = normal; vMatter = matter;' : ''}`,
       );
     shader.fragmentShader = shader.fragmentShader

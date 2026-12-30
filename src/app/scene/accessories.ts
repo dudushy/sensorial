@@ -1,4 +1,12 @@
-import { BufferGeometry, Color, Path, Shape, TorusGeometry } from 'three';
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  Path,
+  SRGBColorSpace,
+  Shape,
+  TorusGeometry,
+} from 'three';
 import { Random } from '../show/random';
 import {
   Paint,
@@ -23,6 +31,7 @@ const { PI, abs, cos, sin } = Math;
 
 /** Cor de partida; cada personagem gira o matiz para a cor do próprio enfeite. */
 const BASE = '#ff3d6e';
+const BASE_HUE = 345;
 const LIGHT = '#ff9db5';
 
 export function starShape(radius: number): Shape {
@@ -231,6 +240,16 @@ const HATS = {
     ),
   flowerCrown: () =>
     join(
+      // Ramo que segura as flores.
+      tube(
+        Array.from({ length: 33 }, (_, index): Point => {
+          const angle = (index / 32) * PI * 2;
+          return [sin(angle) * 29, 4, cos(angle) * 29];
+        }),
+        2.4,
+        '#6fbf5a',
+        48,
+      ),
       ...Array.from({ length: 8 }, (_, index) => {
         const angle = (index / 8) * PI * 2;
         const color = [LIGHT, '#ffffff', GOLD][index % 3];
@@ -375,16 +394,26 @@ export interface Piece {
 }
 export type Outfit = Partial<Record<Slot, Piece>>;
 
-/** Cores próprias: palha e ouro não mudam de matiz. */
-const TRUE_COLORS: Accessory[] = ['crown', 'strawHat', 'medal'];
+/**
+ * Distância, na roda de cores, entre o personagem e o que ele veste: vizinhas, em triângulo ou
+ * opostas. A mesma cor sumiria no corpo, e qualquer outra briga com ela.
+ */
+const HARMONIES = [35, -35, 120, -120, 150, -150, 180];
 
-/** Combinação de acessórios: de nada a tudo ao mesmo tempo. */
-export function createOutfit(random: Random): Outfit {
+/**
+ * Combinação de acessórios: de nada a tudo ao mesmo tempo. A paleta é uma só por personagem, e
+ * sai da cor dele. Em quem é branco, cinza ou preto (`null`), qualquer cor combina.
+ */
+export function createOutfit(random: Random, hue: number | null): Outfit {
   const outfit: Outfit = {};
+  const main = hue === null ? random.range(0, 360) : hue + random.pick(HARMONIES);
   const wear = (slot: Slot, chance: number) => {
     if (!random.chance(chance)) return;
-    const kind = random.pick(ACCESSORIES[slot]);
-    outfit[slot] = { kind, hue: TRUE_COLORS.includes(kind) ? 0 : random.range(0, 360) };
+    const target = main + random.range(-9, 9);
+    outfit[slot] = {
+      kind: random.pick(ACCESSORIES[slot]),
+      hue: (((target - BASE_HUE) % 360) + 360) % 360,
+    };
   };
   wear('hat', 0.42);
   wear('eyes', 0.36);
@@ -408,17 +437,67 @@ export function accessorySkin(kind: Accessory): Skin {
   return { surface: CLOTHES.includes(kind) ? 'fabric' : 'plastic', roughness: 0.32 };
 }
 
-const cache = new Map<Accessory, BufferGeometry>();
+/** Ouro e palha têm cor própria: só o resto da peça muda de matiz. */
+function keepGold(geometry: BufferGeometry): void {
+  const colors = geometry.getAttribute('color');
+  const steady = new Float32Array(colors.count);
+  const color = new Color();
+  const hsl = { h: 0, s: 0, l: 0 };
+  for (let index = 0; index < colors.count; index++) {
+    const { h } = color.fromBufferAttribute(colors, index).getHSL(hsl, SRGBColorSpace);
+    if (h > 0.09 && h < 0.16) steady[index] = 1;
+  }
+  geometry.setAttribute('steady', new BufferAttribute(steady, 1));
+}
+
+/** Metade da largura de uma armação comum. */
+const TEMPLE = 49;
+
+/** Curva a armação em volta do rosto e põe as hastes. */
+function wrapped(kind: Accessory, wrap: number): BufferGeometry {
+  const front = BUILDERS[kind]();
+  const position = front.getAttribute('position');
+  for (let index = 0; index < position.count; index++) {
+    const along = Math.min(1.2, abs(position.getX(index)) / TEMPLE);
+    position.setZ(index, position.getZ(index) - wrap * along * along);
+  }
+  if (kind === 'monocle') return front;
+  // As hastes nascem na ponta da armação, seja redonda ou de estrela.
+  let [edge, depth] = [0, 0];
+  for (let index = 0; index < position.count; index++) {
+    if (abs(position.getY(index) - 4) > 5 || position.getX(index) <= edge) continue;
+    [edge, depth] = [position.getX(index), position.getZ(index)];
+  }
+  const temples = [-1, 1].map((side) =>
+    tube(
+      [
+        [side * (edge - 1.5), 4, depth],
+        [side * (edge + 1), 4, depth - 18],
+        [side * (edge - 5), 0, depth - 46],
+      ],
+      2.2,
+      BASE,
+      8,
+    ),
+  );
+  return join(front, ...temples);
+}
+
+const cache = new Map<string, BufferGeometry>();
 
 export function clearAccessories(): void {
   for (const geometry of cache.values()) geometry.dispose();
   cache.clear();
 }
 
-export function accessoryGeometry(accessory: Accessory): BufferGeometry {
-  let geometry = cache.get(accessory);
+/** `wrap` é a curva dos óculos: quanto as pontas da armação vão para trás. */
+export function accessoryGeometry(accessory: Accessory, wrap = 0): BufferGeometry {
+  const key = `${accessory} ${wrap}`;
+  let geometry = cache.get(key);
   if (!geometry) {
-    cache.set(accessory, (geometry = BUILDERS[accessory]()));
+    geometry = accessory in EYEWEAR ? wrapped(accessory, wrap) : BUILDERS[accessory]();
+    cache.set(key, geometry);
+    keepGold(geometry);
     bakeOcclusion([geometry], occlusionDirections() / 2);
   }
   return geometry;

@@ -38,12 +38,26 @@ export const LIMBS = {
   /** Pescoço, tromba e outras partes compridas. */
   sway: { rate: 0.25, delay: 0.8, loose: 0.16, eager: 0.4 },
   jaw: { rate: 0.5, delay: 0, loose: 0, eager: 0.3 },
+  /** Braço e antebraço: quem os mexe é a coreografia, em `uArms`. */
+  arm: { rate: 1, delay: 0, loose: 0.07, eager: 0.5 },
+  hand: { rate: 1, delay: 0, loose: 0.1, eager: 0.5 },
+  /** Baqueta, que bate no tempo da música, e arco de violino, que vai e vem. */
+  strike: { rate: 1, delay: 0, loose: 0, eager: 0.4 },
+  glide: { rate: 0.5, delay: 0, loose: 0, eager: 0.5 },
+  /** Partes do número de cada um (`tricks.ts`): param no lugar quando ele acaba. */
+  open: { rate: 0, delay: 0, loose: 0, eager: 0 },
+  lift: { rate: 0, delay: 0, loose: 0, eager: 0 },
+  whirl: { rate: 0, delay: 0, loose: 0, eager: 0 },
+  beat: { rate: 0, delay: 0, loose: 0, eager: 0 },
+  press: { rate: 0, delay: 0, loose: 0, eager: 0 },
 } satisfies Record<string, LimbMotion>;
 export type Limb = keyof typeof LIMBS;
 export const LIMB_NAMES = Object.keys(LIMBS) as Limb[];
 
 /** Zero e um querem dizer "parado": são os valores de quem não tem o atributo. */
-const FIRST_LIMB = 2;
+export const FIRST_LIMB = 2;
+/** Número da primeira parte que só se mexe no número de cada um. */
+export const FIRST_TRICK = LIMB_NAMES.indexOf('open') + FIRST_LIMB;
 
 /** Atributos das articulações, da mais perto da ponta para a mais perto do corpo. */
 const LEVELS = [
@@ -87,6 +101,93 @@ export function rig(
   geometry.setAttribute(level[0], new BufferAttribute(joints, 4));
   geometry.setAttribute(level[1], new BufferAttribute(swings, 4));
   return geometry;
+}
+
+/** Abre até `axis`, segura e fecha: casca, tampa. Com `length`, dobra em vez de girar inteira. */
+export const opened = (
+  geometry: BufferGeometry,
+  at: Point,
+  axis: Point,
+  length?: number,
+  phase = 0,
+) => rig(geometry, 'open', { at, axis, phase, length });
+/** Sai do lugar, segura e volta: camada, argola. `phase` diz a ordem. */
+export const lifted = (geometry: BufferGeometry, by: Point, phase = 0) =>
+  rig(geometry, 'lift', { at: [0, 0, 0], axis: by, phase });
+/** Dá voltas inteiras: roda, papel de bala. */
+export const whirled = (geometry: BufferGeometry, at: Point, turns: Point, phase = 0) =>
+  rig(geometry, 'whirl', {
+    at,
+    axis: turns.map((turn) => turn * Math.PI * 2) as Point,
+    phase,
+  });
+/** Bate no tempo da música: baqueta, badalo. */
+export const beaten = (
+  geometry: BufferGeometry,
+  at: Point,
+  axis: Point,
+  phase = 0,
+  length?: number,
+) => rig(geometry, 'beat', { at, axis, phase, length });
+/** Pula ou afunda no tempo da música: tecla, pipoca. */
+export const pressed = (geometry: BufferGeometry, by: Point, phase = 0) =>
+  rig(geometry, 'press', { at: [0, 0, 0], axis: by, phase });
+
+/** Junta do número de cada um no vértice mais perto do ponto: quem está em cima vai junto. */
+/** Se a malha tem braços: sem eles, o gesto da dança não muda nada. */
+export const hasArms = (geometry: BufferGeometry): boolean => {
+  const arm = LIMB_NAMES.indexOf('arm') + FIRST_LIMB;
+  return LEVELS.some(([, swing]) => {
+    const swings = geometry.getAttribute(swing) as BufferAttribute | undefined;
+    if (!swings) return false;
+    for (let index = 0; index < swings.count; index++) {
+      if (Math.floor(swings.getW(index)) === arm) return true;
+    }
+    return false;
+  });
+};
+
+export function trickNear(
+  parts: BufferGeometry[],
+  x: number,
+  y: number,
+  z: number,
+): { root: number[]; way: number[] } | null {
+  let nearest = Infinity;
+  let found: { root: number[]; way: number[] } | null = null;
+  for (const part of parts) {
+    const { array, count } = part.getAttribute('position');
+    const joints = LEVELS.map((level) => level.map((name) => part.getAttribute(name)?.array));
+    for (let index = 0; index < count; index++) {
+      const at = index * 3;
+      const distance = (array[at] - x) ** 2 + (array[at + 1] - y) ** 2 + (array[at + 2] - z) ** 2;
+      if (distance >= nearest) continue;
+      nearest = distance;
+      const level = joints.find(([, swing]) => swing && swing[index * 4 + 3] >= FIRST_TRICK);
+      const [root, way] = (level ?? []).map((values) =>
+        Array.from({ length: 4 }, (_, axis) => values[index * 4 + axis]),
+      );
+      found = root ? { root, way } : null;
+    }
+  }
+  return found;
+}
+
+/** Prende a malha inteira à mesma junta. */
+export function follow(
+  geometry: BufferGeometry,
+  joint: { root: number[]; way: number[] } | null,
+): void {
+  if (!joint) return;
+  const { count } = geometry.getAttribute('position');
+  for (const [name, values] of [
+    ['joint', joint.root],
+    ['swing', joint.way],
+  ] as const) {
+    const all = new Float32Array(count * 4);
+    for (let index = 0; index < count; index++) all.set(values, index * 4);
+    geometry.setAttribute(name, new BufferAttribute(all, 4));
+  }
 }
 
 /** Dá juntas vazias a quem não tem, para as peças poderem ser unidas. */

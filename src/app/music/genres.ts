@@ -1,5 +1,7 @@
 import type { Club } from './club';
+import type { DanceStyle } from '../show/score';
 import type { Backing, Instrument, Lead } from './composer';
+import { LIVELY, STAGE_DANCES } from './dances';
 
 /** Nota do acompanhamento: [batida, voz do acorde, movimento mínimo para entrar]. */
 type Strum = [beat: number, voice: number, from?: number];
@@ -17,6 +19,8 @@ export type Drum = [
 /** Jeito de tocar uma música, do mais calmo ao mais animado. */
 export interface Genre {
   name: string;
+  /** Dança para a qual foi escrito; sem isto, serve para a festa. */
+  dance?: DanceStyle;
   /** Movimento da tela que combina com ele, de 0 a 1. */
   energy: number;
   /** Onde cai a segunda metade da batida: 0,5 é reto, 0,67 balança. */
@@ -85,6 +89,8 @@ const arpeggio = (step: number, from = 0): Strum[] =>
   ]);
 
 export const GENRES: Genre[] = [
+  ...LIVELY,
+  ...STAGE_DANCES,
   {
     name: 'lullaby',
     energy: 0.08,
@@ -140,7 +146,7 @@ export const GENRES: Genre[] = [
       [0, 2, 0],
       [2, 1.5, 2, 0.2],
     ],
-    drums: [['shaker', OFFBEATS, 69, 0.016, 0.3]],
+    drums: [['shaker', OFFBEATS, 69, 0.016, 0.36]],
     pad: 0.035,
   },
   {
@@ -273,8 +279,9 @@ export const GENRES: Genre[] = [
       [3, 0.6, 2],
     ],
     drums: [
-      ['drum', [0, 2], 43, 0.16, 0.4],
-      ['clap', [1, 3], 69, 0.045, 0.55],
+      ['kick', [0, 2], 45, 0.19, 0.25],
+      ['snare', [1, 3, 3.5], 57, 0.08, 0.3],
+      ['clap', [1, 3], 69, 0.055, 0.55],
       ['shaker', [...EIGHTHS, 3.75], 69, 0.022, 0.6],
     ],
     pad: 0.012,
@@ -305,10 +312,11 @@ export const GENRES: Genre[] = [
       [2.75, 0.5, 2],
     ],
     drums: [
-      ['drum', [0, 0.75, 2, 2.75], 43, 0.16, 0.35],
+      ['kick', [0, 0.75, 2, 2.75], 45, 0.2, 0.2],
+      ['snare', [1.5, 3.5], 57, 0.06, 0.35],
       ['triangle', EIGHTHS, 100, 0.012, 0.45],
       ['shaker', SIXTEENTHS, 69, 0.016, 0.65],
-      ['clap', [1, 3], 69, 0.04, 0.8],
+      ['clap', [1, 3], 69, 0.06, 0.6],
     ],
     pad: 0.012,
   },
@@ -342,8 +350,10 @@ export const GENRES: Genre[] = [
       [3, 0.9, 2],
     ],
     drums: [
-      ['drum', [1, 3], 43, 0.18, 0.35],
-      ['shaker', SIXTEENTHS, 69, 0.02, 0.45],
+      ['kick', [0, 0.75, 1, 2, 2.75, 3], 45, 0.15, 0.2],
+      ['drum', [1, 3], 43, 0.22, 0.25],
+      ['snare', [0.5, 1.25, 1.75, 2.5, 3.25, 3.75], 57, 0.05, 0.4],
+      ['shaker', SIXTEENTHS, 69, 0.03, 0.35],
       ['woodblock', [0, 0.75, 1.25, 1.75, 2.5, 3, 3.5], 81, 0.035, 0.6],
       ['triangle', [0.5, 1.5, 2.5, 3.5], 100, 0.01, 0.8],
     ],
@@ -391,9 +401,10 @@ export const GENRES: Genre[] = [
       [3.5, 0.4, 2],
     ],
     drums: [
-      ['drum', [0, 1, 2, 3], 43, 0.17, 0.35],
-      ['shaker', OFFBEATS, 69, 0.03, 0.45],
-      ['clap', [1, 3], 69, 0.055, 0.6],
+      ['kick', [0, 1, 2, 3], 45, 0.21, 0.15],
+      ['snare', [1, 3], 57, 0.09, 0.3],
+      ['openHat', OFFBEATS, 96, 0.026, 0.4],
+      ['clap', [1, 3], 69, 0.06, 0.55],
       ['triangle', OFFBEATS, 100, 0.01, 0.85],
     ],
     pad: 0.015,

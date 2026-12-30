@@ -15,11 +15,13 @@ import {
   Texture,
   Vector2,
 } from 'three';
+import { LightPlan, lampAt } from '../show/direction';
 import { Random } from '../show/random';
 import { contrastingHue } from './colors';
 import { sliceDepth } from './depth';
 import { dustMotes } from './dust';
-import { smooth } from './moves';
+import { smooth } from './easing';
+import type { Pool } from './floor';
 import { SKIN_NOISE } from './noise';
 
 /** Acende e apaga devagar: nada de piscar na frente de criança. */
@@ -38,10 +40,33 @@ const GHOSTS = [
   [1.7, 0.06, 0.35],
 ] as const;
 
+/** O que a coreografia pede das luzes neste instante. */
+export interface LightCue {
+  /** Quanto elas seguem a dança, de 0 a 1; no resto, passeia só uma. */
+  share: number;
+  plan: LightPlan;
+  beat: number;
+  /** Brilho do tempo forte, de 0 a 1. */
+  accent: number;
+}
+
+/** Em quanto tempo o holofote chega ao lugar novo e troca de cor. */
+const GLIDE_SECONDS = 0.5;
+const RECOLOR_SECONDS = 1.4;
+/** De quantas em quantas batidas as cores mudam. */
+const COLOR_BEATS = 32;
+/** Quanto o tempo forte aumenta a luz: acompanha a batida sem piscar. */
+const ACCENT = 0.16;
+/** Raio do holofote na dança, em menores lados da tela. */
+const SHOW_RADIUS = 0.38;
+const LONGEST_STEP_SECONDS = 0.25;
+
 interface Lamp {
   light: SpotLight;
   beam: Mesh<PlaneGeometry, ShaderMaterial>;
   color: Color;
+  /** A cor dele nas partes calmas. */
+  idleColor: Color;
   /** Matiz, em graus. */
   hue: number;
   /** Posições de 0 a 1 na tela. */
@@ -53,6 +78,8 @@ interface Lamp {
   drift: number;
   onAt: number;
   offAt: number;
+  /** Onde ele está de verdade, a caminho do lugar pedido. */
+  now: { from: number; x: number; y: number; radius: number; power: number };
 }
 
 const beamMaterial = (foggy: boolean) =>
@@ -162,6 +189,14 @@ export class StageLights {
   /** Holofote mais forte, para os raios de luz: posição de 0 a 1 na tela e cor. */
   readonly sun = { at: new Vector2(0.5, 1), color: new Color(0) };
   private readonly dust?: ReturnType<typeof dustMotes>;
+  /** Onde cada holofote bate no chão. */
+  readonly pools: Pool[] = [];
+  /** Quanto o chão está em cena, de 0 a 1: os fachos descem até ele. */
+  ground = 0;
+  /** Altura do chão, do centro da tela para cima. */
+  floorHeight = 0;
+  private readonly wanted = new Color();
+  private last = NaN;
   /** Tudo aceso: o teste da abertura mede o momento mais pesado do show. */
   rehearsing = false;
 
@@ -196,10 +231,12 @@ export class StageLights {
       sliceDepth(beam, () => 0);
       this.back.add(beam);
       scene.add(light, light.target);
-      const lamp = { light, beam, color: new Color() } as Lamp;
-      // A primeira acende logo no começo; as outras, aos poucos.
-      this.aim(lamp, index * 9 + 1);
+      const lamp = { light, beam, color: new Color(), idleColor: new Color() } as Lamp;
+      this.aim(lamp, 1);
+      lamp.now = { from: lamp.from, x: lamp.x, y: lamp.y, radius: lamp.radius, power: 0 };
+      lamp.color.copy(lamp.idleColor);
       this.lamps.push(lamp);
+      this.pools.push({ x: 0, radius: 1, color: lamp.color, power: 0 });
     }
 
     this.flares = new InstancedMesh(this.quad, lensMaterial(true), count);
@@ -221,8 +258,14 @@ export class StageLights {
     return 1 - 0.28 * this.brightest;
   }
 
-  update(seconds: number, width: number, height: number, calm: boolean): void {
+  update(seconds: number, width: number, height: number, calm: boolean, cue: LightCue): void {
     const unit = Math.min(width, height);
+    const jump = Number.isNaN(this.last);
+    const elapsed = jump ? 0 : Math.min(LONGEST_STEP_SECONDS, Math.max(0, seconds - this.last));
+    this.last = seconds;
+    const glide = jump ? 1 : 1 - Math.exp(-elapsed / GLIDE_SECONDS);
+    const recolor = jump ? 1 : 1 - Math.exp(-elapsed / RECOLOR_SECONDS);
+    const { share, plan, beat, accent } = cue;
     this.brightest = 0;
     this.sun.color.setScalar(0);
     this.dust?.update(seconds, width, height);
@@ -230,16 +273,42 @@ export class StageLights {
       if (seconds > lamp.offAt + FADE_SECONDS) {
         this.aim(lamp, seconds + this.random.range(...OFF_SECONDS));
       }
+      // Na parte calma, um só passeia; na dança, cada um tem o seu lugar no desenho.
+      const idle = index
+        ? 0
+        : 0.8 *
+          smooth((seconds - lamp.onAt) / FADE_SECONDS) *
+          (1 - smooth((seconds - lamp.offAt) / FADE_SECONDS));
+      const place = lampAt(plan, calm ? 0 : beat, index, this.lamps.length);
+      const blend = (low: number, high: number) => low + (high - low) * share;
+      const { now } = lamp;
+      const approach = (key: keyof Lamp['now'], target: number) =>
+        (now[key] += (target - now[key]) * glide);
+      approach('x', blend(lamp.x, place.x));
+      approach('y', blend(lamp.y, 0.52));
+      approach('from', blend(lamp.from, place.from));
+      approach('radius', blend(lamp.radius, SHOW_RADIUS));
+      approach('power', blend(idle, place.power));
+      // As cores giram juntas pelo arco-íris, sempre distantes umas das outras.
+      const turn = Math.floor(beat / COLOR_BEATS) * 0.382 + index / this.lamps.length;
+      this.wanted.setHSL(((turn % 1) + 1) % 1, 0.9, 0.65).lerp(lamp.idleColor, 1 - share);
+      lamp.color.lerp(this.wanted, recolor);
       const power = this.rehearsing
         ? 1
-        : smooth((seconds - lamp.onAt) / FADE_SECONDS) *
-          (1 - smooth((seconds - lamp.offAt) / FADE_SECONDS));
+        : now.power < 0.004
+          ? 0
+          : now.power * (1 + ACCENT * accent * share);
       if (power > this.brightest) {
         this.brightest = power;
-        this.sun.at.set(lamp.from, 0.99);
+        this.sun.at.set(now.from, 0.99);
         this.sun.color.copy(lamp.color).multiplyScalar(power);
       }
-      this.placeLamp(lamp, power, seconds, width, height, calm);
+      this.placeLamp(lamp, power, seconds, width, height, calm ? 0 : 1 - share);
+      Object.assign(this.pools[index], {
+        x: lamp.light.target.position.x,
+        radius: unit * now.radius,
+        power,
+      });
       this.placeLens(lamp, index, power, unit, width, height);
     });
     for (const mesh of [this.flares, this.ghosts]) {
@@ -306,7 +375,7 @@ export class StageLights {
     // Cada holofote de uma cor bem diferente das outras.
     const others = this.lamps.filter((other) => other !== lamp).map(({ hue }) => hue);
     lamp.hue = contrastingHue(random, others);
-    lamp.color.setHSL(lamp.hue / 360, 0.9, random.range(0.6, 0.7));
+    lamp.idleColor.setHSL(lamp.hue / 360, 0.9, random.range(0.6, 0.7));
   }
 
   private placeLamp(
@@ -315,13 +384,17 @@ export class StageLights {
     seconds: number,
     width: number,
     height: number,
-    calm: boolean,
+    /** Quanto ele passeia sozinho, de 0 a 1. */
+    roaming: number,
   ): void {
-    const { light, beam, color, from, x, y, radius, drift } = lamp;
+    const { light, beam, color, drift } = lamp;
+    const { from, x, y, radius } = lamp.now;
     const unit = Math.min(width, height);
-    const wander = calm ? 0 : unit * 0.09;
+    const wander = unit * 0.09 * roaming;
     const targetX = (x - 0.5) * width + wander * Math.sin(seconds * 0.17 + drift);
-    const targetY = (0.5 - y) * height + wander * Math.sin(seconds * 0.13 + drift * 2);
+    const floating = (0.5 - y) * height + wander * Math.sin(seconds * 0.13 + drift * 2);
+    const standing = this.floorHeight + height * 0.12;
+    const targetY = floating + (standing - floating) * this.ground;
     const lampX = (from - 0.5) * width;
 
     light.position.set(lampX, height / 2 + unit * 0.3, unit * 1.2);
@@ -344,7 +417,7 @@ export class StageLights {
   }
 
   private placeLens(
-    { from, color }: Lamp,
+    { now: { from }, color }: Lamp,
     index: number,
     power: number,
     unit: number,

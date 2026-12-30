@@ -9,6 +9,9 @@ export interface Spot {
   y: number;
   size: number;
   room: Room;
+  /** No palco: para onde olha, em radianos, e a profundidade, de 0 (beira) a 1 (fundo). */
+  yaw?: number;
+  depth?: number;
 }
 
 interface Vector {
@@ -18,6 +21,14 @@ interface Vector {
 
 export interface Formation {
   count: number;
+  /** De pé no chão do palco, e não flutuando. */
+  grounded?: boolean;
+  /** Lugares seguidos formam casais, que dançam espelhados. */
+  paired?: boolean;
+  /** Quem tem destaque o tempo todo. */
+  lead?: number;
+  /** De quem é a vez de dançar sozinho; -1 quando é de todos. */
+  soloistAt?: (beat: number) => number;
   /**
    * `wrapBeat` é o instante usado para decidir a volta das filas que atravessam a tela.
    * Congelado durante uma transição, impede que o personagem salte de um lado para o outro.

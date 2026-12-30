@@ -14,7 +14,7 @@ describe('Plano do vídeo', () => {
         expect(timeline.secondsAt(last.startBeat + last.beats)).toBeCloseTo(plan.fadeFrom, 6);
         for (const { secondsPerBeat } of last.acts) {
           expect(60 / secondsPerBeat).toBeGreaterThan(46);
-          expect(60 / secondsPerBeat).toBeLessThan(98);
+          expect(60 / secondsPerBeat).toBeLessThan(145);
         }
       }
     });
@@ -27,7 +27,7 @@ describe('Plano do vídeo', () => {
         const timeline = timelineOf(plan);
         const last = timeline.sceneAt(timeline.beatAt(plan.fadeFrom - 1));
         const { acts } = timeline.sceneAt(last.startBeat + last.beats);
-        expect(60 / acts[0].secondsPerBeat).toBeLessThan(98);
+        expect(60 / acts[0].secondsPerBeat).toBeLessThan(130);
       }
     }
   });

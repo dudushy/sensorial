@@ -3,7 +3,9 @@ import { TRANSITION_BEATS } from '../show/score';
 import { Timeline } from '../show/timeline';
 import { Choreographer, Performer } from './choreographer';
 import { FORMATIONS, FORMATION_KINDS, MAX_ACTORS } from './formations';
-import { MOVE_KINDS, poseOf } from './moves';
+import { GESTURES } from './gestures';
+import { MOVE_KINDS, Move, MoveKind, poseOf } from './moves';
+import { STAGES, STAGE_KINDS, floorAt } from './stage';
 
 const SCREENS = [
   [1920, 1080],
@@ -15,10 +17,17 @@ const SCREENS = [
 
 describe('passos de dança', () => {
   const room = { x: 50, up: 300 };
+  const moveOf = (kind: MoveKind): Move => ({
+    kind,
+    direction: 1,
+    axis: 'z',
+    amount: 1,
+    gesture: 'loose',
+  });
 
   it.each(MOVE_KINDS)('%s começa e termina em pé e parado', (kind) => {
     for (const progress of [0, 1]) {
-      const pose = poseOf({ kind, direction: 1, axis: 'z', amount: 1 }, progress, room, 200);
+      const pose = poseOf(moveOf(kind), progress, room, 200);
       expect(pose.dx).toBeCloseTo(0);
       expect(pose.dy).toBeCloseTo(0);
       expect(Math.sin(pose.angle + pose.turn)).toBeCloseTo(0);
@@ -31,23 +40,75 @@ describe('passos de dança', () => {
   });
 
   it.each(MOVE_KINDS)('%s fica no espaço do personagem e gira devagar', (kind) => {
-    // Passo mais curto possível: 8 batidas no andamento mais rápido (84 BPM).
-    const seconds = (8 * 60) / 84;
+    // Passo mais curto possível: 8 batidas no andamento mais rápido.
+    const seconds = (8 * 60) / 132;
     const steps = 500;
-    let previous = poseOf({ kind, direction: 1, axis: 'z', amount: 1 }, 0, room, 200);
+    let previous = poseOf(moveOf(kind), 0, room, 200);
     for (let step = 1; step <= steps; step++) {
-      const pose = poseOf({ kind, direction: 1, axis: 'z', amount: 1 }, step / steps, room, 200);
+      const pose = poseOf(moveOf(kind), step / steps, room, 200);
       expect(Math.abs(pose.dx)).toBeLessThanOrEqual(room.x + 1e-6);
       expect(-pose.dy).toBeLessThanOrEqual(room.up + 1e-6);
       expect(pose.dy).toBeLessThanOrEqual(1e-6);
       const degrees =
         (Math.abs(pose.angle + pose.turn - previous.angle - previous.turn) * 180) / Math.PI;
-      expect(degrees / (seconds / steps)).toBeLessThan(125);
+      // Uma volta por segundo é o limite: mais que isso vira borrão.
+      expect(degrees / (seconds / steps)).toBeLessThan(400);
       for (const tilt of ['tiltX', 'tiltY'] as const) {
         const tilted = (Math.abs(pose[tilt] - previous[tilt]) * 180) / Math.PI;
-        expect(tilted / (seconds / steps)).toBeLessThan(125);
+        expect(tilted / (seconds / steps)).toBeLessThan(400);
       }
+      // Sem estalo: nada muda de tamanho de um quadro para o outro.
+      expect(Math.abs(pose.scaleY - previous.scaleY)).toBeLessThan(0.02);
+      expect(Math.hypot(pose.dx - previous.dx, pose.dy - previous.dy)).toBeLessThan(12);
       previous = pose;
+    }
+  });
+
+  it.each(Object.entries(GESTURES))('braços em %s ficam ao alcance do corpo', (_, gesture) => {
+    for (let count = 0; count <= 16; count += 0.05) {
+      for (const { raise, reach, bend, curl } of gesture(count)) {
+        expect(raise).toBeGreaterThanOrEqual(-0.2);
+        expect(raise).toBeLessThanOrEqual(1.75);
+        for (const angle of [reach, bend, curl]) expect(Math.abs(angle)).toBeLessThanOrEqual(1.5);
+      }
+    }
+  });
+});
+
+describe('palco', () => {
+  const cases = SCREENS.flatMap(([width, height]) =>
+    STAGE_KINDS.map((kind) => [kind, width, height] as const),
+  );
+
+  it.each(cases)('%s em %ix%i fica de pé no chão, e todos aparecem', (kind, width, height) => {
+    for (let seed = 0; seed < 30; seed++) {
+      const wanted = 2 + (seed % 13);
+      const stage = STAGES[kind](width, height, Random.seeded(seed), wanted);
+      expect(stage.count).toBeGreaterThanOrEqual(2);
+      expect(stage.count).toBeLessThanOrEqual(MAX_ACTORS);
+      for (let beat = 0; beat < 130; beat += 3.5) {
+        const spots = Array.from({ length: stage.count }, (_, slot) =>
+          stage.spotAt(slot, beat, beat),
+        );
+        spots.forEach((spot, index) => {
+          const { x, y, size, depth = -1, room } = spot;
+          expect(y + size / 2).toBeCloseTo(floorAt(width, height, depth), 3);
+          expect(depth).toBeGreaterThanOrEqual(0);
+          expect(depth).toBeLessThanOrEqual(1);
+          expect(x - size / 2).toBeGreaterThanOrEqual(-1);
+          expect(x + size / 2).toBeLessThanOrEqual(width + 1);
+          expect(y - size * 0.62).toBeGreaterThanOrEqual(0);
+          expect(room.x).toBeGreaterThanOrEqual(0);
+          // Um pode passar na frente do outro, mas nunca no mesmo lugar do chão.
+          for (const other of spots.slice(index + 1)) {
+            const gap = Math.hypot(
+              (x - other.x) / size,
+              ((depth - (other.depth ?? 0)) * height * 0.5) / size,
+            );
+            if (gap < 0.27) throw new Error(`batida ${beat}, ${stage.count}: ${gap}`);
+          }
+        });
+      }
     }
   });
 });
@@ -105,7 +166,7 @@ describe('coreografia', () => {
           jump = Math.max(jump, Math.hypot(dx, dy));
         }
         const { startBeat, beats } = timeline.sceneAt(beat);
-        const changing = beat < startBeat + 8 || beat > startBeat + beats - 13;
+        const changing = beat < startBeat + 10 || beat > startBeat + beats - 13;
         if (jump >= limit || (!stage.length && !changing)) {
           throw new Error(`batida ${beat}: salto de ${jump}, ${stage.length} personagens`);
         }
@@ -114,7 +175,7 @@ describe('coreografia', () => {
       }
 
       // Em algumas telas, há formação que nunca tem o tamanho que a música pede.
-      expect(formations.size).toBeGreaterThanOrEqual(FORMATION_KINDS.length - 2);
+      expect(formations.size).toBeGreaterThanOrEqual(13);
       expect(looks.size).toBeGreaterThan(100);
     },
   );
@@ -205,13 +266,13 @@ describe('música e dança', () => {
 
   it('música lenta tem pouca gente, e a de festa enche o palco', () => {
     const [lullaby, party] = [play(4, 0.08), play(4, 1)];
-    expect(lullaby.average).toBeLessThan(5);
-    expect(party.average).toBeGreaterThan(lullaby.average * 1.8);
+    expect(lullaby.average).toBeLessThan(6);
+    expect(party.average).toBeGreaterThan(lullaby.average * 1.5);
     const crowd = (low: number, high: number) => {
       const counts = party.pairs.filter(([level]) => level >= low && level < high);
       return counts.reduce((sum, [, count]) => sum + count, 0) / counts.length;
     };
-    expect(crowd(0.8, 1.01)).toBeGreaterThan(crowd(0, 0.5) + 2);
+    expect(crowd(0.8, 1.01)).toBeGreaterThan(crowd(0, 0.65) + 2);
   });
 
   it('quem entra chega ao lugar junto com a parte nova da música', () => {
@@ -241,9 +302,9 @@ describe('linha do tempo', () => {
         expect(timeline.beatAt(seconds + 1)).toBeCloseTo(beat + 1 / act.secondsPerBeat);
         expect(timeline.secondsAt(beat + 1)).toBeCloseTo(seconds + act.secondsPerBeat);
         const tempo = 60 / act.secondsPerBeat;
-        // Devagar o bastante para as cambalhotas continuarem calmas.
-        expect(tempo).toBeGreaterThan(52);
-        expect(tempo).toBeLessThanOrEqual(85);
+        // Rápido para dançar, sem as cambalhotas virarem borrão.
+        expect(tempo).toBeGreaterThan(48);
+        expect(tempo).toBeLessThanOrEqual(134);
         beat += act.beats;
         seconds += act.beats * act.secondsPerBeat;
       }

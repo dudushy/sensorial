@@ -1,4 +1,4 @@
-import type { Quality } from './graphics';
+import type { Effects, Quality } from './graphics';
 
 /** Um ponto de equilíbrio entre beleza e leveza. */
 export interface Rung {
@@ -6,20 +6,29 @@ export interface Rung {
   density: number;
   /** Fração da resolução da tela. */
   scale: number;
+  /** Efeitos que o nível teria e este degrau dispensa. */
+  effects?: Effects;
 }
 
+const NO_CINEMA = { cinema: false };
+const NO_MIRROR = { reflections: false };
+const FLAT_LIGHT = { reflections: false, shadows: false };
+
 /**
- * O que o automático cede, do primeiro ao último: efeitos, depois quantidade de objetos e só
- * no fim a nitidez. A música nunca entra na conta.
+ * O que o automático cede, do primeiro ao último: quantidade de objetos, que já começa baixa
+ * para sobrar placa de vídeo para a beleza, depois um efeito de cada vez, do que menos se nota
+ * ao que mais se nota, e só no fim a nitidez. A música nunca entra na conta.
  */
 export const LADDER: readonly Rung[] = [
-  { quality: 'ultra', density: 1.5, scale: 1 },
-  { quality: 'high', density: 1.3, scale: 1 },
-  { quality: 'medium', density: 1.1, scale: 1 },
-  { quality: 'low', density: 1, scale: 1 },
-  { quality: 'minimal', density: 1, scale: 1 },
-  { quality: 'minimal', density: 0.7, scale: 1 },
-  { quality: 'minimal', density: 0.45, scale: 1 },
+  { quality: 'ultra', density: 0.7, scale: 1 },
+  { quality: 'ultra', density: 0.5, scale: 1 },
+  { quality: 'ultra', density: 0.5, scale: 1, effects: NO_CINEMA },
+  { quality: 'high', density: 0.5, scale: 1 },
+  { quality: 'high', density: 0.5, scale: 1, effects: NO_MIRROR },
+  { quality: 'medium', density: 0.5, scale: 1 },
+  { quality: 'medium', density: 0.5, scale: 1, effects: FLAT_LIGHT },
+  { quality: 'low', density: 0.5, scale: 1 },
+  { quality: 'minimal', density: 0.5, scale: 1 },
   { quality: 'minimal', density: 0.3, scale: 1 },
   { quality: 'minimal', density: 0.3, scale: 0.8 },
   { quality: 'minimal', density: 0.3, scale: 0.65 },

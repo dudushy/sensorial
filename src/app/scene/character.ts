@@ -23,8 +23,18 @@ export interface Character {
   faces: Face[];
   /** Jeito do rosto. Sem isto, o da tabela de `natures.ts`. */
   visage?: Visage;
+  /**
+   * Rosto de perfil: quanto o corpo está virado, em radianos. O outro lado ganha o mesmo olho,
+   * para quem gira não ficar cego.
+   */
+  profile?: number;
   /** Onde prender o enfeite. */
   clip: [number, number];
+  /**
+   * Pescoço, para a gravata: x, y e tamanho. `null` em quem não tem, ou já usa coleira. Sem
+   * isto, é logo abaixo do rosto, que só serve para quem não tem focinho.
+   */
+  neck?: [x: number, y: number, scale?: number] | null;
   /** Textura da parte que muda de cor. */
   skin: Skin;
   /** Do que é feito o resto, quando a peça não diz. Sem isto, folha ou plástico. */
@@ -33,7 +43,7 @@ export interface Character {
   clean?: boolean;
   /** Parte que muda de cor com `hues`, onde fica o rosto. */
   body(): BufferGeometry;
-  /** Folhas, cabinhos e peças de cor fixa. */
+  /** O resto. Acompanha a cor do corpo, menos o que tem cor própria: ver `palette.ts`. */
   detail(): BufferGeometry | null;
 }
 

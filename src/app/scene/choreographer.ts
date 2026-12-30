@@ -1,6 +1,6 @@
 import { Bag, Random } from '../show/random';
 import { PHRASE_BEATS, TRANSITION_BEATS } from '../show/score';
-import type { Role } from '../show/score';
+import type { DanceStyle, Role } from '../show/score';
 import type { Timeline } from '../show/timeline';
 import {
   FORMATIONS,
@@ -13,7 +13,24 @@ import {
 import { colorClash } from './colors';
 import { Look, createLook } from './looks';
 import { Family, castFor } from './cast';
-import { FAVORITES, MOVE_ENERGY, Move, Pose, RESTING, poseOf, randomMove, smooth } from './moves';
+import { smooth } from './easing';
+import type { Arms } from './gestures';
+import {
+  DANCE_FINALES,
+  DANCE_STEPS,
+  FAVORITES,
+  MOVE_ENERGY,
+  Move,
+  MoveKind,
+  Pose,
+  RESTING,
+  WATCHING,
+  WATCHING_GESTURE,
+  armsOf,
+  poseOf,
+  randomMove,
+} from './moves';
+import { DANCE_STAGES, STAGES, StageKind } from './stage';
 
 /** Quantos dançam da parte mais calma de um ninar ao auge de uma festa. */
 const CROWD = { fewest: 2, most: MAX_ACTORS };
@@ -46,6 +63,23 @@ const ENSEMBLES = [
   'free',
 ] as const;
 type Ensemble = (typeof ENSEMBLES)[number];
+/** No palco, o grupo dança junto: nada de cada um por si. */
+const STAGE_ENSEMBLES: readonly Ensemble[] = [
+  ...(['unison', 'mirror', 'unison', 'partners', 'canon', 'callAndResponse'] as const),
+];
+
+/** Quanto do show é de pé no chão do palco; o resto flutua pela tela. */
+const STAGE_SHARE: Record<DanceStyle, number> = {
+  party: 0.62,
+  tango: 1,
+  waltz: 0.85,
+  ballet: 0.85,
+};
+
+/** Balanço de todos no tempo da música, em fração da altura. */
+const GROOVE = 0.05;
+/** Antes de o refrão explodir, o grupo se agacha; e estica de uma vez quando ele chega. */
+const CROUCH = { depth: 0.13, beats: 4, release: 0.6 };
 
 /** Ordem dos passos na coreografia: o refrão volta, e o público reconhece. */
 const ROUTINES = ['AABB', 'ABAB', 'ABAC', 'AABA', 'ABCB', 'AABC', 'ABBA'];
@@ -59,7 +93,8 @@ interface Dance {
   /** Parte da música em que a formação chega ao lugar; sem ela, todos saem de cena. */
   role?: Role;
   formation: Formation;
-  kind: FormationKind;
+  kind: FormationKind | StageKind;
+  style: DanceStyle;
   width: number;
   height: number;
   startBeat: number;
@@ -95,6 +130,11 @@ export interface Performer {
   axis: Move['axis'];
   /** Progresso do passo atual, de 0 a 1. */
   progress: number;
+  arms: Arms;
+  /** Para onde olha, em radianos. */
+  yaw: number;
+  /** De 0, na beira do palco, a 1, no fundo. */
+  depth: number;
 }
 
 /** Quantos da fila disputam a vaga pela cor. */
@@ -110,6 +150,8 @@ export class Choreographer {
   private readonly actors: Actor[] = [];
   private readonly formationBag: Bag<FormationKind>;
   private readonly ensembleBag: Bag<Ensemble>;
+  private readonly stageEnsembleBag: Bag<Ensemble>;
+  private readonly stageBags: Record<DanceStyle, Bag<StageKind>>;
   private measured?: { movement: number; beat: number };
   /** Famílias da cena que ainda não entraram nesta rodada. */
   private cast: Family[] = [];
@@ -127,6 +169,14 @@ export class Choreographer {
   ) {
     this.formationBag = new Bag(random, FORMATION_KINDS);
     this.ensembleBag = new Bag(random, ENSEMBLES);
+    this.stageEnsembleBag = new Bag(random, STAGE_ENSEMBLES);
+    const stages = (style: DanceStyle) => new Bag(random, DANCE_STAGES[style]);
+    this.stageBags = {
+      party: stages('party'),
+      tango: stages('tango'),
+      waltz: stages('waltz'),
+      ballet: stages('ballet'),
+    };
     this.gatherCast();
     this.current = this.createDance(0);
     for (let index = 0; index < MAX_ACTORS; index++) {
@@ -143,8 +193,16 @@ export class Choreographer {
     }
   }
 
-  get formationKind(): FormationKind {
+  get formationKind(): FormationKind | StageKind {
     return this.current.kind;
+  }
+
+  /** Quanto o chão do palco aparece, de 0 a 1: só quando alguém pisa nele. */
+  groundAt(beat: number): number {
+    const at = (dance?: Dance) => Number(!!dance?.formation.grounded && dance.formation.count > 0);
+    const progress = smooth((beat - this.current.startBeat) / TRANSITION_BEATS);
+    // Na despedida o chão fica até o último sair, e some.
+    return at(this.previous) * (1 - progress) + at(this.current) * progress;
   }
 
   /** Quanto o palco se mexe, de 0 a 1, com transição suave. */
@@ -199,6 +257,8 @@ export class Choreographer {
     while (beat >= this.current.endBeat) this.nextDance(this.current.endBeat);
 
     const stage: Performer[] = [];
+    const ground = this.groundAt(beat);
+    const groove = this.grooveAt(beat);
     let energy = 0;
     for (const actor of this.actors) {
       while (beat >= actor.moveStart + actor.moveBeats) this.nextMove(actor);
@@ -210,21 +270,47 @@ export class Choreographer {
       } else {
         energy += MOVE_ENERGY[actor.move.kind] * (0.6 + 0.4 * actor.move.amount);
         const progress = (beat - actor.moveStart) / actor.moveBeats;
+        // Quem está no chão tem os pés no lugar marcado, seja do tamanho que for.
         const size = home.size * actor.look.scale;
+        const { pulse } = this.timeline.sceneAt(actor.moveStart);
+        const counts = Math.max(4, Math.round(actor.moveBeats * pulse));
+        const pose = poseOf(actor.move, progress, home.room, size, counts);
+        pose.scaleX *= 1 + groove * 0.5;
+        pose.scaleY *= 1 - groove;
+        // No chão, o corpo se inclina a partir dos pés, e não da barriga.
+        pose.dx += ground * Math.sin(pose.angle) * size * 0.36;
         stage.push({
           look: actor.look,
           x: home.x,
-          y: home.y,
+          y: home.y + ((home.size - size) / 2) * ground,
           size,
-          pose: poseOf(actor.move, progress, home.room, size),
+          pose,
           axis: actor.move.axis,
           progress,
+          arms: armsOf(actor.move, progress, counts),
+          yaw: home.yaw ?? 0,
+          depth: home.depth ?? 0,
         });
       }
       actor.offstage = offstage;
     }
     this.measure(energy, stage.length, beat);
     return stage;
+  }
+
+  /** Quanto o grupo está agachado: um pouco em cada tempo forte, e muito antes do refrão. */
+  private grooveAt(beat: number): number {
+    const { timeline } = this;
+    const act = timeline.actAt(beat);
+    const { pulse } = timeline.sceneAt(beat);
+    const bob = (0.5 + 0.5 * Math.cos(2 * Math.PI * beat * pulse)) * GROOVE * act.level;
+    const { depth, beats, release } = CROUCH;
+    const into = beat - act.startBeat;
+    if (act.role === 'build') return bob + depth * smooth((into - act.beats + beats) / beats);
+    if (act.role === 'drop' && timeline.actAt(act.startBeat - 1).role === 'build') {
+      return bob + depth * (1 - smooth(into / release));
+    }
+    return bob;
   }
 
   private measure(energy: number, count: number, beat: number): void {
@@ -283,11 +369,13 @@ export class Choreographer {
 
   private createDance(startBeat: number, crowd?: number): Dance {
     const { act, until } = this.timeline.cueAt(startBeat);
-    const { kind, formation } = this.createFormation(crowd ?? act?.level);
     const arrival = startBeat + TRANSITION_BEATS;
+    const { dance: style } = this.timeline.sceneAt(startBeat);
+    const { kind, formation } = this.createFormation(style, crowd ?? act?.level);
     return {
       role: act?.role,
       kind,
+      style,
       formation,
       spots: Array.from({ length: formation.count }, (_, slot) =>
         formation.spotAt(slot, arrival, arrival),
@@ -297,26 +385,33 @@ export class Choreographer {
       height: this.height,
       startBeat,
       endBeat: until,
-      ensemble: this.ensembleBag.draw(),
+      ensemble: (formation.grounded ? this.stageEnsembleBag : this.ensembleBag).draw(),
       canonStep: this.random.pick([0.5, 1, 2, 3]),
       steps: new Map(),
     };
   }
 
   /** Formação com os lugares que a parte da música pede. Sem parte, é a saída: ninguém fica. */
-  private createFormation(level?: number): { kind: FormationKind; formation: Formation } {
+  private createFormation(
+    style: DanceStyle,
+    level?: number,
+  ): { kind: FormationKind | StageKind; formation: Formation } {
     const { density, formationBag, random } = this;
     const create = (kind: FormationKind) => ({
       kind,
       formation: FORMATIONS[kind](this.width, this.height, random),
     });
     if (level === undefined) {
-      const { kind, formation } = create(this.current.kind);
+      const { kind, formation } = this.current;
       return { kind, formation: { ...formation, count: 0 } };
     }
     // Aparelho fraco: menos gente em cena é o que mais alivia, sem perder nitidez.
     const { fewest, most } = CROWD;
     const wanted = Math.min(most, Math.max(fewest, (fewest + (most - fewest) * level) * density));
+    if (random.chance(STAGE_SHARE[style])) {
+      const kind = this.stageBags[style].draw();
+      return { kind, formation: STAGES[kind](this.width, this.height, random, wanted) };
+    }
     // Uma pessoa a mais só passa se o aparelho aguenta.
     const miss = ({ formation: { count } }: { formation: Formation }) =>
       count > wanted ? (count - wanted) * (density < 1 ? 3 : 1) : wanted - count;
@@ -378,10 +473,16 @@ export class Choreographer {
     const exits = [
       { distance: x, x: -outside, y },
       { distance: width - x, x: width + outside, y },
-      { distance: y, x, y: -outside },
-      { distance: height - y, x, y: height + outside },
+      // Do palco se sai andando, pelas coxias.
+      ...(spot.depth === undefined
+        ? [
+            { distance: y, x, y: -outside },
+            { distance: height - y, x, y: height + outside },
+          ]
+        : []),
     ].sort((a, b) => a.distance - b.distance);
-    return { x: exits[0].x, y: exits[0].y, size: spot.size, room: { x: 0, up: 0 } };
+    const [{ x: exitX, y: exitY }] = exits;
+    return { ...spot, x: exitX, y: exitY, room: { x: 0, up: 0 } };
   }
 
   private isOffstage({ x, y, size }: Spot): boolean {
@@ -395,6 +496,7 @@ export class Choreographer {
     const scaleY = this.height / dance.height;
     if (scaleX === 1 && scaleY === 1) return spot;
     return {
+      ...spot,
       x: spot.x * scaleX,
       y: spot.y * scaleY,
       size: spot.size * Math.min(scaleX, scaleY),
@@ -428,6 +530,8 @@ export class Choreographer {
       x: blend(from.x, to.x),
       y: blend(from.y, to.y),
       size: blend(from.size, to.size),
+      yaw: blend(from.yaw ?? 0, to.yaw ?? 0),
+      depth: blend(from.depth ?? to.depth ?? 0, to.depth ?? from.depth ?? 0),
       room: { x: blend(from.room.x, to.room.x), up: blend(from.room.up, to.room.up) },
     };
   }
@@ -448,6 +552,8 @@ export class Choreographer {
   private offsetFor(dance: Dance, slot: number): number {
     switch (dance.ensemble) {
       case 'canon':
+        // Quem espera a vez de solar, ou dança em par, não pode entrar depois.
+        if (dance.formation.paired || dance.formation.soloistAt) return 0;
         return (slot * dance.canonStep) % PHRASE_BEATS;
       case 'ripple':
         return Math.min(1, Math.max(0, (dance.spots[slot]?.x ?? 0) / dance.width)) * WAVE_BEATS;
@@ -479,6 +585,9 @@ export class Choreographer {
     const arrived = count * PHRASE_BEATS === TRANSITION_BEATS;
     const burst = arrived && !!dance.role && BURSTS.includes(dance.role);
     const finale = burst || count >= total - 1;
+    if (dance.formation.grounded && actor.slot !== -1) {
+      return this.stageStep(dance, slot, phrase, count, finale, vigor);
+    }
     if (actor.slot === -1 || (ensemble === 'free' && !finale)) {
       return randomMove(random, undefined, vigor);
     }
@@ -506,6 +615,51 @@ export class Choreographer {
       // Quem foi para a esquerda volta pela direita na repetição.
       turn % 2 === 1,
     ].filter(Boolean).length;
-    return reversed % 2 ? { ...step, direction: step.direction === 1 ? -1 : 1 } : step;
+    return reversed % 2 ? turned(step) : step;
+  }
+
+  /** Passo de quem está no palco: solos, casais espelhados e o grupo junto no final. */
+  private stageStep(
+    dance: Dance,
+    slot: number,
+    phrase: number,
+    count: number,
+    finale: boolean,
+    vigor: number,
+  ): Move {
+    const { formation, ensemble, routine, style } = dance;
+    const soloist = formation.soloistAt?.(phrase * PHRASE_BEATS) ?? -1;
+    const watching = !finale && soloist !== -1 && soloist !== slot;
+    const answering = ensemble === 'callAndResponse' && !formation.soloistAt && !formation.paired;
+    const waiting = !finale && answering && count % 2 !== slot % 2;
+    const special = !finale && (soloist === slot || formation.lead === slot);
+
+    const letter = finale
+      ? 'finale'
+      : watching || waiting
+        ? 'watching'
+        : `${special ? 'solo' : ''}${routine[(answering ? count >> 1 : count) % routine.length]}`;
+    // O solo de cada um é diferente do dos outros.
+    const key = `${letter}:${soloist === slot ? slot : ''}:${Math.round(vigor * 4)}`;
+    let step = dance.steps.get(key);
+    if (!step) {
+      const kinds: readonly MoveKind[] = finale
+        ? DANCE_FINALES[style]
+        : letter === 'watching' && style === 'party'
+          ? WATCHING
+          : DANCE_STEPS[style];
+      step = randomMove(this.random, kinds, special ? 1 : vigor);
+      if (finale || special) step.amount = 1;
+      if (watching && style === 'party') step.gesture = WATCHING_GESTURE;
+      dance.steps.set(key, step);
+    }
+    const onRight = (dance.spots[slot]?.x ?? 0) > dance.width / 2 + 1;
+    const mirrored = formation.paired
+      ? slot % 2 === 1
+      : (ensemble === 'mirror' && onRight) || (ensemble === 'partners' && slot % 2 === 1);
+    return mirrored !== (count % 2 === 1) ? turned(step) : step;
   }
 }
+
+/** O mesmo passo para o outro lado. */
+const turned = (step: Move): Move => ({ ...step, direction: step.direction === 1 ? -1 : 1 });

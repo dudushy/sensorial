@@ -1,4 +1,8 @@
 import { Random } from '../show/random';
+import { plateau, smooth } from './easing';
+import type { DanceStyle } from '../show/score';
+import { Arms, GESTURES, Gesture } from './gestures';
+import { STEPS, STEP_ENERGY, STEP_GESTURES, STEP_KINDS, StepKind } from './steps';
 
 /** Espaço livre em volta do personagem, para dançar sem encostar nos vizinhos. */
 export interface Room {
@@ -28,22 +32,20 @@ export interface Move {
   axis: 'x' | 'y' | 'z';
   /** Intensidade, de 0 a 1. */
   amount: number;
+  /** O que fazem os braços, em quem tem. */
+  gesture: Gesture;
 }
 
-type MoveFunction = (progress: number, room: Room, size: number, move: Move) => Partial<Pose>;
+type MoveFunction = (
+  progress: number,
+  room: Room,
+  size: number,
+  move: Move,
+  counts: number,
+) => Partial<Pose>;
 
 const { PI, sin, cos, min } = Math;
 const TURN = PI * 2;
-
-/** Começa e termina parado, para nada ter tranco. */
-export const smooth = (value: number): number => {
-  const clamped = Math.min(1, Math.max(0, value));
-  return clamped * clamped * (3 - 2 * clamped);
-};
-
-/** Sobe, segura e desce, de 0 a 1 e de volta a 0. */
-const plateau = (progress: number, ramp: number): number =>
-  smooth(progress / ramp) * smooth((1 - progress) / ramp);
 
 const squashed = (amount: number): Partial<Pose> => ({
   scaleX: 1 + amount * 0.7,
@@ -64,7 +66,7 @@ function jump(progress: number, ground: number): { height: number; air: number; 
  * Passos de dança. Todos começam e terminam com o personagem em pé e parado
  * (ou depois de uma volta completa), então qualquer um emenda no outro.
  */
-const MOVES = {
+const FLOATING = {
   /** Cambalhota de 360 graus no ar. */
   somersault: (progress, room, _size, { direction, amount }) => {
     const { height, air, squash } = jump(progress, 0.1);
@@ -252,9 +254,12 @@ const MOVES = {
     return { angle: direction * 0.3 * side * amount, scaleX: 1 - reach * 0.6, scaleY: 1 + reach };
   },
 } satisfies Record<string, MoveFunction>;
+type FloatingKind = keyof typeof FLOATING;
 
+const MOVES = { ...FLOATING, ...STEPS };
 export type MoveKind = keyof typeof MOVES;
 export const MOVE_KINDS = Object.keys(MOVES) as MoveKind[];
+const FLOATING_KINDS = Object.keys(FLOATING) as FloatingKind[];
 
 /** Passos no lugar, para quem está ouvindo a pergunta dos outros. */
 export const RESTING: MoveKind[] = [
@@ -278,8 +283,29 @@ export const FAVORITES: MoveKind[] = [
   'roll',
 ];
 
-/** Quanto cada passo agita a tela, de 0 a 1. */
-export const MOVE_ENERGY: Record<MoveKind, number> = {
+/** Passos de cada dança no palco. */
+export const DANCE_STEPS: Record<DanceStyle, readonly MoveKind[]> = {
+  party: [
+    ...(['stepTouch', 'march', 'boxStep', 'grapevine', 'chaCha', 'twistDown', 'pop'] as const),
+    ...(['shimmy', 'robot', 'bodyWave', 'clapJump', 'moonwalk', 'sprinkler'] as const),
+    ...(['discoPoint', 'charleston', 'highKick', 'hula', 'hops'] as const),
+  ],
+  tango: ['tangoWalk', 'lunge', 'tangoWalk', 'dip', 'pirouette', 'twist', 'chaCha'],
+  waltz: ['waltzStep', 'pirouette', 'waltzStep', 'sway', 'dip', 'curtsy', 'bourree'],
+  ballet: ['plie', 'arabesque', 'pirouette', 'jete', 'bourree', 'curtsy', 'waltzStep'],
+};
+/** Auge da dança: a volta, o salto ou a pose que todos fazem juntos. */
+export const DANCE_FINALES: Record<DanceStyle, readonly MoveKind[]> = {
+  party: ['clapJump', 'pirouette', 'jete', 'somersault', 'starJump', 'highKick'],
+  tango: ['pirouette', 'dip', 'lunge'],
+  waltz: ['pirouette', 'dip'],
+  ballet: ['jete', 'pirouette', 'arabesque'],
+};
+/** O que faz quem assiste ao solo de outro: marca o tempo sem sair do lugar. */
+export const WATCHING: readonly MoveKind[] = ['stepTouch', 'march', 'pop'];
+export const WATCHING_GESTURE: Gesture = 'clap';
+
+const FLOATING_ENERGY: Record<FloatingKind, number> = {
   somersault: 1,
   travelingSomersault: 1,
   loop: 0.9,
@@ -306,22 +332,57 @@ export const MOVE_ENERGY: Record<MoveKind, number> = {
   nod: 0.15,
   heartbeat: 0.1,
 };
+/** Quanto cada passo agita a tela, de 0 a 1. */
+export const MOVE_ENERGY: Record<MoveKind, number> = { ...FLOATING_ENERGY, ...STEP_ENERGY };
+
+/** Braços de quem voa: abertos nos giros e saltos, soltos no resto. */
+const FLOATING_GESTURES: Partial<Record<FloatingKind, readonly Gesture[]>> = {
+  somersault: ['tuck', 'fly'],
+  travelingSomersault: ['tuck', 'fly'],
+  loop: ['fly'],
+  orbit: ['fly', 'wave'],
+  spin: ['fly', 'fifth'],
+  roll: ['fifth', 'fly'],
+  swirl: ['fly', 'fifth'],
+  starJump: ['fly', 'up'],
+  hops: ['up', 'clap'],
+  bounce: ['pump', 'up'],
+  balloon: ['fifth', 'fly'],
+  greet: ['hello'],
+  hula: ['hips', 'wave'],
+  swing: ['sway'],
+  sway: ['sway', 'wave'],
+  figureEight: ['wave', 'fly'],
+  nod: ['clap', 'hello'],
+  tiptoe: ['second', 'hips'],
+  stretch: ['up', 'sway'],
+};
+const isStep = (kind: MoveKind): kind is StepKind => kind in STEPS;
+const gesturesOf = (kind: MoveKind): readonly Gesture[] =>
+  isStep(kind) ? STEP_GESTURES[kind] : (FLOATING_GESTURES[kind] ?? ['loose', 'walk']);
+export { STEP_KINDS };
 
 /** `vigor`, de 0 a 1, puxa o sorteio para passos calmos ou agitados. */
 export function randomMove(random: Random, kinds?: readonly MoveKind[], vigor = 0.6): Move {
-  const pool = kinds ?? (random.chance(0.2 + 0.6 * vigor) ? FAVORITES : MOVE_KINDS);
+  const pool = kinds ?? (random.chance(0.2 + 0.6 * vigor) ? FAVORITES : FLOATING_KINDS);
   const mismatch = (kind: MoveKind) => Math.abs(MOVE_ENERGY[kind] - vigor);
   const [first, second] = [random.pick(pool), random.pick(pool)];
+  const kind = mismatch(first) <= mismatch(second) ? first : second;
   return {
-    kind: mismatch(first) <= mismatch(second) ? first : second,
+    kind,
     direction: random.chance(0.5) ? 1 : -1,
-    // Com mais frequência no eixo em que o rosto fica sempre à vista.
-    axis: random.pick(['z', 'z', 'x', 'x', 'y'] as const),
+    // Com mais frequência no eixo em que o rosto fica sempre à vista. No chão, só em pé.
+    axis: isStep(kind) ? 'y' : random.pick(['z', 'z', 'x', 'x', 'y'] as const),
     amount: random.range(0.6, 1),
+    gesture: random.pick(gesturesOf(kind)),
   };
 }
 
-export function poseOf(move: Move, progress: number, room: Room, size: number): Pose {
+/** Braços no instante do passo. O gesto entra e sai aos poucos: ver `Motion`. */
+export const armsOf = (move: Move, progress: number, counts: number): Arms =>
+  GESTURES[move.gesture](progress * counts);
+
+export function poseOf(move: Move, progress: number, room: Room, size: number, counts = 8): Pose {
   const perform: MoveFunction = MOVES[move.kind];
   return {
     dx: 0,
@@ -332,6 +393,6 @@ export function poseOf(move: Move, progress: number, room: Room, size: number): 
     turn: 0,
     scaleX: 1,
     scaleY: 1,
-    ...perform(progress, room, size, move),
+    ...perform(progress, room, size, move, counts),
   };
 }

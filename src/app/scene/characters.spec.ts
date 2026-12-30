@@ -39,9 +39,17 @@ describe('malhas dos personagens', () => {
           if (!Number.isFinite(value)) throw new Error('acessório sem lugar');
         }
       }
-      for (const face of faces) {
-        const center = Math.floor(face.getAttribute('position').count / 2);
-        expect(face.getAttribute('position').getZ(center)).toBeGreaterThan(15);
+      const centers = faces.map((face) => {
+        const position = face.getAttribute('position');
+        return new Vector3().fromBufferAttribute(position, Math.floor(position.count / 2));
+      });
+      const { profile } = CHARACTERS[index];
+      // Quem aparece de perfil tem um olho de cada lado do corpo.
+      if (profile === undefined) for (const { z } of centers) expect(z).toBeGreaterThan(15);
+      else {
+        expect(centers).toHaveLength(2);
+        expect(centers[0].z).toBeGreaterThan(15);
+        expect(centers[0].distanceTo(centers[1])).toBeGreaterThan(12);
       }
       // Leve o bastante para 14 personagens em um celular.
       expect((body.index?.count ?? 0) / 3).toBeLessThan(45_000);
@@ -55,11 +63,20 @@ describe('malhas dos personagens', () => {
     expect(geometry.boundingBox?.getSize(new Vector3()).z).toBeGreaterThan(5);
   });
 
+  it('quem tem um olho só de cada lado aparece com os dois, e visor não leva óculos', () => {
+    for (const [index, { name, visage, profile }] of CHARACTERS.entries()) {
+      if (visage?.single) expect([name, profile !== undefined]).toEqual([name, true]);
+      if (visage?.eyes === 'screen' || visage?.single) {
+        expect([name, speciesParts(index).anchors.eyes]).toEqual([name, []]);
+      }
+    }
+  });
+
   it('quase todo mundo pode usar chapéu, e cada um aparece em várias combinações', () => {
     const hatted = CHARACTERS.filter((_, index) => speciesParts(index).anchors.hat.length);
     expect(hatted.length).toBeGreaterThan(CHARACTERS.length * 0.8);
     const random = Random.seeded(6);
-    const outfits = Array.from({ length: 300 }, () => createOutfit(random));
+    const outfits = Array.from({ length: 300 }, () => createOutfit(random, 120));
     const combinations = new Set(outfits.map((outfit) => Object.keys(outfit).sort().join()));
     for (const combination of ['', 'eyes', 'hat', 'eyes,hat']) {
       expect(combinations).toContain(combination);

@@ -67,14 +67,16 @@ export class Pipeline {
     const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples });
     this.composer = new EffectComposer(renderer, target);
     const { strength, radius, threshold } = graphics.cinematic ? CINEMATIC_BLOOM : BLOOM;
-    this.bloom = new UnrealBloomPass(new Vector2(1, 1), strength, radius, threshold);
-    // O brilho é um borrão: metade da resolução não se nota e custa um quarto.
-    const { bloom } = this;
-    const setSize = bloom.setSize.bind(bloom);
-    bloom.setSize = (width, height) => setSize(width / 2, height / 2);
+    if (graphics.bloom) {
+      const bloom = new UnrealBloomPass(new Vector2(1, 1), strength, radius, threshold);
+      // O brilho é um borrão: metade da resolução não se nota e custa um quarto.
+      const setSize = bloom.setSize.bind(bloom);
+      bloom.setSize = (width, height) => setSize(width / 2, height / 2);
+      this.bloom = bloom;
+    }
     this.output = new OutputPass();
     this.composer.addPass(new RenderPass(scene, camera));
-    this.composer.addPass(this.bloom);
+    if (this.bloom) this.composer.addPass(this.bloom);
     if (graphics.cinematic) this.composer.addPass((this.cinema = new CinemaPass()));
     this.composer.addPass(this.output);
 

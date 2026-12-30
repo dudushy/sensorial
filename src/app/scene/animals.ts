@@ -5,6 +5,7 @@ import {
   Paint,
   Point,
   ball,
+  blade,
   blob,
   box,
   disc,
@@ -20,7 +21,8 @@ import {
   torus,
   tube,
 } from './geometry';
-import { rig, swivel } from './limbs';
+import { ArmShape, arm, arms, held } from './arms';
+import { beaten, lifted, opened, rig, swivel, whirled } from './limbs';
 import type { Skin } from './skin';
 
 const { PI, abs, atan2, cos, exp, floor, hypot, max, min, sin } = Math;
@@ -199,7 +201,16 @@ const snout = ({
     ...both((side) =>
       ball([side * wide * 0.5, y - 1, front - 9], [wide * 0.68, tall * 0.82, 13], coat, 18),
     ),
-    made('wax', ball([0, y + tall * 0.74, front + 1], noseSize, nose, 16)),
+    // Trufa preta ou rosada é igual em todos; a da cor do pelo muda com ele.
+    made(
+      nose === coat ? 'leather' : 'wax',
+      ball(
+        [0, y + tall * 0.74, noseSize[2] < 3.5 ? min(front + 1, z - 5 + long * 0.85) : front + 1],
+        noseSize,
+        nose,
+        16,
+      ),
+    ),
     // Boca e queixo com os cantos para cima: é o que faz o focinho sorrir.
     made(
       'wax',
@@ -234,7 +245,15 @@ const snout = ({
 };
 
 const nostrils = (x: number, y: number, z: number, color: string, size: Point = [3, 4, 2.4]) =>
-  both((side) => made('wax', ball([side * x, y, z], size, color, 10)));
+  both((side) => made('leather', ball([side * x, y, z], size, color, 10)));
+
+const MONKEY_ARM: ArmShape = {
+  elbow: [59, -45, 22],
+  wrist: [68, -59, 34],
+  thick: 9,
+  hand: 'fingers',
+  glove: '#ffd9ae',
+};
 
 interface Critter {
   name: string;
@@ -248,12 +267,16 @@ interface Critter {
   muzzle?: number;
   size?: Point;
   visage?: Visage;
-  /** Focinho de cor fixa. O da cor do pelo vai em `parts`. */
+  /** Focinho de outra cor. O da cor do pelo vai em `parts`. */
   snout?: Snout;
   /** Partes da cor do pelo: orelhas e rabo. */
   parts?: () => BufferGeometry[];
-  /** Partes de cor fixa. */
+  /** Outras partes, de outras cores. */
   extras?: () => BufferGeometry[];
+  /** Jeito dos braços e das mãos. */
+  arm?: ArmShape;
+  /** Já usa coleira, ou tem o peito coberto: sem lugar para gravata. */
+  collared?: boolean;
 }
 
 /** Bicho sentado, de pelúcia: cabeça grande, corpo redondo e patinhas. */
@@ -271,6 +294,8 @@ const critter = ({
   snout: nose,
   parts = () => [],
   extras = () => [],
+  arm: shape,
+  collared = false,
 }: Critter): Character => ({
   name,
   family,
@@ -278,6 +303,7 @@ const critter = ({
   faces: [{ x: 0, y: 24, scale: 0.86 }],
   visage,
   clip: [42, 62],
+  neck: collared ? null : [0, -40],
   skin,
   trim: skin.surface,
   clean: true,
@@ -286,6 +312,7 @@ const critter = ({
       headOf([0, 24, 0], size, head, { muzzle }),
       ball([0, -54, 0], [50, 44, 44], coat, 30),
       ...both((side) => ball([side * 27, -87, 20], [17, 11, 19], coat, 16)),
+      ...arms(coat, shape),
       ...parts(),
     ),
   detail: () =>
@@ -334,7 +361,7 @@ const whiskers = (color = '#ffffff') =>
         ...[-1, 0, 1].map((row) =>
           tube(
             [
-              [side * 20, 5 + row * 3, 60],
+              [side * 11, 3 + row * 3, 55],
               [side * 48, 8 + row * 8, 62],
               [side * 80, 6 + row * 13, 52],
             ],
@@ -396,30 +423,33 @@ const MAMMALS: Character[] = [
       wide: 26,
       tall: 14,
     },
+    // O único de braço comprido.
+    arm: MONKEY_ARM,
     parts: () => [...roundEar(72, 26, 22, '#8a5230'), tail('#8a5230', 7, 0.5)],
     extras: () => [
       ...roundEar(73, 26, 14, '#ffc79a', 5),
-      // A banana de lanche.
-      rig(
+      // A banana de lanche, na mão.
+      held(
+        -1,
         made(
           'wax',
           tube(
             [
-              [-58, -34, 36],
-              [-48, -58, 48],
-              [-26, -68, 54],
+              [-86, -52, 46],
+              [-76, -70, 54],
+              [-56, -76, 56],
             ],
-            9,
+            8.5,
             '#ffd92e',
           ),
         ),
-        'fin',
-        { at: [-40, -62, 44], axis: [0, 0, 0.22] },
+        MONKEY_ARM,
       ),
     ],
   }),
   critter({
     name: 'leão',
+    arm: { hand: 'claws', thick: 11 },
     hues: [0, -8],
     coat: '#f2b04a',
     belly: '#ffe6b8',
@@ -465,6 +495,7 @@ const MAMMALS: Character[] = [
   }),
   critter({
     name: 'gato',
+    collared: true,
     hues: [0, 190, -20],
     skin: { ...FUR, streaks: { frequency: 7, strength: 0.4, color: '#7d6a62' } },
     coat: '#b8a398',
@@ -488,6 +519,7 @@ const MAMMALS: Character[] = [
   critter({
     name: 'gato preto',
     family: 'gato',
+    collared: true,
     coat: '#3a3442',
     belly: '#4d4658',
     visage: { ...FELINE, colors: ['#ffd23f', '#a8e04a'] },
@@ -496,11 +528,13 @@ const MAMMALS: Character[] = [
     extras: () => [
       ...pointyEar(plain('#a8647c'), [25, 13, 8], 60, 7),
       ...whiskers(),
-      tag(ball([0, -26, 44], [7, 7, 6], '#ffc93c', 14)),
+      collar('#d8344e'),
+      tag(ball([0, -31, 45], [7, 7, 6], '#ffc93c', 14)),
     ],
   }),
   critter({
     name: 'cachorro',
+    collared: true,
     hues: [0, -12, 14],
     coat: '#d99a5b',
     head: masked('#d99a5b', '#fff1dd', [0, 22], [13, 46]),
@@ -517,6 +551,7 @@ const MAMMALS: Character[] = [
   critter({
     name: 'dálmata',
     family: 'cachorro',
+    collared: true,
     coat: spotted('#fbf9f6', DARK, 26, 0.42),
     head: (point) =>
       hypot(point.x, point.y - 22) < 44 && point.z > 0
@@ -533,6 +568,7 @@ const MAMMALS: Character[] = [
   }),
   critter({
     name: 'tigre',
+    arm: { hand: 'claws', thick: 11 },
     hues: [0, -6],
     coat: striped('#ff9a3a', '#3a2420', 4.4),
     head: masked(striped('#ff9a3a', '#3a2420', 4.4), '#fff6ea', [0, 4], [32, 18]),
@@ -552,6 +588,9 @@ const MAMMALS: Character[] = [
   }),
   critter({
     name: 'elefante',
+    arm: { thick: 13 },
+    // A tromba cobre o peito.
+    collared: true,
     hues: [0, 120],
     skin: HIDE,
     coat: '#9fb0c8',
@@ -569,7 +608,7 @@ const MAMMALS: Character[] = [
       ),
     extras: () => [
       ...both((side) =>
-        rig(ball([side * 79, 31, -2], [22, 31, 5], '#ffb9c8', 22), 'ear', {
+        rig(ball([side * 79, 31, -2], [22, 31, 5], '#d5e0f0', 22), 'ear', {
           at: [side * 52, 36, -4],
           axis: [0, 0, 0],
           phase: side * 0.13,
@@ -578,24 +617,30 @@ const MAMMALS: Character[] = [
       ),
       gape([0, -14, 47], [13, 7]),
       // Tromba que desce, se enrola na ponta e não para.
-      rig(
-        tube(
-          [
-            [0, 18, 48],
-            [0, 2, 70],
-            [2, -22, 78],
-            [14, -44, 80],
-            [32, -42, 80],
-            [36, -28, 80],
-          ],
-          12,
-          ({ y }) => mix('#8797b0', '#a9b9d0', step(-0.4, 0.4, sin(y * 0.8))),
-          40,
+      // No seu número, ela se ergue para barrir.
+      opened(
+        rig(
+          tube(
+            [
+              [0, 18, 48],
+              [0, 2, 70],
+              [2, -22, 78],
+              [14, -44, 80],
+              [32, -42, 80],
+              [36, -28, 80],
+            ],
+            12,
+            ({ y }) => mix('#8797b0', '#a9b9d0', step(-0.4, 0.4, sin(y * 0.8))),
+            40,
+          ),
+          'tentacle',
+          { at: [0, 14, 52], axis: [0.22, 0, 0.42], length: 74 },
         ),
-        'tentacle',
-        { at: [0, 14, 52], axis: [0.22, 0, 0.42], length: 74 },
+        [0, 14, 52],
+        [-1.25, 0.25, 0],
+        74,
       ),
-      ...both((side) => spike([side * 24, -6, 48], [side * 0.2, -0.6, 0.8], 26, 6, 6, plain(CLAW))),
+      ...both((side) => spike([side * 23, -5, 41], [side * 0.2, -0.6, 0.8], 26, 6, 6, plain(CLAW))),
     ],
   }),
   critter({
@@ -612,27 +657,26 @@ const MAMMALS: Character[] = [
     snout: { coat: '#fdfcfa', noseSize: [9, 6, 5], long: 12, wide: 19, tall: 12 },
     parts: () => roundEar(50, 74, 21, '#2f2b36'),
     extras: () => [
-      // Broto de bambu.
-      rig(
+      // Broto de bambu, na mão.
+      held(
+        -1,
         join(
           made(
             'leaf',
             tube(
               [
-                [-52, -72, 40],
-                [-40, -36, 52],
-                [-30, -6, 64],
+                [-73, -92, 46],
+                [-63, -60, 58],
+                [-53, -32, 66],
               ],
               4.5,
               ({ y }) => mix('#4fae3a', '#a7dd6a', step(0.7, 0.9, sin(y * 0.3))),
               20,
             ),
           ),
-          leaf([-34, -18, 58], 2.6, 0.5, 30),
-          leaf([-38, -30, 54], 3.4, 0.2, 28),
+          blade([-55, -42, 64], 2.6, 0.5, 26),
+          blade([-59, -52, 60], 0.4, 0.4, 24),
         ),
-        'fin',
-        { at: [-50, -66, 42], axis: [0.08, 0, 0.12], length: 70 },
       ),
     ],
   }),
@@ -670,6 +714,7 @@ const MAMMALS: Character[] = [
   }),
   critter({
     name: 'porquinho',
+    arm: { hand: 'hoof' },
     hues: [0, -14],
     skin: { ...HIDE, fuzz: 0.2 },
     coat: '#ffa9bc',
@@ -685,7 +730,7 @@ const MAMMALS: Character[] = [
         tube(
           Array.from({ length: 16 }, (_, index): Point => {
             const turn = index * 0.75;
-            return [50 + index * 1.7, -56 + sin(turn) * 9, -30 + cos(turn) * 9];
+            return [42 + index * 2.1, -56 + sin(turn) * 9, -30 + cos(turn) * 9];
           }),
           3.4,
           '#ff829c',
@@ -698,6 +743,7 @@ const MAMMALS: Character[] = [
   }),
   critter({
     name: 'coala',
+    arm: { hand: 'claws' },
     coat: '#a7adba',
     belly: '#f1f2f6',
     visage: { ...BEADY, gap: 30 },
@@ -706,15 +752,14 @@ const MAMMALS: Character[] = [
       ...roundEar(66, 55, 19, '#ffdbe4', 6),
       made('wax', ball([0, 16, 58], [11, 17, 10], '#3a3440', 20)),
       gape([0, -9, 50], [10, 6]),
-      rig(join(leaf([26, -40, 44], -0.6, 0.9, 40), leaf([28, -42, 44], -0.1, 0.4, 36)), 'cloth', {
-        at: [27, -41, 44],
-        axis: [0.05, 0, 0.16],
-        length: 40,
-      }),
+      // Raminho de eucalipto, na mão.
+      held(1, join(blade([66, -66, 48], -0.6, 1.2, 38), blade([68, -68, 48], 0.2, 0.5, 26))),
     ],
   }),
   critter({
     name: 'vaquinha',
+    arm: { hand: 'hoof' },
+    collared: true,
     coat: spotted('#fdfbf7', '#3a3138', 44, 0.45),
     belly: '#fdfbf7',
     visage: { ...NATURAL, gap: 27 },
@@ -759,6 +804,7 @@ const MAMMALS: Character[] = [
   }),
   critter({
     name: 'hipopótamo',
+    arm: { thick: 13 },
     hues: [0, 60],
     skin: HIDE,
     coat: '#a58cc0',
@@ -806,6 +852,7 @@ const MAMMALS: Character[] = [
   }),
   critter({
     name: 'zebra',
+    arm: { hand: 'hoof' },
     coat: striped('#fdfbf7', '#2f2b36', 3.6),
     belly: '#fdfbf7',
     visage: { ...NATURAL, gap: 28 },
@@ -850,6 +897,7 @@ const MAMMALS: Character[] = [
   }),
   critter({
     name: 'unicórnio',
+    arm: { hand: 'hoof' },
     hues: [0],
     coat: '#fff6fb',
     belly: '#ffffff',
@@ -883,7 +931,7 @@ const MAMMALS: Character[] = [
         ),
       ),
       ...['#7cc4ff', '#ff7a9c', '#ffe066'].map((color, index) =>
-        rig(ball([56 + index * 9, -66 + index * 17, -28], [15, 14, 12], color, 14), 'tail', {
+        rig(ball([51 + index * 10, -66 + index * 17, -27], [15, 14, 12], color, 14), 'tail', {
           at: [42, -72, -26],
           axis: [0.05, 0.25, 0.35],
           length: 60,
@@ -897,6 +945,7 @@ const MAMMALS: Character[] = [
     faces: [{ x: 0, y: 20, scale: 0.76 }],
     visage: { ...NATURAL, size: 0.85, gap: 26, blush: true },
     clip: [40, 66],
+    neck: [0, -36],
     skin: { ...FUR, surface: 'velvet' },
     trim: 'plush',
     clean: true,
@@ -925,6 +974,13 @@ const MAMMALS: Character[] = [
           ),
         ),
         ...both((side) => ball([side * 24, -88, 18], [15, 11, 16], '#ffe3cf', 14)),
+        ...arms('#ffe3cf', {
+          shoulder: [50, -40, 20],
+          elbow: [66, -50, 32],
+          wrist: [71, -61, 43],
+          thick: 9,
+          hand: 'hoof',
+        }),
       ),
     detail: () =>
       join(
@@ -943,6 +999,7 @@ const MAMMALS: Character[] = [
     faces: [{ x: 0, y: 46, scale: 0.62 }],
     visage: { ...NATURAL, gap: 29, rise: 11 },
     clip: [30, 66],
+    neck: [0, -27, 0.7],
     skin: FUR,
     trim: 'fur',
     clean: true,
@@ -967,6 +1024,13 @@ const MAMMALS: Character[] = [
               coat,
               { sides: 72 },
             ),
+            ...arms('#ffc765', {
+              shoulder: [38, -50, 18],
+              elbow: [52, -59, 30],
+              wrist: [58, -70, 42],
+              thick: 9,
+              hand: 'hoof',
+            }),
             ...both((side) =>
               ear(
                 ball([0, 0, 0], [19, 9, 7], '#ffc765', 16)
@@ -1154,6 +1218,19 @@ const fluke = (at: Point, ...parts: BufferGeometry[]): BufferGeometry =>
 const paddle = (at: Point, geometry: BufferGeometry, phase = 0): BufferGeometry =>
   rig(geometry, 'fin', { at, axis: [0.35, 0, 0.3], length: 36, phase });
 
+/** O par de nadadeiras, uma de cada lado do corpo. */
+const oars = (
+  [x, y, z]: Point,
+  turn: number,
+  size: [number, number],
+  paint: Paint,
+  lean: number,
+): BufferGeometry[] =>
+  both((side) => {
+    const at: Point = [x, y, z * side];
+    return paddle(at, fin(at, turn, size, paint, lean * side), side > 0 ? 0 : 0.5);
+  });
+
 /** Sorriso em baixo-relevo, que acompanha o corpo. */
 const smile = (points: Point[], color = '#2b2430', radius = 1.8) =>
   made('wax', tube(points, radius, color, 16));
@@ -1201,8 +1278,10 @@ const SEA: Character[] = [
     name: 'baleia',
     hues: [0, 30, -20],
     faces: [{ x: -22, y: 2, scale: 0.62 }],
+    profile: THREE_QUARTERS,
     visage: { ...SIDE_EYE, eyes: 'natural', colors: ['#3a5f9c', '#2f7fb0'], size: 0.9 },
     clip: [-52, 34],
+    neck: null,
     skin: WET,
     trim: 'wax',
     clean: true,
@@ -1220,7 +1299,7 @@ const SEA: Character[] = [
             fin([76, 34, 0], 1.15, [46, 26], '#3f90e0'),
             fin([76, 34, 0], 0.05, [32, 24], '#3f90e0'),
           ),
-          paddle([4, -38, 44], fin([4, -38, 44], -0.9, [40, 24], '#2f7fd6', 0.4)),
+          ...oars([4, -38, 44], -0.9, [40, 24], '#2f7fd6', 0.4),
         ),
       ),
     detail: () =>
@@ -1253,7 +1332,7 @@ const SEA: Character[] = [
                   18,
                 ),
               ),
-              ball([-26, 90, 0], [7, 9, 7], '#dff6ff', 12),
+              ball([-26, 77, 0], [6, 15, 6], '#dff6ff', 12),
             ),
             'fin',
             { at: [-26, 46, 0], axis: [0.1, 0, 0.16], length: 44 },
@@ -1266,8 +1345,10 @@ const SEA: Character[] = [
     family: 'baleia',
     hues: [0],
     faces: [{ x: -40, y: -2, scale: 0.5 }],
+    profile: THREE_QUARTERS,
     visage: { ...SIDE_EYE, eyes: 'bird', colors: ['#3a5f9c'], ring: '#e8eefc', size: 0.8 },
     clip: [-50, 28],
+    neck: null,
     skin: WET,
     trim: 'wax',
     clean: true,
@@ -1303,7 +1384,7 @@ const SEA: Character[] = [
                 fin([80, 32, 0], 0, [28, 22], '#2a2f3f'),
               ),
               spike([14, 34, 0], [0.35, 1, 0], 56, 17, 7, plain('#2a2f3f')),
-              paddle([2, -36, 38], fin([2, -36, 38], -0.9, [38, 24], '#2a2f3f', 0.4)),
+              ...oars([2, -36, 38], -0.9, [38, 24], '#2a2f3f', 0.4),
             ),
           ),
         detail: () => presented(sideways(mouth().inside)),
@@ -1314,8 +1395,10 @@ const SEA: Character[] = [
     name: 'tubarão',
     hues: [0, -30, 30],
     faces: [{ x: -40, y: 8, scale: 0.52 }],
+    profile: THREE_QUARTERS,
     visage: { ...SIDE_EYE, brow: '#46617f' },
     clip: [-50, 30],
+    neck: null,
     skin: { ...WET, surface: 'velvet', roughness: 0.4 },
     trim: 'wax',
     clean: true,
@@ -1362,7 +1445,7 @@ const SEA: Character[] = [
                 fin([76, 14, 0], -0.8, [36, 22], '#6f8fb0'),
               ),
               spike([6, 28, 0], [0.4, 1, 0], 54, 23, 7, plain('#5f7fa0')),
-              paddle([4, -34, 34], fin([4, -34, 34], -0.75, [46, 24], '#5f7fa0', 0.4)),
+              ...oars([2, -27, 28], -0.75, [50, 24], '#5f7fa0', 0.4),
             ),
           ),
         detail: () =>
@@ -1373,9 +1456,9 @@ const SEA: Character[] = [
               ...[0, 1, 2].map((index) =>
                 tube(
                   [
-                    [10 + index * 9, 16 - index * 2, 39 - index * 3.6],
-                    [7 + index * 9, 2, 42 - index * 3.8],
-                    [10 + index * 9, -12 + index * 2, 38 - index * 3.6],
+                    [10 + index * 9, 16 - index * 2, 39 - index * 5],
+                    [7 + index * 9, 2, 42 - index * 5],
+                    [10 + index * 9, -12 + index * 2, 38 - index * 5],
                   ],
                   1.5,
                   '#46617f',
@@ -1391,8 +1474,10 @@ const SEA: Character[] = [
     name: 'golfinho',
     hues: [0, 25, 60],
     faces: [{ x: -30, y: 2, scale: 0.5 }],
+    profile: THREE_QUARTERS,
     visage: { ...SIDE_EYE, blush: true },
     clip: [-34, 32],
+    neck: null,
     skin: WET,
     trim: 'wax',
     clean: true,
@@ -1423,7 +1508,7 @@ const SEA: Character[] = [
                 fin([74, 18, 0], -0.25, [30, 20], back),
               ),
               spike([10, 26, 0], [0.7, 1, 0], 42, 18, 7, plain('#4a94c8')),
-              paddle([-2, -30, 32], fin([-2, -30, 32], -0.8, [38, 20], '#4a94c8', 0.4)),
+              ...oars([-2, -30, 32], -0.8, [38, 20], '#4a94c8', 0.4),
             ),
           ),
         detail: () =>
@@ -1433,7 +1518,7 @@ const SEA: Character[] = [
               // Bola de praia equilibrada no bico.
               rig(
                 ball(
-                  [-84, 14, 0],
+                  [-84, 12, 0],
                   19,
                   ({ x, z }) =>
                     new Color(
@@ -1457,6 +1542,7 @@ const SEA: Character[] = [
     faces: [{ x: 0, y: 22, scale: 0.86 }],
     visage: { eyes: 'natural', colors: ['#ffc93c', '#ff9f3c'], gap: 26, blush: true },
     clip: [38, 62],
+    neck: null,
     skin: {
       ...WET,
       roughness: 0.3,
@@ -1467,13 +1553,16 @@ const SEA: Character[] = [
     ...(() => {
       const arm = (geometry: BufferGeometry, angle: number, index: number) => {
         const [x, z] = [cos(angle + 0.4), sin(angle + 0.4)];
-        return rig(geometry, 'tentacle', {
-          at: [x * 34, -8, z * 34],
+        const at: Point = [x * 34, -8, z * 34];
+        rig(geometry, 'tentacle', {
+          at,
           // Sobe e desce, e se torce um pouco.
           axis: [z * -0.4, 0.18, x * 0.4],
           phase: index * 0.37,
           length: 96,
         });
+        // Nadando, todos se fecham juntos e empurram a água para baixo.
+        return beaten(geometry, at, [z * 0.62, 0, x * -0.62], 0, 96);
       };
       return {
         body: () =>
@@ -1531,11 +1620,170 @@ const SEA: Character[] = [
     })(),
   },
   {
+    name: 'lula',
+    hues: [0, 40, 180, -70],
+    faces: [{ x: 0, y: 5, scale: 0.72 }],
+    visage: { eyes: 'natural', colors: ['#ffd84f', '#7fe0ff'], gap: 27, blush: true },
+    clip: [30, 62],
+    neck: null,
+    skin: {
+      ...WET,
+      roughness: 0.26,
+      spots: { cell: 17, radius: 3.4, strength: 0.4, color: '#ffd2b8' },
+    },
+    trim: 'wax',
+    clean: true,
+    body: () =>
+      join(
+        // Manto comprido, que afina até a ponta.
+        blob(
+          ({ x, y, z }) => {
+            const slim = 1 - 0.62 * step(-0.1, 1, y);
+            return [x * 50 * slim, y * 78 + 32, z * 46 * slim];
+          },
+          shaded('#d8583a', '#f58058', '#ffab7d'),
+          30,
+        ),
+        // Duas nadadeiras de lado, junto da ponta, que ondulam.
+        ...both((side) =>
+          rig(
+            blob(
+              ({ x, y, z }) => [
+                x * 27 + side * 28,
+                y * 27 * (1 - 0.35 * side * x) + 72 - side * x * 8,
+                z * 7 * (1.15 - 0.5 * side * x),
+              ],
+              shaded('#e86a48', '#f58058', '#ffb48c'),
+              20,
+            ),
+            'fin',
+            { at: [side * 12, 72, 0], axis: [0.34, 0.3, 0], phase: side * 0.12, length: 44 },
+          ),
+        ),
+        // Oito braços curtos e dois tentáculos longos, com a ponta larga.
+        ...around(10, (angle, index) => {
+          const [x, z] = [cos(angle), sin(angle)];
+          const long = index % 5 === 0;
+          const at: Point = [x * 24, -30, z * 22];
+          const reach = long ? 1.42 : 1;
+          const points: Point[] = [
+            at,
+            [x * 32, -54, z * 28],
+            [x * 40 * reach, -54 - 20 * reach, z * 34],
+            [x * 50 * reach, -54 - 34 * reach, z * 40],
+            [x * 58 * reach, -54 - 32 * reach, z * 46],
+          ];
+          const parts = [tube(points, long ? 7 : 9, '#ee7049', 20)];
+          if (long) parts.push(ball(points[4], [13, 9, 8], '#ff9a70', 14));
+          const length = long ? 92 : 62;
+          const limb = rig(join(...parts), 'tentacle', {
+            at,
+            axis: [z * -0.34, 0.16, x * 0.34],
+            phase: index * 0.29,
+            length,
+          });
+          return beaten(limb, at, [z * 0.5, 0, x * -0.5], 0, length);
+        }),
+      ),
+    // Gola do manto, de onde saem os braços.
+    detail: () =>
+      join(
+        ...around(12, (angle) =>
+          ball([cos(angle) * 30, -31, sin(angle) * 28], [11, 7, 10], '#ffc09c', 12),
+        ),
+      ),
+  },
+  {
+    name: 'água-viva',
+    hues: [0, -80, 60, 130],
+    faces: [{ x: 0, y: 35, scale: 0.8 }],
+    visage: { eyes: 'natural', colors: ['#7fe0ff', '#ffd1f0'], gap: 27, blush: true },
+    clip: [38, 64],
+    neck: null,
+    skin: { ...WET, roughness: 0.12 },
+    trim: 'wax',
+    clean: true,
+    ...(() => {
+      const swim = (geometry: BufferGeometry, at: Point, index: number, length: number) => {
+        const [x, z] = [at[0] / 50, at[2] / 50];
+        const limb = rig(geometry, 'tentacle', {
+          at,
+          axis: [z * -0.3 + 0.1, 0.12, x * 0.3 + 0.1],
+          phase: index * 0.31,
+          length,
+        });
+        return beaten(limb, at, [z * 0.5, 0, x * -0.5], 0, length);
+      };
+      return {
+        body: () =>
+          join(
+            // Sino cheio, quase plano embaixo, com gomos que vão da ponta à barra.
+            blob(
+              ({ x, y, z }) => {
+                const lobe = 1 + 0.045 * cos(atan2(z, x) * 12) * step(0.5, -0.2, y);
+                return [x * 76 * lobe, (y > 0 ? y * 66 : y * 22) + 12, z * 70 * lobe];
+              },
+              ({ x, y, z }) =>
+                mix('#8f5be0', '#c79bff', step(0, 74, y)).lerp(
+                  new Color('#ecd6ff'),
+                  step(0.72, 0.95, cos(atan2(z, x) * 12)) * step(70, 20, y) * 0.55,
+                ),
+              36,
+            ),
+            // Barra de babados.
+            ...around(14, (angle) =>
+              ball([cos(angle) * 68, 2, sin(angle) * 62], [16, 11, 15], '#e3b8ff', 14),
+            ),
+            // Fitas onduladas no meio.
+            ...around(5, (angle, index) => {
+              const [x, z] = [cos(angle + 0.3), sin(angle + 0.3)];
+              const at: Point = [x * 22, -4, z * 20];
+              const points: Point[] = [0, 1, 2, 3, 4, 5].map((knot) => [
+                x * (22 + knot * 3) + (knot % 2 ? 7 : -7) * (knot ? 1 : 0),
+                -4 - knot * 17,
+                z * (20 + knot * 3),
+              ]);
+              return swim(tube(points, 10, '#f3c9ff', 26), at, index, 90);
+            }),
+            // Tentáculos finos em volta.
+            ...around(10, (angle, index) => {
+              const [x, z] = [cos(angle), sin(angle)];
+              const at: Point = [x * 54, -2, z * 49];
+              const long = 74 + (index % 3) * 12;
+              const points: Point[] = [
+                at,
+                [x * 57, -long * 0.35, z * 52],
+                [x * 50, -long * 0.7, z * 46],
+                [x * 58, -long, z * 52],
+              ];
+              return swim(tube(points, 4.6, '#a873f0', 20), at, index, long);
+            }),
+          ),
+        // Pintas claras em volta do topo.
+        detail: () =>
+          join(
+            ...around(9, (angle, index) => {
+              const rise = index % 2 ? 0.86 : 0.74;
+              const out = Math.sqrt(1 - rise * rise);
+              return ball(
+                [cos(angle) * out * 76, rise * 66 + 12, sin(angle) * out * 70],
+                index % 2 ? [5, 3, 5] : [7, 4, 7],
+                '#fbeaff',
+                10,
+              );
+            }),
+          ),
+      };
+    })(),
+  },
+  {
     name: 'peixe-palhaço',
     hues: [0, 180, 40],
     faces: [{ x: -30, y: 8, scale: 0.56 }],
+    profile: THREE_QUARTERS,
     visage: { ...SIDE_EYE, eyes: 'bird', colors: ['#ffb02e'], ring: '#fffaf0' },
     clip: [-20, 44],
+    neck: null,
     skin: { ...SCALES, roughness: 0.24 },
     trim: 'velvet',
     clean: true,
@@ -1570,11 +1818,11 @@ const SEA: Character[] = [
             }),
           ),
           paddle([4, -44, 0], ball([4, -50, 0], [22, 14, 5], '#ff8f2e', 14), 0.3),
-          paddle([14, -12, 34], fin([14, -12, 34], -0.35, [32, 26], '#ffa64d', 0.2)),
+          ...oars([14, -12, 34], -0.35, [32, 26], '#ffa64d', 0.2),
           // Lábios de peixe, na ponta, falando sozinhos.
           rig(
             join(
-              made('wax', ball([-84, -4, 0], [7, 11, 13], '#ff9d4a', 18)),
+              made('leather', ball([-84, -4, 0], [7, 11, 13], '#ff9d4a', 18)),
               made('wax', ball([-90, -4, 0], [3, 5, 7], MOUTH, 12)),
             ),
             'jaw',
@@ -1589,6 +1837,7 @@ const SEA: Character[] = [
     faces: [{ x: 0, y: 4, scale: 0.94 }],
     visage: { eyes: 'bird', mouth: 'none', colors: ['#7fd9c0', '#ffd23f'], gap: 36, rise: 14 },
     clip: [40, 50],
+    neck: [0, -34],
     skin: { ...SCALES, spots: { cell: 17, radius: 4, strength: 0.5, color: '#a8701c' } },
     trim: 'velvet',
     clean: true,
@@ -1609,7 +1858,7 @@ const SEA: Character[] = [
             ),
           ),
         // Beicinho com dois dentes dentro.
-        made('wax', torus(11, 5, '#ff9d6a').scale(1.2, 0.85, 1).translate(0, -8, 67)),
+        made('leather', torus(11, 5, '#ffb04d').scale(1.2, 0.85, 1).translate(0, -8, 67)),
         made('wax', ball([0, -8, 64], [11, 7, 5], MOUTH, 14)),
         ...both((side) => box([7, 7, 4], '#fffdf6', 1.4).translate(side * 3.8, -4.5, 69)),
         ...both((side) =>
@@ -1639,6 +1888,7 @@ const SEA: Character[] = [
       size: 1.05,
     },
     clip: [44, 16],
+    neck: null,
     skin: {
       surface: 'rind',
       roughness: 0.3,
@@ -1770,9 +2020,11 @@ const REPTILES: Character[] = [
   {
     name: 'crocodilo',
     hues: [0, -14, 20],
-    faces: [{ x: -16, y: 30, scale: 0.42 }],
-    visage: { ...REPTILE_EYE, single: true, rise: 0, size: 1.2 },
+    faces: [{ x: -7, y: 30, scale: 0.33 }],
+    profile: THREE_QUARTERS,
+    visage: { ...REPTILE_EYE, single: true, rise: 0, size: 1.35 },
     clip: [20, 34],
+    neck: null,
     skin: SCALES,
     trim: 'scales',
     clean: true,
@@ -1862,6 +2114,7 @@ const REPTILES: Character[] = [
     faces: [{ x: 0, y: 54, scale: 0.72 }],
     visage: { ...REPTILE_EYE, gap: 39, rise: 16, size: 1.05 },
     clip: [30, 40],
+    neck: [0, -42],
     skin: SCALES,
     trim: 'scales',
     clean: true,
@@ -1897,6 +2150,7 @@ const REPTILES: Character[] = [
             ...both((side) => ball([side * 28, 66, 14], [18, 18, 17], '#3f7a48', 22)),
             ...both((side) => ball([side * 13, 28, 84], [9, 7, 8], '#3f7a48', 14)),
             ...both((side) => ball([side * 28, -88, 20], [18, 11, 19], '#3f7a48', 16)),
+            ...arms('#3f7a48', { hand: 'claws' }),
             heavyTail(
               [
                 [24, -76, -28],
@@ -1935,35 +2189,107 @@ const REPTILES: Character[] = [
   {
     name: 'tartaruga',
     hues: [0, 40, -40],
-    faces: [{ x: 0, y: 14, scale: 0.78 }],
-    visage: { eyes: 'natural', mouth: 'smile', colors: ['#5a4a1c', '#7a5a2a'], gap: 24, rise: 10 },
-    clip: [30, 46],
+    faces: [{ x: -52, y: 26, scale: 0.6 }],
+    visage: { eyes: 'natural', mouth: 'smile', colors: ['#5a4a1c', '#7a5a2a'], gap: 25, rise: 9 },
+    clip: [-34, 46],
+    neck: null,
     skin: SCALES,
-    trim: 'leather',
+    trim: 'rind',
     clean: true,
+    // De lado, com a cabeça erguida e virada para a plateia: o casco alto é o que a identifica.
     body: () =>
       join(
-        ball([0, 12, 34], [54, 48, 44], shaded('#6fae3f', '#94d15a', '#b9ea84'), 32),
-        ...both((side) =>
-          rig(ball([side * 62, -62, 14], [21, 20, 20], '#86c24e', 18), 'leg', {
-            at: [side * 48, -50, 6],
-            axis: [0.14, 0, 0.14],
-            phase: side * 0.25,
-          }),
+        // Tímida: encolhe a cabeça e o pescoço para junto do casco.
+        lifted(
+          join(
+            headOf([-52, 26, 30], [36, 31, 32], shaded('#7f9a45', '#a3bd5f', '#c3d98a'), {
+              muzzle: 7,
+              wide: 0.5,
+            }),
+            tube(
+              [
+                [-14, -36, 8],
+                [-34, -24, 16],
+                [-48, 4, 24],
+              ],
+              17,
+              ({ y }) => mix('#7f9a45', '#a3bd5f', step(-0.5, 0.5, sin(y * 0.62))),
+              16,
+            ),
+          ),
+          [20, -34, 0],
         ),
-        ...both((side) =>
-          rig(ball([side * 80, 16, 8], [19, 16, 16], '#86c24e', 16), 'fin', {
-            at: [side * 62, 14, 4],
-            axis: [0.2, 0, side * 0.3],
-          }),
+        // Quatro patas de elefante, que andam em diagonal.
+        ...[
+          [-26, 30, 0],
+          [54, 26, 0.5],
+          [-14, -28, 0.5],
+          [60, -26, 0],
+        ].map(([x, z, phase]) =>
+          rig(
+            join(
+              tube(
+                [
+                  [x, -44, z * 0.8],
+                  [x - 3, -78, z],
+                ],
+                15,
+                '#93ad50',
+                6,
+              ),
+              ball([x - 5, -88, z + 1], [18, 10, 17], '#8aa348', 16),
+              ...[-9, 0, 9].map((toe) =>
+                made('plastic', ball([x - 20, -91, z + 1 + toe], [4, 4, 3.4], '#f3e6c0', 8)),
+              ),
+            ),
+            'leg',
+            { at: [x, -44, z], axis: [0, 0, 0.17], phase },
+          ),
         ),
+        rig(spike([88, -54, 0], [1, -0.3, 0], 22, 9, 8, plain('#93ad50')), 'tail', {
+          at: [88, -54, 0],
+          axis: [0, 0.4, 0.2],
+          length: 22,
+        }),
       ),
-    detail: () =>
-      join(
-        blob(({ x, y, z }) => [x * 86, y * 82 - 6, z * 50 - 18], plates('#5a3a1c', '#b8803f'), 34),
-        torus(82, 9, '#d9a962').scale(1, 0.95, 1).translate(0, -6, -10),
-        ...nostrils(4, 12, 78, '#4f7a2a', [1.8, 2.2, 1.6]),
-      ),
+    detail: () => {
+      const dome = (direction: Vector3): Point => {
+        const { x, y, z } = direction;
+        // Placas saltadas, com um sulco fundo entre elas.
+        const { edge } = blotch(new Vector3(x * 74, y * 74, z * 74), 38);
+        const raise = y > 0 ? 0.95 + 0.07 * step(0.02, 0.3, edge) : 0.95;
+        return [x * 76 * raise + 20, (y > 0 ? y * 74 * raise : y * 16) - 42, z * 56 * raise];
+      };
+      return join(
+        blob(
+          dome,
+          (_, { x, y, z }) => {
+            if (y <= 0) return new Color('#e8cf8a');
+            const { edge, pick } = blotch(new Vector3(x * 74, y * 74, z * 74), 38);
+            // Anéis de crescimento, do centro claro para a borda escura.
+            const rings = 0.5 + 0.5 * sin(edge * 30);
+            const plate = mix('#8a5a2c', '#d9a24e', step(0.1, 0.8, edge) + 0.2 * rings - 0.1);
+            return plate.lerp(new Color('#4a2f1a'), step(0.1, 0.03, edge) * 0.9 + pick * 0.06);
+          },
+          44,
+        ),
+        // Aba do casco, em volta.
+        torus(1, 0.1, ({ x, y }) =>
+          mix('#7a4f28', '#e0b264', step(-0.3, 0.3, sin(atan2(y, x) * 18))),
+        )
+          .scale(77, 57, 78)
+          .rotateX(PI / 2)
+          .translate(20, -44, 0),
+        lifted(
+          join(
+            ...both((side) =>
+              made('leather', ball([-52 + side * 3.6, 21, 68], [1.7, 2.1, 1.6], '#5f7532', 8)),
+            ),
+          ),
+          [20, -34, 0],
+        ),
+      );
+    },
   },
   {
     name: 'tartaruga marinha',
@@ -1972,6 +2298,7 @@ const REPTILES: Character[] = [
     faces: [{ x: 0, y: 30, scale: 0.7 }],
     visage: { eyes: 'beady', mouth: 'smile', gap: 27, rise: 6, size: 1.15 },
     clip: [26, 58],
+    neck: null,
     skin: SCALES,
     trim: 'rind',
     clean: true,
@@ -2024,6 +2351,7 @@ const REPTILES: Character[] = [
       blush: true,
     },
     clip: [54, 24],
+    neck: null,
     skin: {
       ...WET,
       roughness: 0.22,
@@ -2041,6 +2369,13 @@ const REPTILES: Character[] = [
         ball([0, -50, 0], [60, 34, 48], '#66c94a', 28),
         ...both((side) => ball([side * 40, 52, 18], [23, 23, 22], '#66c94a', 24)),
         ...both((side) => ball([side * 62, -66, 14], [24, 20, 26], '#5abf40', 18)),
+        ...arms('#5abf40', {
+          shoulder: [41, -32, 28],
+          elbow: [59, -42, 50],
+          wrist: [64, -55, 62],
+          thick: 8,
+          hand: 'webbed',
+        }),
       ),
     detail: () =>
       join(
@@ -2049,19 +2384,22 @@ const REPTILES: Character[] = [
           at: [0, -44, -20],
           axis: [0.1, 0, 0],
         }),
-        ...nostrils(7, 14, 65, '#2f8a3a', [2.2, 2.6, 1.8]),
+        ...nostrils(7, 14, 59.6, '#2f8a3a', [2.2, 2.6, 1.8]),
         // Vitória-régia.
-        lathe(
-          [
-            [0, -94],
-            [88, -94],
-            [96, -84],
-            [92, -82],
-            [86, -88],
-            [0, -88],
-          ],
-          ({ x, z }) => mix('#2f8a4a', '#5fbf6a', step(-0.2, 0.6, cos(atan2(x, z) * 14))),
-          { smooth: false, sides: 84 },
+        made(
+          'leaf',
+          lathe(
+            [
+              [0, -94],
+              [88, -94],
+              [96, -84],
+              [92, -82],
+              [86, -88],
+              [0, -88],
+            ],
+            ({ x, z }) => mix('#2f8a4a', '#5fbf6a', step(-0.2, 0.6, cos(atan2(x, z) * 14))),
+            { smooth: false, sides: 84 },
+          ),
         ),
         ...around(6, (angle) =>
           made(
@@ -2081,6 +2419,7 @@ const REPTILES: Character[] = [
     faces: [{ x: 0, y: 40, scale: 0.8 }],
     visage: { ...REPTILE_EYE, gap: 36, rise: 14 },
     clip: [40, 62],
+    neck: [0, -38],
     skin: SCALES,
     trim: 'scales',
     clean: true,
@@ -2107,23 +2446,14 @@ const REPTILES: Character[] = [
             mouth().skin,
             ball([0, -48, 0], [56, 48, 46], shaded('#3f9f78', '#5fc796', '#5fc796'), 30),
             ...both((side) => ball([side * 30, -87, 20], [19, 12, 20], '#4fb588', 16)),
-            // Bracinhos curtos de tiranossauro.
-            ...both((side) =>
-              rig(
-                tube(
-                  [
-                    [side * 40, -30, 30],
-                    [side * 44, -40, 48],
-                    [side * 36, -48, 56],
-                  ],
-                  7,
-                  '#4fb588',
-                  10,
-                ),
-                'fin',
-                { at: [side * 40, -30, 30], axis: [0.4, 0, 0.1], phase: side * 0.25 },
-              ),
-            ),
+            ...arms('#4fb588', {
+              // Os de tiranossauro: curtinhos, na frente do peito, com dois dedos de garra.
+              shoulder: [37, -24, 27],
+              elbow: [43, -33, 42],
+              wrist: [40, -37, 53],
+              thick: 5.5,
+              hand: 'talons',
+            }),
             heavyTail(
               [
                 [26, -72, -26],
@@ -2155,7 +2485,7 @@ const REPTILES: Character[] = [
                 (along) => mix('#ff8f3d', '#ffd05c', along),
               ),
             ),
-            ...nostrils(11, 30, 73, '#2c7a5a', [3, 3.4, 2.6]),
+            ...nostrils(11, 22, 71, '#2c7a5a', [3, 3.4, 2.6]),
           ),
       };
     })(),
@@ -2166,6 +2496,7 @@ const REPTILES: Character[] = [
     faces: [{ x: 0, y: 38, scale: 0.76 }],
     visage: { ...REPTILE_EYE, mouth: 'smile', mouthDrop: 4, mouthSize: 1.3, gap: 32, rise: 10 },
     clip: [34, 60],
+    neck: null,
     skin: SCALES,
     trim: 'scales',
     clean: true,
@@ -2252,7 +2583,7 @@ const REPTILES: Character[] = [
           'buzz',
           { at: [66, -64, 36], axis: [0.05, 0, 0.14], length: 48 },
         ),
-        ...nostrils(8, 32, 64, '#a8501c', [2.2, 2.8, 2]),
+        ...nostrils(8, 32, 60, '#a8501c', [2.2, 2.8, 2]),
       ),
   },
 ];
@@ -2352,6 +2683,7 @@ const BIRDS: Character[] = [
     faces: [{ x: 0, y: 26, scale: 0.86 }],
     visage: { eyes: 'beady', mouth: 'none', gap: 24, rise: 12, size: 1.1, blush: true },
     clip: [40, 60],
+    neck: null,
     skin: FEATHERS,
     trim: 'feather',
     clean: true,
@@ -2412,6 +2744,7 @@ const BIRDS: Character[] = [
       size: 1.3,
     },
     clip: [34, 60],
+    neck: [0, -28],
     skin: FEATHERS,
     trim: 'feather',
     clean: true,
@@ -2468,6 +2801,7 @@ const BIRDS: Character[] = [
     faces: [{ x: 0, y: 10, scale: 0.98 }],
     visage: { eyes: 'beady', mouth: 'none', gap: 27, rise: 13, size: 1.1, blush: true },
     clip: [42, 50],
+    neck: null,
     skin: { ...FUR, surface: 'plush' },
     trim: 'plush',
     clean: true,
@@ -2528,6 +2862,7 @@ const BIRDS: Character[] = [
       size: 0.95,
     },
     clip: [38, 70],
+    neck: [0, -24, 0.76],
     skin: FEATHERS,
     trim: 'feather',
     clean: true,
@@ -2579,7 +2914,7 @@ const BIRDS: Character[] = [
           birdWing(side, [50, 6, 0], [70, 27], ['#33364d', '#26283a', '#1b1d2c'], { flap: 0.55 }),
         ),
         ...both((side) => ball([side * 8, -78, -18], [8, 24, 5], '#e8323f', 14)),
-        ...birdFeet(-80, 18),
+        ...birdFeet(-77, 18),
       );
     },
   },
@@ -2597,6 +2932,7 @@ const BIRDS: Character[] = [
       size: 0.86,
     },
     clip: [32, 70],
+    neck: [0, -20, 0.72],
     skin: FEATHERS,
     trim: 'feather',
     clean: true,
@@ -2631,7 +2967,7 @@ const BIRDS: Character[] = [
             { at: [(index - 1) * 6, -46, -14], axis: [0.1, 0, 0.12], length: 56, phase: index / 9 },
           ),
         ),
-        ...birdFeet(-62, 18),
+        ...birdFeet(-58, 18),
       ),
   },
 ];
@@ -2673,6 +3009,7 @@ const TINY: Character[] = [
     faces: [{ x: 0, y: 12, scale: 0.9 }],
     visage: { eyes: 'beady', mouth: 'smile', gap: 30, rise: 6, size: 1.35, blush: true },
     clip: [40, 44],
+    neck: [0, -36, 0.8],
     skin: { ...FUR, surface: 'plush' },
     trim: 'wax',
     clean: true,
@@ -2723,6 +3060,7 @@ const TINY: Character[] = [
     faces: [{ x: 0, y: 34, scale: 0.72 }],
     visage: { eyes: 'beady', mouth: 'smile', gap: 28, rise: 7, size: 1.35, blush: true },
     clip: [34, 56],
+    neck: [0, -8, 0.7],
     skin: { surface: 'plastic', roughness: 0.12 },
     trim: 'wax',
     clean: true,
@@ -2753,7 +3091,7 @@ const TINY: Character[] = [
           join(
             ...[0, 1, 2].map((index) =>
               rig(
-                ball([side * (78 - index * 14), -46 - index * 20, 10], [12, 7, 9], DARK, 12),
+                ball([side * (78 - index * 15), -46 - index * 17, 10], [12, 7, 9], DARK, 12),
                 'leg',
                 {
                   at: [side * (64 - index * 14), -42 - index * 18, 6],
@@ -2773,6 +3111,7 @@ const TINY: Character[] = [
     // Olhos nas pontas das hastes.
     visage: { eyes: 'beady', mouth: 'smile', gap: 40, rise: 44, mouthDrop: 36, blush: false },
     clip: [-40, 26],
+    neck: null,
     skin: { ...WET, surface: 'velvet', roughness: 0.3 },
     trim: 'rind',
     clean: true,
@@ -2795,32 +3134,37 @@ const TINY: Character[] = [
         ...both((side) => ball([-40 + side * 24, 52, 12], 11, '#ffd9a0', 16)),
       ),
     detail: () =>
-      rig(
-        join(
-          // Concha: a espiral fica pintada nos dois lados, e ela balança nas costas.
-          blob(
-            ({ x, y, z }) => [x * 58 + 34, y * 58 + 6, z * 36 - 6],
-            ({ x, y }) => {
-              const [dx, dy] = [x - 34, y - 6];
-              const spiral = sin(hypot(dx, dy) * 0.34 - atan2(dy, dx));
-              return mix('#8a3f5f', '#ff9ac0', step(-0.5, 0.2, spiral));
-            },
-            40,
+      // A concha rola nas costas dele.
+      whirled(
+        rig(
+          join(
+            // Concha: a espiral fica pintada nos dois lados, e ela balança nas costas.
+            blob(
+              ({ x, y, z }) => [x * 58 + 34, y * 58 + 6, z * 36 - 6],
+              ({ x, y }) => {
+                const [dx, dy] = [x - 34, y - 6];
+                const spiral = sin(hypot(dx, dy) * 0.34 - atan2(dy, dx));
+                return mix('#8a3f5f', '#ff9ac0', step(-0.5, 0.2, spiral));
+              },
+              40,
+            ),
+            disc(9, 14, '#ffd0e0', 4).translate(34, 6, 24),
+            slab(
+              polygon([
+                [-8, 0],
+                [8, 0],
+                [0, 12],
+              ]),
+              4,
+              '#ffd23f',
+              1,
+            ).translate(34, 64, -6),
           ),
-          disc(9, 14, '#ffd0e0', 4).translate(34, 6, 24),
-          slab(
-            polygon([
-              [-8, 0],
-              [8, 0],
-              [0, 12],
-            ]),
-            4,
-            '#ffd23f',
-            1,
-          ).translate(34, 64, -6),
+          'sway',
+          { at: [30, -50, -6], axis: [0.05, 0, 0.1] },
         ),
-        'sway',
-        { at: [30, -50, -6], axis: [0.05, 0, 0.1] },
+        [34, 6, -6],
+        [0, 0, -1],
       ),
   },
 ];

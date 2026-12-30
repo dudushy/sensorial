@@ -10,10 +10,12 @@ import {
 } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { Report } from '../../boot';
-import { Definition, Preset, Quality, Rendering, renderingOf } from '../settings/graphics';
+import { Preset, Quality, Rendering, renderingOf } from '../settings/graphics';
+import { Direction, directionOf } from '../show/direction';
 import { Random } from '../show/random';
 import { ShowClock, Timeline } from '../show/timeline';
 import { Ambience } from './ambience';
+import { Cartoon } from './cartoon';
 import { Choreographer, Performer } from './choreographer';
 import { Expression } from './faces';
 import { clearAccessories } from './accessories';
@@ -28,11 +30,14 @@ import {
   restartSpecies,
   trimSpecies,
 } from './character-model';
+import { FlatLights } from './flat-lights';
+import { StageFloor } from './floor';
 import { setDetail } from './geometry';
 import { Look } from './looks';
 import { Pace } from './pace';
 import { Pipeline } from './pipeline';
 import { clearSurfaces, loadSurfaces, surfaceUniforms } from './surfaces';
+import { floorAt } from './stage';
 import { StageLights } from './stage-lights';
 
 const FIELD_OF_VIEW = 24;
@@ -62,8 +67,10 @@ const REFRESH_EVERY_FRAMES = 3;
 /** Com mais que isto por montar, é o começo do show, e os quadros ainda não contam. */
 const CROWDED = 4;
 
-/** Fundo do palco, da música mais calma à festa: quantos objetos passam e a que passo. */
-const BACKDROP = { flow: [0.35, 1.15], pace: [0.55, 1.3], seconds: 5 } as const;
+/** Fundo do palco: a que passo os objetos andam, da música mais calma à festa. */
+const BACKDROP = { pace: [0.55, 1.2], seconds: 5 } as const;
+/** Em quanto tempo o foco passa dos objetos para as luzes, e de volta. */
+const REFOCUS_SECONDS = 2.2;
 /** Buraco maior que isto entre dois quadros é pausa, e não movimento. */
 const LONGEST_FRAME_SECONDS = 0.25;
 
@@ -90,7 +97,7 @@ export interface Tuner {
 }
 
 const QUALITY_NAMES: Record<Quality, string> = {
-  minimal: 'leves',
+  minimal: 'em 2D',
   low: 'simples',
   medium: 'médios',
   high: 'altos',
@@ -125,9 +132,12 @@ export class SceneRenderer {
   private readonly rim = new DirectionalLight('#9db8ff');
   private readonly sky = new HemisphereLight('#ffffff', '#6a5a80');
   private stage!: StageLights;
+  private floor!: StageFloor;
   private pipeline!: Pipeline;
-  private level: Quality;
-  private definition: Definition;
+  /** Só no desenho em 2D. */
+  private cartoon?: Cartoon;
+  private flatLights?: FlatLights;
+  private readonly squash = new Vector2();
   private graphics: Rendering;
   /** Se a tela atual tem antisserrilhado; só dá para escolher ao criá-la. */
   private antialias: boolean;
@@ -138,8 +148,11 @@ export class SceneRenderer {
   private surfaces?: Promise<void>;
   private sharing = false;
   private drawn = 0;
+  /** Quanto o chão do palco aparece, de 0 a 1. */
+  private ground = 0;
   /** Animação do fundo, que segue a música com calma, e o relógio próprio dele. */
-  private backdrop = { level: NaN, seconds: 0, at: 0 };
+  private backdrop = { level: NaN, seconds: 0, at: 0, objects: 0, lights: 0 };
+  private direction!: Direction;
   /** Quem espera para entrar e ainda não tem malha. */
   private pending: number[] = [];
 
@@ -157,9 +170,7 @@ export class SceneRenderer {
       ? { matches: film.calm }
       : matchMedia('(prefers-reduced-motion: reduce)');
     const preset = tuner.current();
-    this.level = preset.quality;
-    this.definition = preset.definition;
-    this.graphics = renderingOf(this.level, this.definition, preset.scale);
+    this.graphics = renderingOf(preset.quality, preset.definition, preset.scale, preset.effects);
     this.antialias = this.graphics.antialias;
     this.renderer = this.createRenderer();
     this.addLights();
@@ -235,14 +246,13 @@ export class SceneRenderer {
   }
 
   /** Aplica os ajustes sem interromper a dança. */
-  configure({ quality, definition, density, scale }: Preset): void {
+  configure({ quality, definition, density, scale, effects }: Preset): void {
     this.ambience.density = density;
     this.choreographer.density = density;
-    const graphics = renderingOf(quality, definition, scale);
-    const sameLevel = quality === this.level && definition === this.definition;
+    const graphics = renderingOf(quality, definition, scale, effects);
+    const looks = (rendering: Rendering) => JSON.stringify({ ...rendering, scale: 0 });
+    const sameLevel = looks(graphics) === looks(this.graphics);
     if (sameLevel && graphics.scale === this.graphics.scale) return;
-    this.level = quality;
-    this.definition = definition;
     this.graphics = graphics;
     this.pace.reset();
     if (!sameLevel) this.build();
@@ -411,6 +421,8 @@ export class SceneRenderer {
     clearSurfaces();
     this.pipeline.dispose();
     this.stage.dispose();
+    this.floor.dispose();
+    this.flatLights?.dispose();
     this.renderer.dispose();
   }
 
@@ -472,10 +484,15 @@ export class SceneRenderer {
     setDetail(graphics.detail);
     this.pipeline?.dispose();
     this.stage?.dispose();
+    this.floor?.dispose();
+    this.floor = new StageFloor(this.scene, graphics.economy);
     // Em HDR, quem suaviza as bordas é a própria cena, e a tela não importa.
     if (!graphics.hdr && graphics.antialias !== this.antialias) this.replaceCanvas();
-    this.ambience.build(graphics);
-    if (graphics.cinematic) {
+    this.flatLights?.dispose();
+    this.flatLights = graphics.economy ? new FlatLights(this.scene) : undefined;
+    this.cartoon = graphics.economy ? new Cartoon(this.renderer, this.scene) : undefined;
+    this.ambience.build(graphics, this.cartoon?.ink);
+    if (graphics.textures) {
       // Sem os mapas o show continua, só com menos detalhe.
       this.surfaces = loadSurfaces(this.renderer).catch((error) =>
         console.warn('Sem mapas de textura.', error),
@@ -500,7 +517,7 @@ export class SceneRenderer {
       this.scene,
       this.camera,
       this.stage,
-      [this.stage.back, this.stage.lens, this.ambience.front],
+      [this.stage.back, this.stage.lens, this.ambience.front, this.floor.root],
       graphics,
       { pixelRatio: this.pixelRatio, thorough: !!this.film },
     );
@@ -509,15 +526,20 @@ export class SceneRenderer {
   /** As malhas da espécie foram trocadas: quem a usa é refeito no próximo quadro. */
   private recast(species: number): void {
     for (const [look, model] of this.models) {
-      if (look.species !== species) continue;
-      model.dispose();
-      this.models.delete(look);
+      if (look.species === species) this.dismiss(look, model);
     }
   }
 
   private clearModels(): void {
-    for (const model of this.models.values()) model.dispose();
-    this.models.clear();
+    for (const [look, model] of this.models) this.dismiss(look, model);
+    this.cartoon?.dispose();
+    this.cartoon = undefined;
+  }
+
+  private dismiss(look: Look, model: CharacterModel): void {
+    this.cartoon?.remove(model);
+    model.dispose();
+    this.models.delete(look);
   }
 
   private get pixelRatio(): number {
@@ -569,20 +591,31 @@ export class SceneRenderer {
     });
     key.shadow.camera.updateProjectionMatrix();
     this.pipeline.resize(width, height);
+    this.floor.resize(width, height);
+    this.stage.floorHeight = height / 2 - floorAt(width, height, 0.3);
     this.stage.resize(width, height, distance, renderer.getDrawingBufferSize(new Vector2()));
   }
 
   /** Luz geral mais baixa com holofote aceso, e reflexos que passeiam devagar. */
-  private updateLights(seconds: number): void {
+  private updateLights(seconds: number, beat: number): void {
     const { stage, scene } = this;
     const { uSurfaces, uSurfaceFade } = surfaceUniforms;
     // Aparecem aos poucos, sem troca visível.
     if (uSurfaces.value) uSurfaceFade.value = Math.min(1, uSurfaceFade.value + 0.01);
-    stage.update(seconds, this.width, this.height, this.reducedMotion.matches);
+    const calm = this.reducedMotion.matches;
+    const cue = {
+      share: stage.rehearsing ? 1 : this.backdrop.lights,
+      plan: this.direction.plan,
+      beat: calm ? 0 : beat,
+      accent: calm ? 0 : this.accentAt(beat),
+    };
+    stage.update(seconds, this.width, this.height, calm, cue);
+    const bottom = stage.floorHeight * this.ground - this.height * 0.54 * (1 - this.ground);
+    this.flatLights?.update(seconds, this.width, this.height, bottom, cue);
     this.key.intensity = HOUSE.key * stage.houseLight;
     this.rim.intensity = HOUSE.rim * stage.houseLight;
     this.sky.intensity = HOUSE.sky * stage.houseLight;
-    const studio = this.graphics.cinematic ? CINEMATIC_ENVIRONMENT : HOUSE.environment;
+    const studio = this.graphics.textures ? CINEMATIC_ENVIRONMENT : HOUSE.environment;
     scene.environmentIntensity = studio * stage.houseLight;
     scene.environmentRotation.y = seconds * 0.06;
   }
@@ -593,30 +626,64 @@ export class SceneRenderer {
     this.updateBackdrop(seconds, beat);
 
     const gone = new Set(this.models.keys());
-    this.choreographer.stageAt(beat).forEach((performer, order) => {
+    this.ground = this.choreographer.groundAt(beat);
+    // Quem está mais perto da beira do palco passa na frente.
+    const performers = this.choreographer.stageAt(beat).sort((a, b) => b.depth - a.depth);
+    performers.forEach((performer, order) => {
       gone.delete(performer.look);
       this.place(performer, order, seconds, beat);
     });
     for (const look of gone) {
-      this.models.get(look)?.dispose();
-      this.models.delete(look);
+      const model = this.models.get(look);
+      if (model) this.dismiss(look, model);
     }
-    this.updateLights(seconds);
+    this.stage.ground = this.ground;
+    this.updateLights(seconds, beat);
+    this.updateFloor(seconds, beat, performers);
+    this.cartoon?.draw();
     this.pipeline.render(seconds);
     this.drawn++;
   }
 
-  /** Música lenta, menos coisas passando e mais devagar; na festa, chuva de objetos. */
+  /** O tempo forte da música, de 0 a 1: sobe com a batida e se desfaz antes da próxima. */
+  private accentAt(beat: number): number {
+    const { pulse } = this.timeline.sceneAt(beat);
+    const phase = (beat * pulse) % 1;
+    return Math.min(1, phase / 0.08) * Math.exp(-3 * phase) * this.timeline.actAt(beat).level;
+  }
+
+  /** Piso, com a luz um pouco mais forte no tempo forte: nunca pisca. */
+  private updateFloor(seconds: number, beat: number, performers: Performer[]): void {
+    const { width, height, floor, stage } = this;
+    const accent = this.accentAt(beat);
+    const feet = performers.map(({ x, y, size, pose }) => ({
+      x: x + pose.dx - width / 2,
+      y: height / 2 - (y + size / 2),
+      size,
+      lift: Math.max(0, -pose.dy),
+    }));
+    floor.update(seconds, this.ground, accent, stage.pools, feet);
+  }
+
+  /** Um foco de cada vez: na dança, o fundo se esvazia; na parte calma, os objetos passeiam. */
   private updateBackdrop(seconds: number, beat: number): void {
     const { backdrop, ambience, stage } = this;
-    const { level: target } = this.timeline.actAt(beat);
+    const act = this.timeline.actAt(beat);
+    const { level: target } = act;
+    this.direction = directionOf(this.timeline.sceneAt(beat), act);
     const elapsed = Math.min(LONGEST_FRAME_SECONDS, Math.max(0, seconds - backdrop.at));
     backdrop.at = seconds;
-    if (Number.isNaN(backdrop.level)) backdrop.level = target;
+    if (Number.isNaN(backdrop.level)) {
+      const { objects, lights } = this.direction;
+      Object.assign(backdrop, { level: target, objects, lights });
+    }
+    const refocus = 1 - Math.exp(-elapsed / REFOCUS_SECONDS);
+    backdrop.objects += (this.direction.objects - backdrop.objects) * refocus;
+    backdrop.lights += (this.direction.lights - backdrop.lights) * refocus;
     backdrop.level += (target - backdrop.level) * (1 - Math.exp(-elapsed / BACKDROP.seconds));
     const between = ([low, high]: readonly [number, number]) => low + (high - low) * backdrop.level;
     backdrop.seconds += elapsed * between(BACKDROP.pace);
-    ambience.flow = stage.rehearsing ? 1 : between(BACKDROP.flow);
+    ambience.flow = stage.rehearsing ? 1 : backdrop.objects;
     ambience.update(backdrop.seconds, this.width, this.height, this.reducedMotion.matches);
   }
 
@@ -626,7 +693,8 @@ export class SceneRenderer {
     if (!model) {
       model = new CharacterModel(look, this.graphics);
       this.models.set(look, model);
-      this.scene.add(model.root);
+      // No desenho em 2D, quem entra em cena é o recorte dele.
+      if (!this.cartoon) this.scene.add(model.root);
     }
     // Com "reduzir movimento" ligado no aparelho: sem girar e quase sem sair do lugar.
     const calm = this.reducedMotion.matches;
@@ -636,16 +704,12 @@ export class SceneRenderer {
 
     const { root, pivot } = model;
     root.renderOrder = order;
-    root.position.set(
-      performer.x + pose.dx * reach - this.width / 2,
-      this.height / 2 - (performer.y + pose.dy * reach + size / 2),
-      0,
-    );
-    // Metal não amassa; gelatina amassa mais que a coreografia pede.
-    const squash = (scale: number) => unit * (1 + (scale - 1) * model.squash);
-    root.scale.set(squash(pose.scaleX), squash(pose.scaleY), squash(pose.scaleX));
     // Balanço leve o tempo todo, para o volume aparecer mesmo com o personagem parado.
-    const rotation = { x: 0.09 * Math.sin(time * 0.6), y: 0.24 * Math.sin(time * 0.45), z: 0 };
+    const rotation = {
+      x: 0.09 * Math.sin(time * 0.6),
+      y: performer.yaw + 0.24 * Math.sin(time * 0.45) * (1 - 0.6 * this.ground),
+      z: 0,
+    };
     if (!calm) {
       rotation.x += pose.tiltX;
       rotation.y += pose.tiltY;
@@ -653,8 +717,29 @@ export class SceneRenderer {
       rotation[performer.axis] += performer.axis === 'z' ? -pose.turn : pose.turn;
     }
     pivot.rotation.set(rotation.x, rotation.y, rotation.z);
-    model.move(seconds, beat, this.choreographer.movement, unit, calm);
-    model.express(this.expressionOf(performer, time));
+    model.perform(beat, calm);
+    root.position.set(
+      performer.x + pose.dx * reach - this.width / 2,
+      this.height / 2 - (performer.y + pose.dy * reach + size / 2) - model.gap * unit * this.ground,
+      0,
+    );
+    // Metal não amassa; gelatina amassa mais que a coreografia pede.
+    const squash = (scale: number) => 1 + (scale - 1) * model.squash;
+    this.squash.set(squash(pose.scaleX), squash(pose.scaleY));
+    const expression = this.expressionOf(performer, time);
+    if (this.cartoon) {
+      const { arms } = performer;
+      this.cartoon.place(model, order, unit, this.squash, {
+        beat: calm ? 0 : beat,
+        trick: model.performed,
+        arms,
+        expression,
+      });
+      return;
+    }
+    root.scale.set(this.squash.x, this.squash.y, this.squash.x).multiplyScalar(unit);
+    model.move(seconds, beat, this.choreographer.movement, unit, calm, performer.arms);
+    model.express(expression);
   }
 
   private expressionOf(performer: Performer, time: number): Expression {

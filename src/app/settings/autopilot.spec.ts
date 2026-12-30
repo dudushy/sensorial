@@ -1,15 +1,23 @@
 import { Autopilot, LADDER, Rung } from './autopilot';
+import { QUALITIES } from './graphics';
 
 const always = () => true;
 
 describe('piloto automático', () => {
-  it('cede os efeitos, depois os objetos e só no fim a nitidez', () => {
-    const order = LADDER.map(({ quality, density, scale }) =>
-      scale < 1 ? 'nitidez' : quality === 'minimal' && density < 1 ? 'objetos' : 'efeitos',
-    );
-    expect([...new Set(order)]).toEqual(['efeitos', 'objetos', 'nitidez']);
-    expect(order.lastIndexOf('efeitos')).toBeLessThan(order.indexOf('objetos'));
-    expect(order.lastIndexOf('objetos')).toBeLessThan(order.indexOf('nitidez'));
+  it('começa com poucos objetos, cede um efeito por vez e só no fim a nitidez', () => {
+    expect(LADDER[0].quality).toBe('ultra');
+    LADDER.forEach(({ quality, density, scale }, index) => {
+      const before = LADDER[index - 1];
+      if (!before) return;
+      expect(density).toBeLessThanOrEqual(before.density);
+      expect(density).toBeLessThan(1);
+      expect(QUALITIES.indexOf(quality)).toBeLessThanOrEqual(QUALITIES.indexOf(before.quality));
+      if (scale < 1) expect([quality, density]).toEqual(['minimal', 0.3]);
+    });
+    // Na placa de vídeo boa, os objetos cedem antes de qualquer efeito.
+    expect(LADDER[1]).toEqual({ ...LADDER[0], density: LADDER[1].density });
+    const looks = LADDER.map(({ quality, effects }) => JSON.stringify([quality, effects]));
+    expect(new Set(looks).size).toBe(8);
   });
 
   it('não perde nitidez enquanto passar de 28 quadros por segundo', () => {
@@ -39,9 +47,9 @@ describe('piloto automático', () => {
   it('pula os degraus que não mudariam nada para quem escolheu os gráficos', () => {
     const pilot = Autopilot.startingAt('high');
     const { density } = pilot.rung;
-    const matters = (rung: Rung) => rung.density !== density && rung.quality === 'minimal';
+    const matters = (rung: Rung) => rung.density !== density;
     expect(pilot.lower(30, matters)).toBe(true);
-    expect(pilot.rung.density).toBe(1);
+    expect(pilot.rung).toEqual({ quality: 'minimal', density: 0.3, scale: 1 });
   });
 
   it('durante o show, volta uma vez a cada degrau e não passa do teste da abertura', () => {
@@ -49,9 +57,11 @@ describe('piloto automático', () => {
     expect(pilot.raise(always)).toBe(true);
     pilot.settle();
     expect(pilot.rung.quality).toBe('high');
+    const best = pilot.rung;
     expect(pilot.raise(always)).toBe(false);
     pilot.lower(30, always);
     expect(pilot.raise(always)).toBe(true);
+    expect(pilot.rung).toBe(best);
     pilot.lower(30, always);
     expect(pilot.raise(always)).toBe(false);
     expect(pilot.rung.quality).toBe('medium');

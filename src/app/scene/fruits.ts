@@ -29,7 +29,7 @@ import {
   step,
   tube,
 } from './geometry';
-import { rig } from './limbs';
+import { lifted, opened, pressed, rig, whirled } from './limbs';
 
 const { PI, abs, cos, exp, hypot, max, min, sin } = Math;
 
@@ -213,9 +213,9 @@ const WHOLE: Character[] = [
           ball([cos(angle + turn) * radius, y, sin(angle + turn) * radius], 27, paint),
         );
       return join(
-        ...ring(42, 42, 6, 0),
-        ...ring(4, 52, 7, 0.4),
-        ...ring(-34, 34, 5, 0.2),
+        ...[...ring(42, 42, 6, 0), ...ring(4, 52, 7, 0.4), ...ring(-34, 34, 5, 0.2)].map(
+          (grape, index) => pressed(grape, [0, 7, 0], index * 0.31),
+        ),
         ball([0, -68, 0], 27, paint),
         // Bago da frente, maior, para o rosto.
         ball([0, 2, 28], [54, 46, 48], paint),
@@ -225,7 +225,7 @@ const WHOLE: Character[] = [
       join(
         tube(
           [
-            [0, 58, 0],
+            [0, 32, 0],
             [0, 80, 0],
             [8, 95, 0],
           ],
@@ -263,14 +263,19 @@ const WHOLE: Character[] = [
       );
     },
     detail: () =>
-      join(
-        ...[
-          { count: 8, up: 0.55, length: 46 },
-          { count: 7, up: 0.95, length: 56 },
-          { count: 5, up: 1.3, length: 64 },
-        ].flatMap(({ count, up, length }, row) =>
-          around(count, (angle) => leaf([0, 32, 0], angle + row * 0.4, up, length)),
+      // A coroa gira, como um cata-vento.
+      whirled(
+        join(
+          ...[
+            { count: 8, up: 0.55, length: 46 },
+            { count: 7, up: 0.95, length: 56 },
+            { count: 5, up: 1.3, length: 64 },
+          ].flatMap(({ count, up, length }, row) =>
+            around(count, (angle) => leaf([0, 32, 0], angle + row * 0.4, up, length)),
+          ),
         ),
+        [0, 32, 0],
+        [0, 2, 0],
       ),
   },
   {
@@ -615,7 +620,11 @@ const WHOLE: Character[] = [
         ),
         made(
           'stem',
-          ball([0, -34, 16], [46, 44, 34], ({ y }) => mix('#7c4522', '#b87545', (y + 78) / 88)),
+          // O caroço salta para fora e volta.
+          lifted(
+            ball([0, -34, 16], [46, 44, 34], ({ y }) => mix('#7c4522', '#b87545', (y + 78) / 88)),
+            [0, 0, 20],
+          ),
         ),
       ),
     detail: () => null,
@@ -748,6 +757,7 @@ const flap = (
     width,
     bend: [start, end],
     skin,
+    close,
   }: {
     /** Distância da borda ao meio da fruta. */
     reach: number;
@@ -756,6 +766,8 @@ const flap = (
     /** Inclinação na borda e na ponta, em radianos. */
     bend: [number, number];
     skin: string;
+    /** Quanto a ponta sobe para a fruta se vestir de novo, em radianos. */
+    close: number;
   },
 ): BufferGeometry => {
   const curl = start - end;
@@ -774,12 +786,14 @@ const flap = (
     15,
   );
   strip.rotateY(angle).translate(...base);
-  return rig(strip, 'cloth', {
-    at: [base[0] + cos(angle) * reach, base[1], base[2] - sin(angle) * reach],
+  const at: Point = [base[0] + cos(angle) * reach, base[1], base[2] - sin(angle) * reach];
+  rig(strip, 'cloth', {
+    at,
     axis: [sin(angle) * 0.24, 0, cos(angle) * 0.24],
     phase: angle * 0.32,
     length: length * 0.8,
   });
+  return opened(strip, at, [sin(angle) * close, 0, cos(angle) * close], length * 0.7);
 };
 
 /** Outras versões: inteiras que só existiam cortadas, metades e descascadas. */
@@ -831,10 +845,11 @@ const VERSIONS: Character[] = [
               width: 27,
               bend: [-0.12, 1.15],
               skin: '#ff8412',
+              close: 0.62,
             }),
           ),
         ),
-        ball([0, 72, 0], [9, 5, 9], '#fff1cf'),
+        ball([0, 56, 0], [10, 16, 10], '#fff1cf'),
       ),
   },
   {
@@ -877,6 +892,7 @@ const VERSIONS: Character[] = [
               width: 18,
               bend: [1.05, -1.75],
               skin: '#ffd22b',
+              close: 1.7,
             }),
           ),
         ),
@@ -1075,13 +1091,16 @@ const VERSIONS: Character[] = [
       }),
     detail: () =>
       join(
-        blob(
-          ({ x, y, z }) => {
-            const rough = 1 + 0.07 * sin(x * 13) * sin(y * 11);
-            return [x * 24 * rough, y * 27 * rough + 28, z * 18 + 18];
-          },
-          shaded('#6b3418', '#9a5a2c', '#b87842'),
-          14,
+        pressed(
+          blob(
+            ({ x, y, z }) => {
+              const rough = 1 + 0.07 * sin(x * 13) * sin(y * 11);
+              return [x * 24 * rough, y * 27 * rough + 28, z * 18 + 18];
+            },
+            shaded('#6b3418', '#9a5a2c', '#b87842'),
+            14,
+          ),
+          [0, 0, 14],
         ),
         leaf([2, 78, 0], -0.4, 0.2, 48),
       ),

@@ -13,10 +13,13 @@ export type Lead =
   | 'ocarina'
   | 'whistle'
   | 'accordion'
+  | 'strings'
+  | 'brass'
   | 'squareLead'
   | 'synthPluck'
   | 'vox';
-export type Backing = 'marimba' | 'harp' | 'softPiano' | 'ukulele' | 'accordion' | 'synthPluck';
+export type Backing =
+  'marimba' | 'harp' | 'softPiano' | 'ukulele' | 'accordion' | 'guitar' | 'strings' | 'synthPluck';
 export type Percussion =
   | 'shaker'
   | 'woodblock'
@@ -54,6 +57,8 @@ const LEAD_VOLUME: Record<Lead, number> = {
   ocarina: 0.15,
   whistle: 0.11,
   accordion: 0.09,
+  strings: 0.09,
+  brass: 0.07,
   squareLead: 0.05,
   synthPluck: 0.1,
   vox: 0.12,
@@ -61,6 +66,8 @@ const LEAD_VOLUME: Record<Lead, number> = {
 /** Sons mais cheios acompanham mais baixo que os outros. */
 const BACKING_VOLUME: Partial<Record<Backing, number>> = {
   accordion: 0.035,
+  guitar: 0.04,
+  strings: 0.035,
   synthPluck: 0.05,
 };
 
@@ -125,6 +132,9 @@ interface Motif {
 
 /** Diferença máxima entre a energia da cena e a do estilo. */
 const MAX_MISMATCH = 0.2;
+/** Daqui para cima, a bateria do estilo tem prato e virada. */
+const LOUD_GENRE = 0.62;
+const FILL = [2.5, 2.75, 3, 3.25, 3.5, 3.75];
 /** Quanto a animação pode mudar de um compasso para o outro. */
 const MAX_CHANGE_PER_BAR = 0.15;
 
@@ -233,13 +243,15 @@ export class Composer {
   /** Sorteia entre os estilos que combinam com a energia da cena, sem repetir o anterior. */
   private createStyle(beat: number): Style {
     const { random } = this;
-    const { energy, club } = this.timeline.sceneAt(beat);
+    const { energy, club, dance } = this.timeline.sceneAt(beat);
     const distance = (genre: Genre) => Math.abs(genre.energy - energy);
     const [first, ...others] = GENRES.filter(
-      (genre) => genre !== this.style?.genre && !!genre.club === club,
+      (genre) => !!genre.club === club && (genre.dance ?? 'party') === dance,
     ).sort((a, b) => distance(a) - distance(b));
-    const near = others.slice(0, 3).filter((genre) => distance(genre) < MAX_MISMATCH);
-    const genre = random.pick([first, ...near]);
+    const near = [first, ...others.slice(0, 5).filter((genre) => distance(genre) < MAX_MISMATCH)];
+    // Só repete o anterior se for o único que combina com a dança.
+    const fresh = near.filter((genre) => genre !== this.style?.genre);
+    const genre = random.pick(fresh.length ? fresh : near);
     return {
       genre,
       leads: new Bag(random, random.shuffle(genre.leads).slice(0, 3)),
@@ -405,14 +417,16 @@ export class Composer {
   /** Repetição nunca é igual: divide algumas notas e passa pela vizinha. */
   private ornament(section: Section): Section {
     const [low, high] = MELODY_RANGE;
+    // Na valsa a batida se divide em três, e não em duas.
+    const split = this.style.genre.dance === 'waltz' ? 2 / 3 : 0.5;
     return {
       chords: section.chords,
       melody: section.melody.flatMap((note) => {
         if (note.step === null || note.beats !== 1 || !this.random.chance(0.3)) return [note];
         const neighbor = Math.min(high, Math.max(low, note.step + this.random.pick([-1, 1])));
         return [
-          { ...note, beats: 0.5 },
-          { beat: note.beat + 0.5, beats: 0.5, step: neighbor },
+          { ...note, beats: split },
+          { beat: note.beat + split, beats: 1 - split, step: neighbor },
         ];
       }),
     };
@@ -482,6 +496,21 @@ export class Composer {
           const accent = Number.isInteger(beat) ? 1 : 0.75;
           add(instrument, beat, 0.1, midi, volume * accent * presence * random.range(0.85, 1));
         }
+      }
+    }
+    // Prato na entrada de cada parte agitada e virada de bateria antes da próxima.
+    if (part.drums && !genre.club && genre.energy > LOUD_GENRE && intensity > 0.45) {
+      if (!bar && part.lead) add('crash', 0, 3, 96, 0.035 * intensity);
+      if (part.lead && bar === section.chords.length - 1) {
+        FILL.forEach((beat, index) => {
+          add(
+            index % 3 === 2 ? 'drum' : 'snare',
+            beat,
+            0.2,
+            index % 3 === 2 ? 48 : 57,
+            0.05 + index * 0.014,
+          );
+        });
       }
     }
     const answering = role === 'drop' && genre.club?.answers && bar % 2 === 0;

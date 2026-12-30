@@ -46,7 +46,7 @@ describe('objetos do ambiente', () => {
       ambience.update(seconds, width, height);
       const meshes = visible(ambience);
       const total = meshes.reduce((sum, mesh) => sum + mesh.count, 0);
-      expect(total).toBe(width > height ? 69 : 41);
+      expect(total).toBe(width > height ? 54 : 34);
       for (const mesh of meshes) {
         seen.add(mesh.name);
         mesh.getMatrixAt(0, matrix);

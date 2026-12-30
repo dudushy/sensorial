@@ -15,17 +15,26 @@ import {
   SegmentedComponent,
   SegmentedItemComponent,
   SliderComponent,
+  SwitchComponent,
 } from '@shyland-dev/ui';
 import { VideoExport } from '../video/video-export';
-import { DEFINITIONS, QUALITIES, Quality } from './graphics';
+import { DEFINITIONS, EFFECTS, Effect, QUALITIES, Quality } from './graphics';
 import { LIMITS, Level, Settings } from './settings';
 
 const QUALITY_NAMES: Record<Quality, string> = {
-  minimal: 'mínimo',
+  minimal: 'desenho 2D',
   low: 'baixo',
   medium: 'médio',
   high: 'alto',
   ultra: 'ultra',
+};
+const EFFECT_NAMES: Record<Effect, string> = {
+  lights: 'Holofotes',
+  shadows: 'Sombras',
+  bloom: 'Brilho (bloom)',
+  reflections: 'Reflexos',
+  textures: 'Texturas realistas',
+  cinema: 'Efeitos de cinema',
 };
 const READ_EVERY_MILLISECONDS = 500;
 
@@ -50,6 +59,7 @@ const LEVELS: { key: Level; label: string }[] = [
     SegmentedComponent,
     SegmentedItemComponent,
     SliderComponent,
+    SwitchComponent,
     VideoExport,
   ],
   selector: 'sf-settings-panel',
@@ -87,6 +97,17 @@ export class SettingsPanel {
     }));
   });
 
+  protected readonly effects = computed(() => {
+    const [chosen, active] = [this.settings.choices().effects ?? {}, this.settings.effects()];
+    return EFFECTS.map((key) => ({
+      key,
+      label: chosen[key] === undefined ? `${EFFECT_NAMES[key]}: automático` : EFFECT_NAMES[key],
+      on: active[key],
+      // A parede que reflete só existe onde há luz.
+      disabled: key === 'reflections' && !active.lights,
+    }));
+  });
+
   protected readonly percent = (value: number): string => `${value}%`;
 
   constructor() {
@@ -115,6 +136,10 @@ export class SettingsPanel {
     const quality = QUALITIES.find((name) => name === value);
     if (quality) this.settings.choose({ quality });
     else this.settings.automate('quality');
+  }
+
+  protected setEffect(effect: Effect, on: boolean): void {
+    if (on !== this.settings.effects()[effect]) this.settings.chooseEffect(effect, on);
   }
 
   protected setLevel(key: Level, percent: number): void {

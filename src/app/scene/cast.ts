@@ -13,6 +13,10 @@ const CATEGORIES = [FRUITS, VEGETABLES, SWEETS, FOODS, INSTRUMENTS, PLAYTHINGS, 
 /** Todo mundo que pode subir ao palco. */
 export const CHARACTERS: Character[] = CATEGORIES.flat();
 
+/** Coisas de comer têm folha e cabinho de verdade; nas outras, a paleta inteira muda junto. */
+export const isEdible = (character: Character): boolean =>
+  [FRUITS, VEGETABLES, SWEETS, FOODS].some((characters) => characters.includes(character));
+
 /** Versões de um mesmo personagem: melancia inteira, cortada e em fatia. */
 export interface Family {
   name: string;

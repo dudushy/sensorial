@@ -79,6 +79,8 @@ const BY_NAME: Record<string, FeelName> = {
   golfinho: 'rubbery',
   tubarão: 'rubbery',
   polvo: 'jelly',
+  lula: 'jelly',
+  'água-viva': 'jelly',
   sapo: 'rubbery',
   baiacu: 'rubbery',
   porquinho: 'rubbery',

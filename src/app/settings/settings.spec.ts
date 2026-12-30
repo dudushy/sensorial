@@ -1,5 +1,5 @@
 import { ShowClock } from '../show/timeline';
-import { Device, comfortOf, firstGuess, renderingOf } from './graphics';
+import { Device, EFFECTS, comfortOf, effectsOf, firstGuess, renderingOf } from './graphics';
 import { parseChoices } from './settings';
 
 const desktop: Device = {
@@ -73,6 +73,26 @@ describe('definição', () => {
   });
 });
 
+describe('efeitos', () => {
+  it('cada um liga e desliga sozinho em qualquer nível 3D', () => {
+    for (const quality of ['low', 'medium', 'high', 'ultra'] as const) {
+      for (const effect of EFFECTS) {
+        for (const on of [true, false]) {
+          const graphics = renderingOf(quality, 'high', 1, { [effect]: on });
+          expect([quality, effect, effectsOf(graphics)[effect]]).toEqual([quality, effect, on]);
+          expect(graphics.hdr ? graphics.samples >= 4 : graphics.antialias).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('sem holofote não há parede para refletir, e o desenho em 2D ignora todos', () => {
+    expect(renderingOf('ultra', 'high', 1, { lights: false }).reflections).toBe(false);
+    const all = Object.fromEntries(EFFECTS.map((effect) => [effect, true]));
+    expect(renderingOf('minimal', 'high', 1, all)).toEqual(renderingOf('minimal', 'high'));
+  });
+});
+
 describe('escolhas guardadas', () => {
   it('lê o que é válido e ignora o resto', () => {
     expect(
@@ -83,6 +103,10 @@ describe('escolhas guardadas', () => {
       volume: 0.4,
     });
     expect(parseChoices('{"definition":"4k"}')).toEqual({});
+    expect(parseChoices('{"effects":{"bloom":false,"shadows":"sim","fumaça":true}}')).toEqual({
+      effects: { bloom: false },
+    });
+    expect(parseChoices('{"effects":7}')).toEqual({});
     for (const text of [null, '', 'null', '[]', '{quebrado']) {
       expect(parseChoices(text)).toEqual({});
     }
