@@ -1,12 +1,36 @@
 import { Bag, Random } from '../show/random';
 import { BEATS_PER_BAR, Timeline } from '../show/timeline';
+import { Club, Drop, Role, createDrop, playClubBar } from './club';
 import { GENRES, Genre } from './genres';
 
 export type Lead =
-  'musicBox' | 'flute' | 'xylophone' | 'kalimba' | 'bells' | 'ocarina' | 'whistle' | 'accordion';
-export type Backing = 'marimba' | 'harp' | 'softPiano' | 'ukulele' | 'accordion';
-export type Percussion = 'shaker' | 'woodblock' | 'drum' | 'clap' | 'triangle';
-export type Instrument = Lead | Backing | Percussion | 'bass' | 'pad';
+  | 'musicBox'
+  | 'flute'
+  | 'xylophone'
+  | 'kalimba'
+  | 'bells'
+  | 'ocarina'
+  | 'whistle'
+  | 'accordion'
+  | 'squareLead'
+  | 'synthPluck'
+  | 'vox';
+export type Backing = 'marimba' | 'harp' | 'softPiano' | 'ukulele' | 'accordion' | 'synthPluck';
+export type Percussion =
+  | 'shaker'
+  | 'woodblock'
+  | 'drum'
+  | 'clap'
+  | 'triangle'
+  | 'kick'
+  | 'snare'
+  | 'snap'
+  | 'hat'
+  | 'openHat'
+  | 'crash';
+/** Sons de pista de dança que não são melodia nem batida. */
+export type Electronic = 'sub' | 'synthBass' | 'wobble' | 'growl' | 'supersaw' | 'riser' | 'impact';
+export type Instrument = Lead | Backing | Percussion | Electronic | 'bass' | 'pad';
 
 export interface Note {
   instrument: Instrument;
@@ -15,6 +39,8 @@ export interface Note {
   beats: number;
   frequency: number;
   volume: number;
+  /** Vezes por batida em que o filtro do baixo abre e fecha. */
+  wobble?: number;
 }
 
 /** Volume de cada solista, para todos soarem parecidos. */
@@ -27,9 +53,15 @@ const LEAD_VOLUME: Record<Lead, number> = {
   ocarina: 0.15,
   whistle: 0.11,
   accordion: 0.09,
+  squareLead: 0.05,
+  synthPluck: 0.1,
+  vox: 0.12,
 };
-/** O acordeão sustenta a nota: acompanha mais baixo que os outros. */
-const BACKING_VOLUME: Partial<Record<Backing, number>> = { accordion: 0.035 };
+/** Sons mais cheios acompanham mais baixo que os outros. */
+const BACKING_VOLUME: Partial<Record<Backing, number>> = {
+  accordion: 0.035,
+  synthPluck: 0.05,
+};
 
 const MAJOR = [0, 2, 4, 5, 7, 9, 11];
 /** Escala de cinco notas: qualquer combinação soa bem, e é a base de muita cantiga. */
@@ -59,6 +91,13 @@ const ENDINGS = [
   [3, 0, 4, 0],
 ];
 
+/** Tensão da subida, que só o refrão resolve. */
+const RISING = [
+  [3, 3, 4, 4],
+  [5, 3, 1, 4],
+  [1, 3, 4, 4],
+];
+
 const FORMS = ['AABA', 'ABAB', 'AABB', 'ABAC', 'ABA', 'AABC'];
 
 interface Motif {
@@ -78,6 +117,7 @@ interface Style {
   backing: Backing;
   swing: number;
   patterns: Bag<Genre['patterns'][number]>;
+  drop?: Drop;
 }
 
 interface Section {
@@ -93,6 +133,10 @@ interface Arrangement {
   harmony: boolean;
   drums: boolean;
   sparkle: boolean;
+  /** Parte de uma música de pista. */
+  role?: Role;
+  /** Semitons acima do tom, para o último refrão crescer. */
+  lift?: number;
 }
 
 export const frequencyOf = (midi: number): number => 440 * 2 ** ((midi - 69) / 12);
@@ -148,7 +192,9 @@ export class Composer {
     if (!this.part || this.bar >= this.part.section.chords.length) {
       // Cada parte termina em repouso: bom momento para trocar de música sem corte.
       const mismatch = Math.abs(this.movement() - this.style.genre.energy);
-      if (!this.parts.length || mismatch > MAX_MISMATCH) this.composeSong();
+      // Subida sem refrão seria uma promessa quebrada.
+      const rising = this.part?.role === 'build';
+      if (!this.parts.length || (mismatch > MAX_MISMATCH && !rising)) this.composeSong();
       this.part = this.parts.shift()?.() as Arrangement;
       this.bar = 0;
     }
@@ -158,24 +204,24 @@ export class Composer {
     return { beat, notes };
   }
 
-  /** Sorteia entre os três estilos mais próximos do movimento, sem repetir o anterior. */
+  /** Sorteia entre os estilos mais próximos do movimento, sem repetir o anterior. */
   private createStyle(): Style {
     const { random } = this;
     const movement = this.movement();
     const distance = ({ energy }: Genre) => Math.abs(energy - movement);
-    const [first, second, third] = GENRES.filter((genre) => genre !== this.style?.genre).sort(
+    const [first, ...others] = GENRES.filter((genre) => genre !== this.style?.genre).sort(
       (a, b) => distance(a) - distance(b),
     );
-    const near = [first, first, second, second, third].filter(
-      (genre) => genre === first || distance(genre) < MAX_MISMATCH,
-    );
-    const genre = random.pick(near);
+    const near = [first, ...others.slice(0, 4).filter((genre) => distance(genre) < MAX_MISMATCH)];
+    // As de pista têm o dobro de chance: é nelas que a festa cresce e explode.
+    const genre = random.pick(near.flatMap((one) => (one.club ? [one, one] : [one])));
     return {
       genre,
       leads: new Bag(random, random.shuffle(genre.leads).slice(0, 3)),
       backing: random.pick(genre.backings),
       swing: random.pick(genre.swing),
       patterns: new Bag(random, genre.patterns),
+      drop: genre.club && createDrop(genre.club, random),
     };
   }
 
@@ -199,6 +245,11 @@ export class Composer {
     const drums = style.genre.energy > 0.55;
     this.parts = [() => ({ section: intro, pattern, drums, ...quiet })];
 
+    if (style.genre.club) {
+      this.parts.push(...this.composeClub(style.genre.club, pattern, otherPattern));
+      return;
+    }
+
     const sections = new Map<string, Section>();
     for (const letter of this.forms.draw()) {
       this.parts.push(() => {
@@ -216,6 +267,50 @@ export class Composer {
         };
       });
     }
+  }
+
+  /** Estrofe, subida, refrão e respiro. O refrão é sempre o mesmo, e o último sobe de tom. */
+  private composeClub(
+    club: Club,
+    pattern: Genre['patterns'][number],
+    otherPattern: Genre['patterns'][number],
+  ): (() => Arrangement)[] {
+    const { random, style } = this;
+    const form = random.pick(club.forms);
+    const verse = this.composeSection(0);
+    const chorus = this.composeSection(1);
+    // Quatro compassos que se repetem: em pouco tempo dá para cantar junto.
+    const loop = chorus.chords.slice(0, 4);
+    chorus.chords = [...loop, ...loop];
+    const half = 4 * BEATS_PER_BAR;
+    const phrase = chorus.melody.filter(({ beat }) => beat < half);
+    chorus.melody = [...phrase, ...phrase.map((note) => ({ ...note, beat: note.beat + half }))];
+    const hook = random.pick(club.hooks);
+    const lift = random.chance(0.6) ? 2 : 0;
+
+    return Array.from(form, (letter, index) => () => {
+      const drop = letter === 'd';
+      const quiet = { harmony: false, sparkle: false, drums: false, lead: null };
+      if (letter === 'b') {
+        const chords = random.pick(RISING);
+        return { ...quiet, section: { chords, melody: [] }, pattern, role: 'build' };
+      }
+      if (letter === 'k') {
+        const section = { chords: loop, melody: phrase };
+        const lead = style.leads.draw();
+        return { ...quiet, section, pattern: otherPattern, lead, sparkle: true, role: 'break' };
+      }
+      return {
+        section: drop ? chorus : index ? this.ornament(verse) : verse,
+        pattern: drop ? otherPattern : pattern,
+        lead: drop ? hook : style.leads.draw(),
+        harmony: drop && index > 2,
+        drums: !drop,
+        sparkle: !drop && random.chance(0.4),
+        role: drop ? 'drop' : 'verse',
+        lift: drop && index === form.length - 1 ? lift : 0,
+      };
+    });
   }
 
   /** Oito compassos: pergunta, resposta e final na tônica. */
@@ -287,9 +382,10 @@ export class Composer {
   }
 
   private arrangeBar(part: Arrangement, bar: number, start: number): Note[] {
-    const { style, tonic, random, intensity } = this;
+    const { style, random, intensity } = this;
     const { genre, backing } = style;
-    const { section, lead } = part;
+    const { section, lead, role } = part;
+    const tonic = this.tonic + (part.lift ?? 0);
     const notes: Note[] = [];
     const swing = (beat: number) => {
       const whole = Math.floor(beat);
@@ -301,15 +397,27 @@ export class Composer {
       beats: number,
       midi: number,
       volume: number,
+      wobble?: number,
     ) => {
       const beat = start + swing(offset);
-      notes.push({ instrument, beat, beats, frequency: frequencyOf(midi), volume });
+      notes.push({ instrument, beat, beats, frequency: frequencyOf(midi), volume, wobble });
     };
 
     const chord = chordOf(section.chords[bar]).map((semitones) => tonic + semitones);
     const voices = chord.map((midi) => within(midi, 57)).sort((a, b) => a - b);
 
-    for (const [beat, beats, voice, from = 0] of genre.bass) {
+    if (genre.club && style.drop && role) {
+      // A oitava do baixo entra como quarta nota, para os saltos.
+      const low = chord.map((midi) => within(midi, 43));
+      const bars = section.chords.length;
+      const { club } = genre;
+      const { drop } = style;
+      low.push(low[0] + 12);
+      playClubBar({ club, role, drop, bar, bars, low, voices, random, add });
+    }
+    // Na subida e no refrão, o baixo é o da pista.
+    const plainBass = role !== 'build' && role !== 'drop';
+    for (const [beat, beats, voice, from = 0] of plainBass ? genre.bass : []) {
       if (intensity < from) continue;
       add('bass', beat, beats, within(chord[voice], 43), beat ? 0.2 : 0.26);
     }
@@ -332,7 +440,8 @@ export class Composer {
         }
       }
     }
-    if (lead) {
+    const answering = role === 'drop' && genre.club?.answers && bar % 2 === 0;
+    if (lead && !answering) {
       const barStart = bar * BEATS_PER_BAR;
       for (const { beat, beats, step } of section.melody) {
         if (step === null || beat < barStart || beat >= barStart + BEATS_PER_BAR) continue;

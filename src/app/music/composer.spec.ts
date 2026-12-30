@@ -11,7 +11,10 @@ function compose(seed: number, bars: number, movement?: () => number) {
 
 const LEADS = new Set<string>(GENRES.flatMap(({ leads }) => leads));
 const isLead = (note: Note) => LEADS.has(note.instrument);
-const PERCUSSION = ['shaker', 'woodblock', 'drum', 'clap', 'triangle'];
+const PERCUSSION = [
+  ...['shaker', 'woodblock', 'drum', 'clap', 'triangle'],
+  ...['kick', 'snare', 'snap', 'hat', 'openHat', 'crash'],
+];
 
 const average = (bars: { notes: Note[] }[], accept: (note: Note) => boolean) =>
   bars.reduce((sum, { notes }) => sum + notes.filter(accept).length, 0) / bars.length;
@@ -60,9 +63,11 @@ describe('compositor', () => {
   it('fica mais animado quanto mais a tela se mexe', () => {
     const isPercussion = (note: Note) => PERCUSSION.includes(note.instrument);
     const levels = [0, 0.35, 0.65, 1].map((movement) => compose(5, 400, () => movement));
-    const notes = levels.map((bars) => average(bars, () => true));
-    expect([...notes].sort((a, b) => a - b)).toEqual(notes);
-    expect(notes[3]).toBeGreaterThan(notes[0] * 2);
+    const [still, calm, lively, busy] = levels.map((bars) => average(bars, () => true));
+    expect(still).toBeLessThan(calm);
+    // De certo ponto em diante é tudo animado: muda o estilo, não o número de notas.
+    expect(Math.min(lively, busy)).toBeGreaterThan(calm * 1.5);
+    expect(busy).toBeGreaterThan(still * 2);
     expect(average(levels[0], isPercussion)).toBe(0);
     expect(average(levels[3], isPercussion)).toBeGreaterThan(8);
   });
@@ -77,6 +82,23 @@ describe('compositor', () => {
     movement = 0.95;
     for (let bar = 0; bar < 9; bar++) composer.nextBar();
     expect(energy()).toBeGreaterThan(0.6);
+  });
+
+  it('na pista, a subida sempre termina no refrão, com grave e batida cheia', () => {
+    const bars = compose(8, 3000, () => 1).map(({ notes }) => notes);
+    const has = (notes: Note[], ...names: string[]) =>
+      names.every((name) => notes.some(({ instrument }) => instrument === name));
+    const builds = bars.flatMap((notes, index) => (has(notes, 'riser') ? [index] : []));
+    expect(builds.length).toBeGreaterThan(50);
+    for (const start of builds.filter((index) => index + 4 < bars.length)) {
+      const first = bars[start + 4];
+      expect(has(first, 'impact', 'kick', 'sub', 'supersaw')).toBe(true);
+      // Um instante de silêncio antes, para o refrão surpreender.
+      const last = bars[start + 3].filter(({ instrument }) => instrument === 'kick');
+      expect(Math.max(...last.map(({ beat }) => beat % BEATS_PER_BAR))).toBeLessThan(3);
+    }
+    const wobbles = new Set(bars.flatMap((notes) => notes.map(({ wobble }) => wobble)));
+    expect(wobbles.size).toBeGreaterThan(4);
   });
 
   it('usa todos os estilos', () => {
