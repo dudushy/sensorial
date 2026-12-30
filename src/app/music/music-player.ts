@@ -27,10 +27,8 @@ export class MusicPlayer {
     private readonly clock: ShowClock,
     private readonly timeline: Timeline,
     random: Random,
-    /** Quanto a tela se mexe agora, de 0 a 1. */
-    movement: () => number,
   ) {
-    this.composer = new Composer(random, timeline, movement);
+    this.composer = new Composer(random, timeline);
   }
 
   /** Prepara o áudio e avisa se o navegador já deixar tocar sem nenhum toque. */

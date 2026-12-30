@@ -227,6 +227,8 @@ export class Ambience {
   readonly front = new Group();
   /** 1 é o normal; vai de 0,25 a 2. */
   density = 1;
+  /** Quanto disso aparece agora: a música lenta deixa o palco mais vazio. */
+  flow = 1;
   private readonly back = new Group();
   private materials?: Record<'solid' | 'bubble' | 'glow', Material>;
   /** Malhas prontas, por tipo e modelo. As duas camadas usam as mesmas. */
@@ -353,11 +355,12 @@ export class Ambience {
         this.particles[index] = renewed;
       }
       const order = front ? index - CAPACITY.back : index;
-      if (order >= (front ? FRONT : BACK)[shape] * this.density) continue;
+      const presence = (front ? FRONT : BACK)[shape] * this.density * this.flow - order;
+      if (presence <= 0) continue;
 
       const particle = this.particles[index];
       const mesh = this.meshOf(particle);
-      this.place(particle, seconds, width, height, calm);
+      this.place(particle, seconds, width, height, calm, smooth(presence));
       mesh.setMatrixAt(mesh.count, this.matrix);
       mesh.setColorAt(mesh.count, particle.color);
       mesh.count++;
@@ -383,6 +386,7 @@ export class Ambience {
     width: number,
     height: number,
     calm: boolean,
+    presence: number,
   ): void {
     const { motion, flap, upright } = TOYS[particle.kind];
     const { x, y, speedX, speedY, swing, swingSpeed, phase, tumble, bornAt, life } = particle;
@@ -400,7 +404,8 @@ export class Ambience {
       0,
     );
 
-    let size = particle.size * unit;
+    // Quem entra ou sai com a música cresce ou encolhe, em vez de piscar.
+    let size = particle.size * unit * presence;
     if (motion === 'twinkle' || motion === 'hover') {
       size *= smooth((age / life) * 5) * smooth((1 - age / life) * 5);
       if (motion === 'twinkle' && !calm) size *= 0.75 + 0.25 * Math.sin(beat * 1.7);

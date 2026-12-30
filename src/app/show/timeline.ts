@@ -1,44 +1,48 @@
-import { Random } from './random';
+import type { Random } from './random';
+import { Act, Cue, Scene, Score } from './score';
 
-/** A dança e a música andam em frases de 8 batidas. */
-export const PHRASE_BEATS = 8;
-export const BEATS_PER_BAR = 4;
+/** Última de uma lista em ordem que já começou. */
+const latest = <T>(items: readonly T[], started: (item: T) => boolean): T => {
+  let found = items[0];
+  for (const item of items) if (started(item)) found = item;
+  return found;
+};
 
-const SCENE_MINUTES = [5, 10] as const;
-const TEMPO = { min: 66, max: 84, maxChange: 5 };
-/** Cenas começam junto com um bloco de 8 compassos. */
-const BLOCK_BEATS = 32;
-
-export interface Scene {
-  index: number;
-  startBeat: number;
-  startSeconds: number;
-  beats: number;
-  secondsPerBeat: number;
-}
-
-/** Sequência infinita de cenas, cada uma com duração e andamento próprios. */
+/** Sequência infinita de cenas, cada uma com a própria música. */
 export class Timeline {
-  private scenes: Scene[] = [];
-  private tempo: number;
+  private readonly scenes: Scene[] = [];
+  private readonly score: Score;
 
-  constructor(private readonly random: Random) {
-    this.tempo = random.range(TEMPO.min, TEMPO.max);
-    this.scenes.push(this.createScene(0, 0, 0));
+  constructor(random: Random, mood?: number) {
+    this.score = new Score(random, mood);
+    this.scenes.push(this.score.write(0, 0, 0));
   }
 
   beatAt(seconds: number): number {
     const scene = this.find((next) => next.startSeconds > seconds);
-    return scene.startBeat + (seconds - scene.startSeconds) / scene.secondsPerBeat;
+    const act = latest(scene.acts, ({ startSeconds }) => startSeconds <= seconds);
+    return act.startBeat + (seconds - act.startSeconds) / act.secondsPerBeat;
   }
 
   secondsAt(beat: number): number {
-    const scene = this.sceneAt(beat);
-    return scene.startSeconds + (beat - scene.startBeat) * scene.secondsPerBeat;
+    const act = this.actAt(beat);
+    return act.startSeconds + (beat - act.startBeat) * act.secondsPerBeat;
   }
 
   sceneAt(beat: number): Scene {
     return this.find((next) => next.startBeat > beat);
+  }
+
+  /** Parte da música que está tocando. */
+  actAt(beat: number): Act {
+    return latest(this.sceneAt(beat).acts, ({ startBeat }) => startBeat <= beat);
+  }
+
+  /** Última troca de formação até esta batida, e quando é a próxima. */
+  cueAt(beat: number): Cue & { until: number } {
+    const { cues, startBeat, beats } = this.sceneAt(beat);
+    const cue = latest(cues, (one) => one.beat <= beat);
+    return { ...cue, until: cues[cues.indexOf(cue) + 1]?.beat ?? startBeat + beats };
   }
 
   /** Última cena antes da primeira que ainda não começou, criando as que faltarem. */
@@ -53,33 +57,16 @@ export class Timeline {
 
   private append(): void {
     const last = this.scenes[this.scenes.length - 1];
-    const change = this.random.range(-TEMPO.maxChange, TEMPO.maxChange);
-    this.tempo = Math.min(TEMPO.max, Math.max(TEMPO.min, this.tempo + change));
+    const end = last.acts[last.acts.length - 1];
     this.scenes.push(
-      this.createScene(
+      this.score.write(
         last.index + 1,
         last.startBeat + last.beats,
-        last.startSeconds + last.beats * last.secondsPerBeat,
+        end.startSeconds + end.beats * end.secondsPerBeat,
       ),
     );
     // Fica horas ligado: guarda só as cenas em volta da atual.
     if (this.scenes.length > 4) this.scenes.shift();
-  }
-
-  private createScene(index: number, startBeat: number, startSeconds: number): Scene {
-    const minutes = this.random.range(...SCENE_MINUTES);
-    // Arredonda para dentro dos limites de duração.
-    const blocks = Math.min(
-      Math.floor((SCENE_MINUTES[1] * this.tempo) / BLOCK_BEATS),
-      Math.ceil((minutes * this.tempo) / BLOCK_BEATS),
-    );
-    return {
-      index,
-      startBeat,
-      startSeconds,
-      beats: blocks * BLOCK_BEATS,
-      secondsPerBeat: 60 / this.tempo,
-    };
   }
 }
 

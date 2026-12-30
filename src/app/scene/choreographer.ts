@@ -1,5 +1,7 @@
 import { Bag, Random } from '../show/random';
-import { PHRASE_BEATS, Timeline } from '../show/timeline';
+import { PHRASE_BEATS, TRANSITION_BEATS } from '../show/score';
+import type { Role } from '../show/score';
+import type { Timeline } from '../show/timeline';
 import {
   FORMATIONS,
   FORMATION_KINDS,
@@ -13,15 +15,14 @@ import { Look, createLook } from './looks';
 import { Family, castFor } from './cast';
 import { FAVORITES, MOVE_ENERGY, Move, Pose, RESTING, poseOf, randomMove, smooth } from './moves';
 
-/** Menos que isto, o palco parece vazio. */
-const FEWEST_ACTORS = 3;
-/** Sorteios até achar uma formação que caiba no limite. */
+/** Quantos dançam da parte mais calma de um ninar ao auge de uma festa. */
+const CROWD = { fewest: 2, most: MAX_ACTORS };
+/** Sorteios até achar uma formação com quase o número de lugares pedido. */
 const FORMATION_TRIES = 30;
-
-/** Quanto dura a caminhada de uma formação para a outra. */
-export const TRANSITION_BEATS = 16;
-/** Duração de cada dança, em frases de 8 batidas: de 30 s a 1 min. */
-const DANCE_PHRASES = [5, 9] as const;
+/** Palco cheio, para testar o aparelho. */
+const REHEARSAL_LEVEL = 0.75;
+/** Partes que explodem: o grupo inteiro abre com o mesmo giro grande. */
+const BURSTS: readonly Role[] = ['chorus', 'drop'];
 
 /** Como os personagens combinam os passos entre si. */
 const ENSEMBLES = [
@@ -51,13 +52,12 @@ const ROUTINES = ['AABB', 'ABAB', 'ABAC', 'AABA', 'ABCB', 'AABC', 'ABBA'];
 /** Quanto a onda demora para atravessar o grupo, em batidas. */
 const WAVE_BEATS = 6;
 
-/** Vigor das danças: das bem calmas às agitadas, em rodízio. */
-const VIGORS = [0.1, 0.3, 0.5, 0.75, 1];
 /** Tempo para o movimento medido acompanhar o palco, em batidas. */
 const MOVEMENT_SMOOTHING_BEATS = 4;
 
 interface Dance {
-  vigor: number;
+  /** Parte da música em que a formação chega ao lugar; sem ela, todos saem de cena. */
+  role?: Role;
   formation: Formation;
   kind: FormationKind;
   width: number;
@@ -105,17 +105,15 @@ const COLOR_CHOICES = 6;
  * de uma dança para a outra sem corte.
  */
 export class Choreographer {
-  /** Densidade do palco: abaixo de 1 limita quantos personagens dançam; acima, prefere muitos. */
+  /** Densidade do palco: multiplica quantos personagens a música pede. */
   density = 1;
   private readonly actors: Actor[] = [];
   private readonly formationBag: Bag<FormationKind>;
   private readonly ensembleBag: Bag<Ensemble>;
-  private readonly vigorBag: Bag<number>;
   private measured?: { movement: number; beat: number };
   /** Famílias da cena que ainda não entraram nesta rodada. */
   private cast: Family[] = [];
   private queue: Family[] = [];
-  private sceneIndex = 0;
   private current: Dance;
   private previous?: Dance;
   /** Posições congeladas quando a tela gira no meio de uma dança. */
@@ -129,7 +127,6 @@ export class Choreographer {
   ) {
     this.formationBag = new Bag(random, FORMATION_KINDS);
     this.ensembleBag = new Bag(random, ENSEMBLES);
-    this.vigorBag = new Bag(random, VIGORS);
     this.gatherCast();
     this.current = this.createDance(0);
     for (let index = 0; index < MAX_ACTORS; index++) {
@@ -152,7 +149,7 @@ export class Choreographer {
 
   /** Quanto o palco se mexe, de 0 a 1, com transição suave. */
   get movement(): number {
-    return this.measured?.movement ?? this.current.vigor;
+    return this.measured?.movement ?? this.timeline.actAt(0).level;
   }
 
   /** Quem espera fora da tela, para as malhas ficarem prontas antes da estreia. */
@@ -165,9 +162,12 @@ export class Choreographer {
     return this.actors.filter(({ slot }) => slot !== -1).map(({ look }) => look.species);
   }
 
-  /** Recomeça o show com a densidade atual e o mesmo elenco. Só antes de ele começar. */
-  restart(): void {
-    this.current = this.createDance(0);
+  /**
+   * Recomeça o show com a densidade atual e o mesmo elenco. Só antes de ele começar.
+   * Com `crowded`, o palco fica cheio, para medir o aparelho no pior momento.
+   */
+  restart(crowded = false): void {
+    this.current = this.createDance(0, crowded ? REHEARSAL_LEVEL : undefined);
     this.previous = undefined;
     this.actors.forEach((actor, index) =>
       Object.assign(actor, {
@@ -196,11 +196,6 @@ export class Choreographer {
 
   /** Estado do palco em uma batida. Deve ser chamado com o tempo sempre avançando. */
   stageAt(beat: number): Performer[] {
-    const scene = this.timeline.sceneAt(beat);
-    if (scene.index !== this.sceneIndex) {
-      this.sceneIndex = scene.index;
-      this.gatherCast();
-    }
     while (beat >= this.current.endBeat) this.nextDance(this.current.endBeat);
 
     const stage: Performer[] = [];
@@ -245,6 +240,12 @@ export class Choreographer {
     };
   }
 
+  /** A cena acabou: quem espera fora já é da próxima, e quem sai volta como outro. */
+  private renewCast(): void {
+    this.gatherCast();
+    for (const actor of this.actors) if (actor.offstage) actor.look = this.drawLook(actor);
+  }
+
   private gatherCast(): void {
     this.cast = castFor(this.random);
     this.queue = [];
@@ -280,11 +281,12 @@ export class Choreographer {
     return best.look;
   }
 
-  private createDance(startBeat: number): Dance {
-    const { kind, formation } = this.createFormation();
+  private createDance(startBeat: number, crowd?: number): Dance {
+    const { act, until } = this.timeline.cueAt(startBeat);
+    const { kind, formation } = this.createFormation(crowd ?? act?.level);
     const arrival = startBeat + TRANSITION_BEATS;
     return {
-      vigor: this.vigorBag.draw(),
+      role: act?.role,
       kind,
       formation,
       spots: Array.from({ length: formation.count }, (_, slot) =>
@@ -294,40 +296,46 @@ export class Choreographer {
       width: this.width,
       height: this.height,
       startBeat,
-      endBeat: startBeat + this.random.int(...DANCE_PHRASES) * PHRASE_BEATS,
+      endBeat: until,
       ensemble: this.ensembleBag.draw(),
       canonStep: this.random.pick([0.5, 1, 2, 3]),
       steps: new Map(),
     };
   }
 
-  private createFormation(): { kind: FormationKind; formation: Formation } {
+  /** Formação com os lugares que a parte da música pede. Sem parte, é a saída: ninguém fica. */
+  private createFormation(level?: number): { kind: FormationKind; formation: Formation } {
     const { density, formationBag, random } = this;
     const create = (kind: FormationKind) => ({
       kind,
       formation: FORMATIONS[kind](this.width, this.height, random),
     });
-    if (Math.abs(density - 1) < 0.1) return create(formationBag.draw());
-    if (density > 1) {
-      const kind = formationBag.draw();
-      const options = Array.from({ length: 5 }, () => create(kind));
-      return options.reduce((a, b) => (b.formation.count > a.formation.count ? b : a));
+    if (level === undefined) {
+      const { kind, formation } = create(this.current.kind);
+      return { kind, formation: { ...formation, count: 0 } };
     }
     // Aparelho fraco: menos gente em cena é o que mais alivia, sem perder nitidez.
-    const limit = Math.max(FEWEST_ACTORS, Math.round(MAX_ACTORS * density));
-    let smallest = create(formationBag.draw());
-    for (let tries = 0; tries < FORMATION_TRIES && smallest.formation.count > limit; tries++) {
+    const { fewest, most } = CROWD;
+    const wanted = Math.min(most, Math.max(fewest, (fewest + (most - fewest) * level) * density));
+    // Uma pessoa a mais só passa se o aparelho aguenta.
+    const miss = ({ formation: { count } }: { formation: Formation }) =>
+      count > wanted ? (count - wanted) * (density < 1 ? 3 : 1) : wanted - count;
+    let best = create(formationBag.draw());
+    for (let tries = 0; tries < FORMATION_TRIES && miss(best) > 2; tries++) {
       const option = create(formationBag.draw());
-      if (option.formation.count < smallest.formation.count) smallest = option;
+      if (miss(option) < miss(best)) best = option;
     }
-    return smallest;
+    return best;
   }
 
   private nextDance(beat: number): void {
     const before = this.actors.map((actor) => this.homeOf(actor, beat));
+    // Troca no meio da caminhada: cada um sai de onde está, e não do lugar que não alcançou.
+    const walking = this.previous && beat < this.current.startBeat + TRANSITION_BEATS;
     this.previous = this.current;
-    this.snapshot = undefined;
+    this.snapshot = walking ? before : undefined;
     this.current = this.createDance(beat);
+    if (!this.current.formation.count) this.renewCast();
 
     const arrival = beat + TRANSITION_BEATS;
     const free = new Set(this.actors.keys());
@@ -462,14 +470,18 @@ export class Choreographer {
   private stepFor(dance: Dance, actor: Actor, slot: number, phrase: number): Move {
     const { random } = this;
     const { ensemble, routine } = dance;
-    if (ensemble === 'free' || actor.slot === -1) {
-      return randomMove(random, undefined, dance.vigor);
-    }
+    const beat = Math.max(0, phrase * PHRASE_BEATS);
+    const vigor = this.timeline.actAt(beat).level;
 
     // Contagem dentro da dança. A última frase é o final: um giro grande, todas juntas.
     const count = Math.max(0, phrase - Math.round(dance.startBeat / PHRASE_BEATS));
     const total = Math.round((dance.endBeat - dance.startBeat) / PHRASE_BEATS);
-    const finale = count >= total - 1;
+    const arrived = count * PHRASE_BEATS === TRANSITION_BEATS;
+    const burst = arrived && !!dance.role && BURSTS.includes(dance.role);
+    const finale = burst || count >= total - 1;
+    if (actor.slot === -1 || (ensemble === 'free' && !finale)) {
+      return randomMove(random, undefined, vigor);
+    }
 
     const divided = ensemble === 'alternate' || ensemble === 'callAndResponse';
     const group = divided && !finale ? slot % 2 : 0;
@@ -478,10 +490,11 @@ export class Choreographer {
     const turn = ensemble === 'callAndResponse' ? count >> 1 : count;
     const letter = finale ? 'finale' : waiting ? 'waiting' : routine[turn % routine.length];
 
-    const key = `${letter}:${letter === 'waiting' ? count : group}`;
+    // O passo volta, mas muda quando a música cresce ou respira.
+    const key = `${letter}:${letter === 'waiting' ? count : group}:${Math.round(vigor * 4)}`;
     let step = dance.steps.get(key);
     if (!step) {
-      step = randomMove(random, finale ? FAVORITES : waiting ? RESTING : undefined, dance.vigor);
+      step = randomMove(random, finale ? FAVORITES : waiting ? RESTING : undefined, vigor);
       if (finale) step.amount = 1;
       dance.steps.set(key, step);
     }

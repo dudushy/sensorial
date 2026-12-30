@@ -45,12 +45,7 @@ export class App {
   private readonly random = new Random();
   private readonly clock = new ShowClock();
   private readonly timeline = new Timeline(this.random);
-  private readonly music = new MusicPlayer(
-    this.clock,
-    this.timeline,
-    this.random,
-    () => this.scene?.movement ?? 0.4,
-  );
+  private readonly music = new MusicPlayer(this.clock, this.timeline, this.random);
   private scene?: SceneRenderer;
   private hideTimer = 0;
   /** O toque que fecha os ajustes só fecha: não começa o show nem abre a tela cheia. */

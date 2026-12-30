@@ -1,11 +1,12 @@
 import { Random } from '../show/random';
-import { BEATS_PER_BAR, Timeline } from '../show/timeline';
+import { BEATS_PER_BAR } from '../show/score';
+import { Timeline } from '../show/timeline';
 import { Composer, Note, frequencyOf } from './composer';
 import { GENRES } from './genres';
 
-function compose(seed: number, bars: number, movement?: () => number) {
+function compose(seed: number, bars: number, mood?: number) {
   const random = Random.seeded(seed);
-  const composer = new Composer(random, new Timeline(random), movement);
+  const composer = new Composer(random, new Timeline(random, mood));
   return Array.from({ length: bars }, () => composer.nextBar());
 }
 
@@ -33,8 +34,7 @@ describe('compositor', () => {
   });
 
   it('entrega compassos seguidos, com notas válidas e em volume baixo', () => {
-    let bar = 0;
-    compose(1, 4000, () => 0.5 + 0.5 * Math.sin(bar++ / 40)).forEach(({ beat, notes }, index) => {
+    compose(1, 4000).forEach(({ beat, notes }, index) => {
       expect(beat).toBe(index * BEATS_PER_BAR);
       expect(notes.length).toBeGreaterThan(0);
       for (const note of notes) {
@@ -60,9 +60,9 @@ describe('compositor', () => {
     expect(seen.size).toBe(Math.floor(bars.length / 36));
   });
 
-  it('fica mais animado quanto mais a tela se mexe', () => {
+  it('fica mais animado quanto mais animada é a cena', () => {
     const isPercussion = (note: Note) => PERCUSSION.includes(note.instrument);
-    const levels = [0, 0.35, 0.65, 1].map((movement) => compose(5, 400, () => movement));
+    const levels = [0.05, 0.38, 0.66, 1].map((mood) => compose(5, 600, mood));
     const [still, calm, lively, busy] = levels.map((bars) => average(bars, () => true));
     expect(still).toBeLessThan(calm);
     // De certo ponto em diante é tudo animado: muda o estilo, não o número de notas.
@@ -72,20 +72,44 @@ describe('compositor', () => {
     expect(average(levels[3], isPercussion)).toBeGreaterThan(8);
   });
 
-  it('troca de música em poucos compassos quando o movimento muda', () => {
+  it('cada cena tem uma música do começo ao fim, com a energia dela', () => {
     const random = Random.seeded(6);
-    let movement = 0.05;
-    const composer = new Composer(random, new Timeline(random), () => movement);
-    const energy = () => GENRES.find(({ name }) => name === composer.genre)?.energy ?? NaN;
-    for (let bar = 0; bar < 21; bar++) composer.nextBar();
-    expect(energy()).toBeLessThan(0.4);
-    movement = 0.95;
-    for (let bar = 0; bar < 9; bar++) composer.nextBar();
-    expect(energy()).toBeGreaterThan(0.6);
+    const timeline = new Timeline(random);
+    const composer = new Composer(random, timeline);
+    const songs = new Map<number, Set<string>>();
+    for (let bar = 0; bar < 4000; bar++) {
+      const { index, energy } = timeline.sceneAt(composer.nextBar().beat);
+      songs.set(index, (songs.get(index) ?? new Set()).add(composer.genre));
+      const genre = GENRES.find(({ name }) => name === composer.genre);
+      expect(Math.abs((genre?.energy ?? NaN) - energy)).toBeLessThan(0.35);
+    }
+    expect([...songs.values()].filter(({ size }) => size > 1)).toEqual([]);
+  });
+
+  it('cresce com a cena: o auge tem mais notas que a chegada, e o fim é um acorde só', () => {
+    const random = Random.seeded(12);
+    const timeline = new Timeline(random, 0.7);
+    const composer = new Composer(random, timeline);
+    let [arrival, peak] = [0, 0];
+    for (let bar = 0; bar < 2000; bar++) {
+      const { beat, notes } = composer.nextBar();
+      const { acts, startBeat, beats } = timeline.sceneAt(beat);
+      const act = timeline.actAt(beat);
+      if (act === acts[0]) arrival += notes.length / act.beats;
+      if (act === acts[acts.length - 2]) peak += notes.length / act.beats;
+      if (beat === startBeat + beats - BEATS_PER_BAR) {
+        expect(
+          notes.some(
+            ({ instrument }) => PERCUSSION.includes(instrument) && instrument !== 'triangle',
+          ),
+        ).toBe(false);
+      }
+    }
+    expect(peak).toBeGreaterThan(arrival * 1.3);
   });
 
   it('na pista, a subida sempre termina no refrão, com grave e batida cheia', () => {
-    const bars = compose(8, 3000, () => 1).map(({ notes }) => notes);
+    const bars = compose(8, 6000, 1).map(({ notes }) => notes);
     const has = (notes: Note[], ...names: string[]) =>
       names.every((name) => notes.some(({ instrument }) => instrument === name));
     const builds = bars.flatMap((notes, index) => (has(notes, 'riser') ? [index] : []));
@@ -103,10 +127,9 @@ describe('compositor', () => {
 
   it('usa todos os estilos', () => {
     const random = Random.seeded(7);
-    let bar = 0;
-    const composer = new Composer(random, new Timeline(random), () => (bar / 60) % 1);
+    const composer = new Composer(random, new Timeline(random));
     const used = new Set<string>();
-    for (; bar < 6000; bar++) {
+    for (let bar = 0; bar < 9000; bar++) {
       composer.nextBar();
       used.add(composer.genre);
     }

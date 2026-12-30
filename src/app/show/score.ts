@@ -1,0 +1,207 @@
+import { Bag, Random } from './random';
+
+/** A dança e a música andam em frases de 8 batidas. */
+export const PHRASE_BEATS = 8;
+export const BEATS_PER_BAR = 4;
+/** Quanto dura a caminhada de uma formação para a outra. */
+export const TRANSITION_BEATS = 16;
+
+/** Partes de uma música. As de pista têm subida, refrão que explode e respiro. */
+export type Role = 'intro' | 'verse' | 'chorus' | 'bridge' | 'build' | 'drop' | 'break' | 'outro';
+
+export interface Act {
+  role: Role;
+  startBeat: number;
+  beats: number;
+  startSeconds: number;
+  secondsPerBeat: number;
+  /** Animação desta parte, de 0 a 1: decide quem toca, quantos dançam e com que vigor. */
+  level: number;
+}
+
+/** Hora de trocar de formação. */
+export interface Cue {
+  beat: number;
+  /** Em que parte a formação nova chega ao lugar; sem ela, todos saem de cena. */
+  act?: Act;
+}
+
+/** Uma cena é uma música inteira: o elenco entra na introdução e sai no final. */
+export interface Scene {
+  index: number;
+  /** Do ninar (0) à festa (1). */
+  energy: number;
+  club: boolean;
+  startBeat: number;
+  startSeconds: number;
+  beats: number;
+  acts: Act[];
+  cues: Cue[];
+}
+
+/**
+ * Parte da partitura: `+` no fim é entrada de gente nova. O número é a animação em relação
+ * ao auge da música.
+ */
+type Plan = [role: Role | `${Role}+`, share: number][];
+
+const SONGS: Plan[] = [
+  [
+    ['verse+', 0.3],
+    ['verse', 0.42],
+    ['chorus+', 0.62],
+    ['verse', 0.55],
+    ['chorus+', 0.82],
+    ['bridge', 0.5],
+    ['chorus+', 1],
+    ['chorus', 1],
+  ],
+  [
+    ['verse+', 0.28],
+    ['chorus', 0.45],
+    ['verse+', 0.55],
+    ['chorus', 0.75],
+    ['bridge+', 0.62],
+    ['bridge', 0.7],
+    ['chorus+', 1],
+    ['chorus', 0.95],
+  ],
+  [
+    ['verse+', 0.35],
+    ['verse', 0.5],
+    ['chorus+', 0.75],
+    ['bridge', 0.6],
+    ['chorus+', 1],
+    ['verse', 0.8],
+  ],
+];
+const CLUB_SONGS: Plan[] = [
+  [
+    ['verse+', 0.35],
+    ['build', 0.6],
+    ['drop+', 0.85],
+    ['break', 0.35],
+    ['build', 0.7],
+    ['drop+', 1],
+    ['drop', 1],
+  ],
+  [
+    ['verse+', 0.3],
+    ['build', 0.5],
+    ['drop+', 0.75],
+    ['verse', 0.5],
+    ['build', 0.65],
+    ['drop+', 0.9],
+    ['break', 0.4],
+    ['build', 0.8],
+    ['drop+', 1],
+  ],
+  [
+    ['verse+', 0.3],
+    ['verse', 0.45],
+    ['build', 0.6],
+    ['drop+', 0.85],
+    ['drop', 0.9],
+    ['break', 0.35],
+    ['build', 0.7],
+    ['drop+', 1],
+  ],
+];
+
+const BEATS: Record<Role, number> = {
+  intro: TRANSITION_BEATS,
+  verse: 32,
+  chorus: 32,
+  bridge: 32,
+  build: 16,
+  drop: 32,
+  break: 16,
+  // Uma frase para o passo final, a caminhada para fora e o último acorde soando.
+  outro: 24,
+};
+/** Frase final antes de o elenco sair. */
+const BOW_BEATS = PHRASE_BEATS;
+
+/** Climas das músicas, em rodízio: uma festa e um ninar não ficam sempre juntos. */
+const ENERGIES = [0.08, 0.24, 0.38, 0.5, 0.6, 0.68, 0.76, 0.84, 0.92, 1];
+/** Daqui para cima, pode ser música de pista. */
+const CLUB_ENERGY = 0.55;
+
+/** Batidas por minuto: a lenta passeia, a de festa anda. */
+const TEMPO = { slowest: 62, fastest: 80, variation: 1.5 };
+/** Quanto a música acelera da introdução ao auge. */
+const PUSH = { start: 0.95, peak: 1.04, end: 0.88 };
+
+const between = (low: number, high: number, share: number) => low + (high - low) * share;
+
+/** Escreve a partitura que a música e a dança seguem juntas. */
+export class Score {
+  private readonly energies: Bag<number>;
+  private readonly songs: Bag<Plan>;
+  private readonly clubSongs: Bag<Plan>;
+  private last = NaN;
+
+  constructor(
+    private readonly random: Random,
+    /** Clima fixo, para quem quer só um. */
+    private readonly mood?: number,
+  ) {
+    this.energies = new Bag(random, ENERGIES);
+    this.songs = new Bag(random, SONGS);
+    this.clubSongs = new Bag(random, CLUB_SONGS);
+  }
+
+  write(index: number, startBeat: number, startSeconds: number): Scene {
+    const { random } = this;
+    const energy = this.mood ?? this.drawEnergy();
+    this.last = energy;
+    const club = energy >= CLUB_ENERGY && random.chance(0.6);
+    const plan: Plan = [
+      ['intro', 0.15],
+      ...(club ? this.clubSongs : this.songs).draw(),
+      ['outro', 0.2],
+    ];
+    const peak = between(0.2, 1, energy);
+    const floor = peak * 0.25;
+    const tempo =
+      between(TEMPO.slowest, TEMPO.fastest, energy) +
+      random.range(-TEMPO.variation, TEMPO.variation);
+
+    const acts: Act[] = [];
+    const cues: Cue[] = [{ beat: startBeat }];
+    let [beat, seconds] = [startBeat, startSeconds];
+    for (const [name, share] of plan) {
+      const role = name.replace('+', '') as Role;
+      const pace = role === 'outro' ? PUSH.end : between(PUSH.start, PUSH.peak, share);
+      const act: Act = {
+        role,
+        startBeat: beat,
+        beats: BEATS[role],
+        startSeconds: seconds,
+        secondsPerBeat: 60 / (tempo * pace),
+        level: between(floor, peak, share),
+      };
+      acts.push(act);
+      // Os novos caminham durante o fim da parte anterior e chegam junto com esta.
+      if (name.endsWith('+')) {
+        if (acts.length === 2) cues[0].act = act;
+        else cues.push({ beat: beat - TRANSITION_BEATS, act });
+      }
+      if (role === 'outro') cues.push({ beat: beat + BOW_BEATS });
+      beat += act.beats;
+      seconds += act.beats * act.secondsPerBeat;
+    }
+    return { index, energy, club, startBeat, startSeconds, beats: beat - startBeat, acts, cues };
+  }
+
+  /** Uma música bem diferente da anterior deixa a troca de cena clara. */
+  private drawEnergy(): number {
+    let energy = this.energies.draw();
+    // Quem abre o show não é nem o ninar nem a festa.
+    while (Number.isNaN(this.last) && (energy < 0.3 || energy > 0.8)) energy = this.energies.draw();
+    for (let tries = 0; tries < 3 && Math.abs(energy - this.last) < 0.15; tries++) {
+      energy = this.energies.draw();
+    }
+    return energy;
+  }
+}

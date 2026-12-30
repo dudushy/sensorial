@@ -424,7 +424,6 @@ export const GENRES: Genre[] = [
     ],
     pad: 0.016,
     club: {
-      forms: ['vbdvbd', 'vbdkbd', 'vvbdkd'],
       drums: [
         ['kick', [0, 1, 1.75, 2, 3], 45, 0.22, 0],
         ['snare', OFFBEATS, 57, 0.1, 0],
@@ -490,7 +489,6 @@ export const GENRES: Genre[] = [
     ],
     pad: 0.014,
     club: {
-      forms: ['vbdvd', 'vbdkbd', 'vdvbd'],
       drums: [
         ['kick', EIGHTHS, 45, 0.2, 0],
         ['clap', OFFBEATS, 69, 0.07, 0],
@@ -566,7 +564,6 @@ export const GENRES: Genre[] = [
     ],
     pad: 0.018,
     club: {
-      forms: ['vbdkbd', 'vbdvbd', 'kbdkbd'],
       drums: [
         ['kick', [0, 0.75, 2, 2.5], 45, 0.24, 0],
         ['snare', [1, 3], 57, 0.13, 0],
@@ -635,7 +632,6 @@ export const GENRES: Genre[] = [
     ],
     pad: 0.02,
     club: {
-      forms: ['vbdkbd', 'kbdvbd', 'vbddkd'],
       drums: [
         ['kick', [0, 1.25, 2, 2.75, 3.25], 45, 0.22, 0],
         ['snare', OFFBEATS, 57, 0.12, 0],
@@ -693,7 +689,6 @@ export const GENRES: Genre[] = [
     ],
     pad: 0.02,
     club: {
-      forms: ['vbdkbd', 'kbdvbd', 'vbddkbd'],
       // Metade do andamento: bumbo no um, caixa no meio.
       drums: [
         ['kick', [0, 0.75, 2, 2.25], 45, 0.25, 0],

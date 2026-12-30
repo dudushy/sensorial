@@ -62,6 +62,11 @@ const REFRESH_EVERY_FRAMES = 3;
 /** Com mais que isto por montar, é o começo do show, e os quadros ainda não contam. */
 const CROWDED = 4;
 
+/** Fundo do palco, da música mais calma à festa: quantos objetos passam e a que passo. */
+const BACKDROP = { flow: [0.35, 1.15], pace: [0.55, 1.3], seconds: 5 } as const;
+/** Buraco maior que isto entre dois quadros é pausa, e não movimento. */
+const LONGEST_FRAME_SECONDS = 0.25;
+
 const BLINK_EVERY_SECONDS = 5;
 const BLINK_SECONDS = 0.35;
 
@@ -119,6 +124,8 @@ export class SceneRenderer {
   private enlargement = 1;
   private readonly pace = new Pace();
   private drawn = 0;
+  /** Animação do fundo, que segue a música com calma, e o relógio próprio dele. */
+  private backdrop = { level: NaN, seconds: 0, at: 0 };
   /** Quem espera para entrar e ainda não tem malha. */
   private pending: number[] = [];
 
@@ -228,7 +235,7 @@ export class SceneRenderer {
     this.enlargement = Math.max(1, Math.sqrt(screenPixels / (this.width * this.height)));
     this.configure(this.tuner.current());
     this.applySize();
-    this.choreographer.restart();
+    this.choreographer.restart(true);
     await this.assemble(this.choreographer.opening, (done, name) =>
       report(0.35 + 0.35 * done, `Montando os personagens: ${name}`),
     );
@@ -255,9 +262,10 @@ export class SceneRenderer {
 
     this.enlargement = 1;
     this.stage.rehearsing = false;
+    this.choreographer.restart();
     this.applySize();
     await this.assemble(
-      this.choreographer.waiting,
+      [...this.choreographer.opening, ...this.choreographer.waiting],
       (done, name) => report(0.9 + 0.1 * done, `Chamando o resto do elenco: ${name}`),
       start + PATIENCE_MILLISECONDS,
     );
@@ -293,7 +301,7 @@ export class SceneRenderer {
     const { density } = this.choreographer;
     this.configure(this.tuner.current());
     // A mesma dança em todos os testes, para o sorteio não parecer ganho ou perda.
-    if (this.choreographer.density !== density) this.choreographer.restart();
+    if (this.choreographer.density !== density) this.choreographer.restart(true);
     await this.assemble(this.choreographer.opening, () => undefined);
     this.stage.rehearsing = true;
     const gl = this.renderer.getContext();
@@ -504,12 +512,12 @@ export class SceneRenderer {
   private draw(): void {
     const seconds = this.clock.seconds;
     const beat = this.timeline.beatAt(seconds);
-    this.ambience.update(seconds, this.width, this.height, this.reducedMotion.matches);
+    this.updateBackdrop(seconds, beat);
 
     const gone = new Set(this.models.keys());
     this.choreographer.stageAt(beat).forEach((performer, order) => {
       gone.delete(performer.look);
-      this.place(performer, order, seconds);
+      this.place(performer, order, seconds, beat);
     });
     for (const look of gone) {
       this.models.get(look)?.dispose();
@@ -520,7 +528,21 @@ export class SceneRenderer {
     this.drawn++;
   }
 
-  private place(performer: Performer, order: number, seconds: number): void {
+  /** Música lenta, menos coisas passando e mais devagar; na festa, chuva de objetos. */
+  private updateBackdrop(seconds: number, beat: number): void {
+    const { backdrop, ambience, stage } = this;
+    const { level: target } = this.timeline.actAt(beat);
+    const elapsed = Math.min(LONGEST_FRAME_SECONDS, Math.max(0, seconds - backdrop.at));
+    backdrop.at = seconds;
+    if (Number.isNaN(backdrop.level)) backdrop.level = target;
+    backdrop.level += (target - backdrop.level) * (1 - Math.exp(-elapsed / BACKDROP.seconds));
+    const between = ([low, high]: readonly [number, number]) => low + (high - low) * backdrop.level;
+    backdrop.seconds += elapsed * between(BACKDROP.pace);
+    ambience.flow = stage.rehearsing ? 1 : between(BACKDROP.flow);
+    ambience.update(backdrop.seconds, this.width, this.height, this.reducedMotion.matches);
+  }
+
+  private place(performer: Performer, order: number, seconds: number, beat: number): void {
     const { look, pose, size } = performer;
     let model = this.models.get(look);
     if (!model) {
@@ -541,7 +563,9 @@ export class SceneRenderer {
       this.height / 2 - (performer.y + pose.dy * reach + size / 2),
       0,
     );
-    root.scale.set(unit * pose.scaleX, unit * pose.scaleY, unit * pose.scaleX);
+    // Metal não amassa; gelatina amassa mais que a coreografia pede.
+    const squash = (scale: number) => unit * (1 + (scale - 1) * model.squash);
+    root.scale.set(squash(pose.scaleX), squash(pose.scaleY), squash(pose.scaleX));
     // Balanço leve o tempo todo, para o volume aparecer mesmo com o personagem parado.
     const rotation = { x: 0.09 * Math.sin(time * 0.6), y: 0.24 * Math.sin(time * 0.45), z: 0 };
     if (!calm) {
@@ -551,6 +575,7 @@ export class SceneRenderer {
       rotation[performer.axis] += performer.axis === 'z' ? -pose.turn : pose.turn;
     }
     pivot.rotation.set(rotation.x, rotation.y, rotation.z);
+    model.move(seconds, beat, this.choreographer.movement, unit, calm);
     model.express(this.expressionOf(performer, time));
   }
 

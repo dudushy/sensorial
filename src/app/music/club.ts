@@ -9,8 +9,6 @@ type Stab = [beat: number, beats: number];
 
 /** O que a pista de dança tem a mais: a música cresce, respira e explode no refrão. */
 export interface Club {
-  /** Partes em ordem: `v` estrofe, `b` subida, `d` refrão, `k` respiro. */
-  forms: string[];
   /** Batida do refrão. A da estrofe é a do próprio estilo. */
   drums: Drum[];
   basses: Instrument[];
@@ -24,7 +22,7 @@ export interface Club {
   answers?: boolean;
 }
 
-export type Role = 'verse' | 'build' | 'drop' | 'break';
+export type ClubRole = 'verse' | 'build' | 'drop' | 'break';
 
 /** Sorteios que valem para o refrão inteiro: é a repetição que o faz grudar. */
 export interface Drop {
@@ -35,7 +33,7 @@ export interface Drop {
 
 export interface ClubBar {
   club: Club;
-  role: Role;
+  role: ClubRole;
   drop: Drop;
   bar: number;
   bars: number;
