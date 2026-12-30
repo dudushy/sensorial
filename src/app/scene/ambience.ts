@@ -5,6 +5,7 @@ import {
   Euler,
   Group,
   InstancedMesh,
+  Material,
   Matrix4,
   MeshStandardMaterial,
   PlaneGeometry,
@@ -14,7 +15,9 @@ import {
 } from 'three';
 import { Bag, Random } from '../show/random';
 import { smooth } from './moves';
-import { bakeOcclusion } from './occlusion';
+import { FRONT_SLOT, sliceDepth } from './depth';
+import { economyToyMaterial } from './economy';
+import { bakeOcclusion, occlusionDirections } from './occlusion';
 import { TOYS, TOY_KINDS, ToyKind } from './toys';
 
 /** Objetos ao fundo e na frente das frutas. Em tela de pé cabem menos. */
@@ -125,12 +128,10 @@ const glowMaterial = () =>
       }`,
   });
 
-/** Sólidos na mesma fila de desenho das frutas, para a ordem valer entre eles. */
 const solidMaterial = () => {
   const material = new MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.38,
-    transparent: true,
   });
   // Cada objeto sai um pouco torto e com dois tons. A cor, única, serve de semente.
   material.onBeforeCompile = (shader) => {
@@ -170,7 +171,8 @@ export class Ambience {
   readonly front = new Group();
   /** 1 é o normal; vai de 0,25 a 2. */
   density = 1;
-  private readonly layers: Record<'back' | 'front', Map<ToyKind, InstancedMesh>>;
+  private readonly back = new Group();
+  private layers!: Record<'back' | 'front', Map<ToyKind, InstancedMesh>>;
   private readonly bag: Bag<ToyKind>;
   private readonly paletteBag: Bag<number[]>;
   private readonly particles: Particle[];
@@ -187,16 +189,32 @@ export class Ambience {
     this.paletteBag = new Bag(random, PALETTES);
     this.weather = this.createWeather(0);
 
-    const materials = { solid: solidMaterial(), bubble: bubbleMaterial(), glow: glowMaterial() };
+    this.root.add(this.back, this.front);
+    this.build();
+
+    this.particles = Array.from({ length: CAPACITY.back + CAPACITY.front }, (_, index) => {
+      const particle = this.createParticle(index >= CAPACITY.back, 0);
+      particle.bornAt = -random.range(0, particle.life);
+      return particle;
+    });
+  }
+
+  /** Monta as malhas no detalhe atual; quem já está voando continua de onde estava. */
+  build(economy = false): void {
+    this.clear();
+    const materials = {
+      solid: economy ? economyToyMaterial() : solidMaterial(),
+      bubble: bubbleMaterial(),
+      glow: glowMaterial(),
+    };
     const shapes = TOY_KINDS.map((kind) => {
       const { build, look = 'solid' } = TOYS[kind];
       const geometry: BufferGeometry = build ? build() : new PlaneGeometry(2, 2);
-      if (look === 'solid') bakeOcclusion([geometry], 24);
+      if (look === 'solid') bakeOcclusion([geometry], occlusionDirections() / 2);
       return { kind, geometry, material: materials[look] };
     });
     const createLayer = (group: Group, order: number, capacity: number) => {
       group.renderOrder = order;
-      this.root.add(group);
       return new Map(
         shapes.map(({ kind, geometry, material }) => {
           const mesh = new InstancedMesh(geometry, material, capacity);
@@ -207,23 +225,28 @@ export class Ambience {
           mesh.setColorAt(0, new Color());
           mesh.count = 0;
           mesh.visible = false;
-          // As frutas já desenhadas não escondem quem passa na frente.
-          if (order > 0) mesh.onBeforeRender = (renderer) => renderer.clearDepth();
+          // As frutas não escondem quem passa na frente, nem aparecem atrás do fundo.
+          sliceDepth(mesh, () => (order > 0 ? FRONT_SLOT : 0));
           group.add(mesh);
           return [kind, mesh] as const;
         }),
       );
     };
     this.layers = {
-      back: createLayer(new Group(), -1, CAPACITY.back),
+      back: createLayer(this.back, -1, CAPACITY.back),
       front: createLayer(this.front, 1000, CAPACITY.front),
     };
+  }
 
-    this.particles = Array.from({ length: CAPACITY.back + CAPACITY.front }, (_, index) => {
-      const particle = this.createParticle(index >= CAPACITY.back, 0);
-      particle.bornAt = -random.range(0, particle.life);
-      return particle;
-    });
+  private clear(): void {
+    for (const group of [this.back, this.front]) {
+      for (const mesh of group.children as InstancedMesh[]) {
+        mesh.geometry.dispose();
+        (mesh.material as Material).dispose();
+        mesh.dispose();
+      }
+      group.clear();
+    }
   }
 
   /** Com `calm`, os objetos só deslizam: sem balançar nem rodopiar. */

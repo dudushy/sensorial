@@ -98,6 +98,7 @@ export class App {
         this.random,
         this.settings.current(),
         () => this.settings.lowerAutomaticQuality(),
+        (reason) => this.failure.set(reason),
       );
     } catch (error) {
       console.error('Não foi possível desenhar a cena.', error);

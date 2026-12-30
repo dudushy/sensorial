@@ -1,5 +1,8 @@
-import { Color, MeshPhysicalMaterial, MeshStandardMaterial } from 'three';
+import { Color, Material, MeshPhysicalMaterial, MeshStandardMaterial } from 'three';
+import type { Graphics } from '../settings/graphics';
+import { economyMaterial } from './economy';
 import { Growth, blushColor, growVertices, growthUniforms } from './growth';
+import { SKIN_NOISE } from './noise';
 
 /** Pintinhas espalhadas: `cell` é a distância média entre elas, nas unidades da fruta. */
 interface Spots {
@@ -49,29 +52,11 @@ uniform vec3 uSpotColor, uStreakColor, uNetColor, uBlushColor;
 uniform vec2 uVary;
 uniform vec4 uBlush;
 
-float skinHash(vec3 p) {
-  p = fract(p * 0.1031);
-  p += dot(p, p.zyx + 31.32);
-  return fract((p.x + p.y) * p.z);
-}
-
+${SKIN_NOISE}
 vec3 skinHash3(vec3 p) {
   p = fract(p * vec3(0.1031, 0.1030, 0.0973));
   p += dot(p, p.yxz + 33.33);
   return fract((p.xxy + p.yxx) * p.zyx);
-}
-
-float skinNoise(vec3 p) {
-  vec3 i = floor(p);
-  vec3 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  vec2 e = vec2(0.0, 1.0);
-  return mix(
-    mix(mix(skinHash(i), skinHash(i + e.yxx), f.x),
-        mix(skinHash(i + e.xyx), skinHash(i + e.yyx), f.x), f.y),
-    mix(mix(skinHash(i + e.xxy), skinHash(i + e.yxy), f.x),
-        mix(skinHash(i + e.xyy), skinHash(i + e.yyy), f.x), f.y),
-    f.z);
 }
 
 /** Uma bolinha por célula: xyz é a distância ao centro, em raios; w é a máscara. */
@@ -155,13 +140,15 @@ vec3 skinColor(vec3 color) {
 }
 `;
 
+/** `clearcoat` é o verniz com reflexos nítidos; `economy`, a versão para TV. */
+export type SkinGraphics = Pick<Graphics, 'clearcoat' | 'economy'>;
+
 interface SkinOptions {
   /** Giro de matiz, em graus. */
   hue?: number;
   brightness?: number;
   dew?: number;
-  /** Verniz com reflexos nítidos do estúdio. */
-  clearcoat?: boolean;
+  graphics?: SkinGraphics;
   growth?: Growth;
 }
 
@@ -171,25 +158,8 @@ interface SkinOptions {
  */
 export function skinMaterial(
   skin: Skin,
-  { hue = 0, brightness = 1, dew = 0, clearcoat = false, growth }: SkinOptions = {},
-): MeshStandardMaterial {
-  const base = {
-    vertexColors: true,
-    roughness: skin.roughness,
-    metalness: 0,
-    // Na fila de transparentes, cada fruta é desenhada inteira antes da próxima.
-    transparent: true,
-  };
-  const material = clearcoat
-    ? new MeshPhysicalMaterial({
-        ...base,
-        // Casca aveludada quase não tem verniz; nunca zero, para o programa ser o mesmo.
-        clearcoat: skin.fuzz ? 0.03 : Math.max(0.06, 0.95 - skin.roughness * 1.5),
-        clearcoatRoughness: 0.1,
-      })
-    : new MeshStandardMaterial(base);
-  material.color.setScalar(brightness);
-
+  { hue = 0, brightness = 1, dew = 0, graphics, growth }: SkinOptions = {},
+): Material {
   const { mottle, spots, pores, streaks, net, fuzz = 0, flesh } = skin;
   const strength = growth?.patternStrength ?? 1;
   const shape = growthUniforms(growth);
@@ -214,6 +184,25 @@ export function skinMaterial(
     uStreakColor: { value: new Color(streaks?.color) },
     uNetColor: { value: new Color(net?.color) },
   };
+  if (graphics?.economy) {
+    const gloss = skin.fuzz ? 0.05 : Math.max(0.08, 0.55 - skin.roughness);
+    return economyMaterial({ ...uniforms, ...shape }, brightness, gloss);
+  }
+  const base = {
+    vertexColors: true,
+    roughness: skin.roughness,
+    metalness: 0,
+  };
+  const material = graphics?.clearcoat
+    ? new MeshPhysicalMaterial({
+        ...base,
+        // Casca aveludada quase não tem verniz; nunca zero, para o programa ser o mesmo.
+        clearcoat: skin.fuzz ? 0.03 : Math.max(0.06, 0.95 - skin.roughness * 1.5),
+        clearcoatRoughness: 0.1,
+      })
+    : new MeshStandardMaterial(base);
+  material.color.setScalar(brightness);
+
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     growVertices(shader, shape);

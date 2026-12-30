@@ -12,6 +12,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { Graphics } from '../settings/graphics';
+import { wholeDepth } from './depth';
 import { StageLights } from './stage-lights';
 
 /** Só o que passa do branco da tela brilha: reflexos, luzinhas e holofotes. */
@@ -82,6 +83,7 @@ export class Pipeline {
     // As sombras são desenhadas uma vez por quadro, na primeira passada.
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
+    wholeDepth(renderer);
 
     if (reflection) {
       const hidden = this.unreflected.filter(({ visible }) => visible);

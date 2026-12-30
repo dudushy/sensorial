@@ -15,16 +15,29 @@ import { ShowClock, Timeline } from '../show/timeline';
 import { Ambience } from './ambience';
 import { Choreographer, FruitOnStage } from './choreographer';
 import { Expression } from './faces';
-import { FruitModel, speciesParts } from './fruit-model';
+import { clearAccessories } from './accessories';
+import { FruitModel, clearSpecies, speciesParts } from './fruit-model';
 import { FRUITS } from './fruits';
+import { setDetail } from './geometry';
 import { FruitLook } from './looks';
 import { Pipeline } from './pipeline';
 import { StageLights } from './stage-lights';
 
 const FIELD_OF_VIEW = 24;
 
-/** Aparelho lento: a cada janela de quadros abaixo do aceitável, reduz a resolução. */
-const QUALITY = { frames: 90, slowMilliseconds: 26, step: 0.8, min: 0.45 };
+/**
+ * Aparelho lento: a cada janela de quadros abaixo do aceitável, reduz a resolução. Vale o
+ * quadro do meio da janela, para um engasgo isolado não contar.
+ */
+const QUALITY = {
+  frames: 60,
+  milliseconds: 2000,
+  slowMilliseconds: 24,
+  step: [0.6, 0.85],
+  min: 0.45,
+} as const;
+/** Mais que isto entre dois quadros é aba escondida, não lentidão. */
+const PAUSE_MILLISECONDS = 5000;
 /** Abaixo desta resolução, é melhor descer o nível dos gráficos. */
 const LOWER_LEVEL_BELOW = 0.7;
 
@@ -55,8 +68,9 @@ export class SceneRenderer {
   private level: Quality;
   /** Fração da resolução, reduzida quando os quadros atrasam. */
   private quality = 1;
-  private windowStart = 0;
-  private windowFrames = 0;
+  private lastFrame = 0;
+  private readonly frameTimes: number[] = [];
+  private frames = 0;
   private warmed = 0;
 
   constructor(
@@ -67,13 +81,23 @@ export class SceneRenderer {
     preset: Preset,
     /** Quadros lentos: devolve se o nível dos gráficos vai baixar. */
     private readonly onSlow: () => boolean,
+    /** Defeito que deixaria a tela preta: quem chama mostra o motivo. */
+    private readonly onFailure: (reason: string) => void,
   ) {
     this.renderer = new WebGLRenderer({
       canvas,
-      antialias: true,
+      // Fora do nível baixo, ou não faz falta (HDR tem o próprio) ou pesa demais.
+      antialias: preset.quality === 'low',
       powerPreference: 'high-performance',
     });
     this.renderer.setClearColor('#000000');
+    this.renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
+      const logs = [vertex, fragment].map((shader) => gl.getShaderInfoLog(shader));
+      const reason = [...logs, gl.getProgramInfoLog(program)].filter(Boolean).join(' ');
+      this.fail(`Shader: ${reason || `erro ${gl.getError()}`}`);
+    };
+    canvas.addEventListener('webglcontextlost', () => this.fail('A placa de vídeo parou.'));
+    canvas.addEventListener('webglcontextrestored', () => onFailure(''));
     this.renderer.toneMapping = NeutralToneMapping;
     this.renderer.toneMappingExposure = 0.95;
     this.addLights();
@@ -86,6 +110,11 @@ export class SceneRenderer {
     this.choreographer = new Choreographer(random, timeline, this.width, this.height);
     this.build();
     this.configure(preset);
+  }
+
+  private fail(reason: string): void {
+    console.error('Falha ao desenhar a cena.', reason);
+    this.onFailure(reason.slice(0, 300));
   }
 
   /** Quanto as frutas se mexem agora, de 0 a 1. A música acompanha. */
@@ -121,17 +150,22 @@ export class SceneRenderer {
 
   private readonly tick = (now: number): void => {
     this.adaptQuality(now);
-    this.draw();
-    // Monta uma espécie por vez, para nenhuma estreia travar o show.
-    if (this.warmed < FRUITS.length && this.windowFrames % 12 === 0) speciesParts(this.warmed++);
+    try {
+      this.draw();
+    } catch (error) {
+      // Sem isto, o show pararia em uma tela preta sem explicação.
+      this.fail(error instanceof Error ? error.message : String(error));
+      return;
+    }
+    // Monta uma espécie por vez, para nenhuma estreia travar o show. No aparelho fraco,
+    // tudo logo no começo.
+    const pause = GRAPHICS[this.level].economy ? 1 : 12;
+    if (this.warmed < FRUITS.length && this.frames++ % pause === 0) speciesParts(this.warmed++);
     this.frame = requestAnimationFrame(this.tick);
   };
 
   /** Luz de estúdio: principal quente, contraluz fria e reflexos suaves do ambiente. */
   private addLights(): void {
-    const generator = new PMREMGenerator(this.renderer);
-    this.scene.environment = generator.fromScene(new RoomEnvironment(), 0.04).texture;
-    generator.dispose();
     this.rim.position.set(1, 0.3, -0.8);
     this.key.shadow.radius = 4;
     this.key.shadow.bias = -0.0008;
@@ -139,10 +173,22 @@ export class SceneRenderer {
     this.scene.add(this.key, this.key.target, this.rim, this.sky);
   }
 
+  private addEnvironment(): void {
+    const generator = new PMREMGenerator(this.renderer);
+    this.scene.environment = generator.fromScene(new RoomEnvironment(), 0.04).texture;
+    generator.dispose();
+  }
+
   /** Monta o que depende do nível dos gráficos. As frutas em cena são refeitas na hora. */
   private build(): void {
     const graphics = GRAPHICS[this.level];
     this.clearModels();
+    clearSpecies();
+    clearAccessories();
+    this.warmed = 0;
+    setDetail(graphics.detail);
+    this.ambience.build(graphics.economy);
+    if (!graphics.economy && !this.scene.environment) this.addEnvironment();
     this.pipeline?.dispose();
     this.stage?.dispose();
 
@@ -168,24 +214,30 @@ export class SceneRenderer {
   }
 
   private adaptQuality(now: number): void {
-    // Aba voltou de uma pausa: a janela antiga não diz nada sobre o aparelho.
-    if (!this.windowStart || now - this.windowStart > QUALITY.frames * 200) {
-      this.windowStart = now;
-      this.windowFrames = 0;
-    }
-    if (++this.windowFrames < QUALITY.frames) return;
-    const average = (now - this.windowStart) / this.windowFrames;
-    const slow = average > QUALITY.slowMilliseconds;
-    if (slow && this.quality < LOWER_LEVEL_BELOW && this.onSlow()) {
-      this.windowStart = 0;
+    const { frameTimes } = this;
+    const elapsed = now - this.lastFrame;
+    this.lastFrame = now;
+    // Com uma malha montada a cada quadro, ou na volta de uma pausa, o tempo não diz nada.
+    const loading = GRAPHICS[this.level].economy && this.warmed < FRUITS.length;
+    if (loading || elapsed > PAUSE_MILLISECONDS) {
+      frameTimes.length = 0;
       return;
     }
-    if (slow && this.quality > QUALITY.min) {
-      this.quality = Math.max(QUALITY.min, this.quality * QUALITY.step);
-      this.applySize();
-    }
-    this.windowStart = now;
-    this.windowFrames = 0;
+    frameTimes.push(elapsed);
+    const total = frameTimes.reduce((sum, time) => sum + time, 0);
+    const enough = frameTimes.length >= 5 && total >= QUALITY.milliseconds;
+    if (frameTimes.length < QUALITY.frames && !enough) return;
+
+    const typical = frameTimes.sort((a, b) => a - b)[frameTimes.length >> 1];
+    frameTimes.length = 0;
+    if (typical <= QUALITY.slowMilliseconds) return;
+    if (this.quality < LOWER_LEVEL_BELOW && this.onSlow()) return;
+    if (this.quality <= QUALITY.min) return;
+    // Quanto mais atrasado, maior o corte: não espera várias rodadas travado.
+    const [least, most] = QUALITY.step;
+    const step = Math.min(most, Math.max(least, Math.sqrt(16.7 / typical)));
+    this.quality = Math.max(QUALITY.min, this.quality * step);
+    this.applySize();
   }
 
   private resize(): void {
@@ -264,7 +316,7 @@ export class SceneRenderer {
     const { look, pose, size } = fruit;
     let model = this.models.get(look);
     if (!model) {
-      model = new FruitModel(look, this.renderer, GRAPHICS[this.level].clearcoat);
+      model = new FruitModel(look, GRAPHICS[this.level]);
       this.models.set(look, model);
       this.scene.add(model.root);
     }

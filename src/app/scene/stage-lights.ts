@@ -16,6 +16,7 @@ import {
   Vector2,
 } from 'three';
 import { Random } from '../show/random';
+import { sliceDepth } from './depth';
 import { smooth } from './moves';
 
 /** Acende e apaga devagar: nada de piscar na frente de criança. */
@@ -52,7 +53,6 @@ interface Lamp {
 const beamMaterial = () =>
   new ShaderMaterial({
     transparent: true,
-    depthTest: false,
     depthWrite: false,
     blending: AdditiveBlending,
     uniforms: {
@@ -158,6 +158,9 @@ export class StageLights {
     this.wall.receiveShadow = true;
     this.wall.frustumCulled = false;
     this.back.add(this.wall);
+    sliceDepth(this.wall, () => 0);
+    // Sem holofote não há o que mostrar: nem gasta uma tela inteira de pixels.
+    this.back.visible = this.lens.visible = count > 0;
 
     this.lamps = Array.from({ length: count }, (_, index) => {
       const light = new SpotLight('#ffffff', 0, 0, 0.3, 0.75, 0);
@@ -169,6 +172,7 @@ export class StageLights {
       light.shadow.normalBias = 1.5;
       const beam = new Mesh(this.plane, beamMaterial());
       beam.frustumCulled = false;
+      sliceDepth(beam, () => 0);
       this.back.add(beam);
       scene.add(light, light.target);
       const lamp = { light, beam, color: new Color() } as Lamp;

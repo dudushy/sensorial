@@ -21,20 +21,19 @@ export const FACE_REACH = 70;
 export const EXPRESSIONS = ['open', 'half', 'closed', 'joy'] as const;
 export type Expression = (typeof EXPRESSIONS)[number];
 
-const CELL_PIXELS = 384;
 const EYE = '#2a1230';
 
 /** Textura com todas as expressões de uma fruta; trocar de expressão é só deslocar. */
-export function createFaceTexture(style: FaceStyle): CanvasTexture {
+export function createFaceTexture(style: FaceStyle, cellPixels = 384): CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = CELL_PIXELS * EXPRESSIONS.length;
-  canvas.height = CELL_PIXELS;
+  canvas.width = cellPixels * EXPRESSIONS.length;
+  canvas.height = cellPixels;
   const context = canvas.getContext('2d');
   if (context) {
-    const scale = CELL_PIXELS / (FACE_REACH * 2);
+    const scale = cellPixels / (FACE_REACH * 2);
     EXPRESSIONS.forEach((expression, index) => {
       context.save();
-      context.translate(CELL_PIXELS * (index + 0.5), CELL_PIXELS / 2);
+      context.translate(cellPixels * (index + 0.5), cellPixels / 2);
       context.scale(scale, scale);
       drawFace(context, style, expression);
       context.restore();

@@ -10,6 +10,8 @@ body {
 
 // Aviso de antes de o app abrir, ou de quando ele não consegue.
 #boot {
+  position: relative;
+  z-index: 1;
   margin-top: calc(var(--shy-dynamic-height-unit) * 45);
   padding-right: calc(var(--shy-responsive-unit) * 10);
   padding-left: calc(var(--shy-responsive-unit) * 10);

@@ -25,6 +25,7 @@ Tudo é sorteado e desenhado na hora; não há vídeo, imagem nem arquivo de áu
 - **Ajustes** (`src/app/settings`): ver abaixo.
 - **Aparelho lento:** se os quadros demoram, a resolução cai sozinha; se não bastar e os gráficos estiverem no automático, o nível também desce.
 - **TVs antigas:** o site é compilado para Chrome 68 (LG webOS 5, de 2020). Navegadores sem as funções mais novas baixam também `src/compat.ts`. O build falha se sobrar sintaxe mais nova (`scripts/check-syntax.mjs`); por isso ele desliga a otimização de chunks do Angular, que a traz de volta. Se algo impedir a abertura, o motivo aparece na tela.
+- **Desempenho em TV:** o nível mínimo, que o automático escolhe para TVs, calcula luz e textura por vértice (`economy.ts`), usa malhas com cerca de um quinto dos triângulos e desenha em até 720p. Em todos os níveis, cada fruta usa uma fatia do buffer de profundidade (`depth.ts`), então a placa de vídeo pula os pixels escondidos.
 - **Acessibilidade:** com "reduzir movimento" ligado no aparelho, as frutas não giram e quase não saem do lugar.
 
 ### Ajustes
@@ -33,6 +34,7 @@ O botão de controles abre gráficos, volume, velocidade e densidade de elemento
 
 | Gráficos | Bloom e HDR | Sombras | Verniz | Reflexos | Holofotes |
 | -------- | ----------- | ------- | ------ | -------- | --------- |
+| Mínimo   | não         | não     | não    | não      | 0         |
 | Baixo    | não         | não     | não    | não      | 1         |
 | Médio    | sim         | sim     | sim    | não      | 2         |
 | Alto     | sim         | sim     | sim    | sim      | 3         |

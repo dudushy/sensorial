@@ -10,7 +10,12 @@ import {
 import { QUALITIES, Quality } from './graphics';
 import { LIMITS, Level, Settings } from './settings';
 
-const QUALITY_NAMES: Record<Quality, string> = { low: 'baixo', medium: 'médio', high: 'alto' };
+const QUALITY_NAMES: Record<Quality, string> = {
+  minimal: 'mínimo',
+  low: 'baixo',
+  medium: 'médio',
+  high: 'alto',
+};
 const LEVELS: { key: Level; label: string }[] = [
   { key: 'volume', label: 'Volume' },
   { key: 'speed', label: 'Velocidade' },

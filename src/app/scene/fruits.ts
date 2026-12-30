@@ -98,7 +98,7 @@ export const FRUITS: Fruit[] = [
         body: () => blob(surface, shaded('#d3123f', '#f8304c', '#ff5a62'), 32),
         detail: () =>
           join(
-            ...seeds.map((seed) => ball(surface(seed), [3.8, 6.2, 3.8], '#ffd95a')),
+            ...seeds.map((seed) => ball(surface(seed), [3.8, 6.2, 3.8], '#ffd95a', 10)),
             ...calyx(72, 7, 46, 0.12),
             tube(
               [

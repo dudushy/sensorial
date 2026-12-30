@@ -20,31 +20,59 @@
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   </head>
   <body>
-    <sf-root><p id="boot">Carregando as frutas…</p></sf-root>
+    <p id="boot">Carregando as frutas…</p>
+    <sf-root></sf-root>
     <script>
       // Em sintaxe antiga de propósito: precisa rodar mesmo onde o resto não roda.
       (function () {
-        function show(reason) {
+        var started = Date.now();
+        var failed = false;
+        function write(text) {
           var boot = document.getElementById('boot');
-          if (!boot) return;
+          if (boot) boot.textContent = text;
+          return !!boot;
+        }
+        function show(reason) {
+          failed = true;
           var version = /(Chrome|Version|Firefox)\/[\d.]+/.exec(navigator.userAgent);
-          boot.textContent =
+          write(
             'Não foi possível abrir neste navegador. ' +
-            (version ? version[0] + '. ' : '') +
-            reason;
+              (version ? version[0] + '. ' : '') +
+              'Etapa: ' +
+              (window.bootStage || 'início') +
+              '. ' +
+              reason,
+          );
+        }
+        // Scripts de fora, como a medição de acessos da Cloudflare, não impedem o site de abrir.
+        function isOurs(url) {
+          return !!url && url.indexOf(location.origin + '/') === 0;
         }
         window.addEventListener(
           'error',
           function (event) {
             var file = event.target && event.target.src;
-            show(event.message || (file ? 'Falha ao carregar ' + file : 'Erro desconhecido'));
+            if (file) {
+              if (isOurs(file)) show('Falha ao carregar ' + file);
+            } else if (isOurs(event.filename)) {
+              var place = event.filename.split('/').pop() + ':' + event.lineno + ':' + event.colno;
+              show(event.message + ' (' + place + ')');
+            }
           },
           true,
         );
-        window.addEventListener('unhandledrejection', function (event) {
-          show(String(event.reason));
-        });
         if (!('noModule' in HTMLScriptElement.prototype)) show('Navegador antigo demais.');
+        // Em aparelho lento, mostra que a abertura continua e onde está.
+        var timer = setInterval(function () {
+          var seconds = Math.round((Date.now() - started) / 1000);
+          if (failed) clearInterval(timer);
+          else if (seconds >= 5) {
+            var stage = window.bootStage || 'início';
+            if (!write('Carregando as frutas… ' + stage + ', ' + seconds + ' s')) {
+              clearInterval(timer);
+            }
+          }
+        }, 1000);
       })();
     </script>
     <noscript>Ative o JavaScript para ver as frutas.</noscript>

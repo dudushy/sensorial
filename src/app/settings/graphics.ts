@@ -1,4 +1,4 @@
-export const QUALITIES = ['low', 'medium', 'high'] as const;
+export const QUALITIES = ['minimal', 'low', 'medium', 'high'] as const;
 export type Quality = (typeof QUALITIES)[number];
 
 /** O que cada nível de gráficos liga. */
@@ -17,9 +17,25 @@ export interface Graphics {
   reflections: boolean;
   /** Verniz na casca, com reflexos do estúdio. */
   clearcoat: boolean;
+  /** Fração do detalhe das malhas. */
+  detail: number;
+  /** Luz e textura por vértice, sem antisserrilhado: para placa de vídeo de TV. */
+  economy: boolean;
 }
 
 export const GRAPHICS: Record<Quality, Graphics> = {
+  minimal: {
+    maxPixels: 1280 * 720,
+    maxPixelRatio: 1,
+    hdr: false,
+    samples: 0,
+    spotlights: 0,
+    shadowSize: 0,
+    reflections: false,
+    clearcoat: false,
+    detail: 0.45,
+    economy: true,
+  },
   low: {
     maxPixels: 1_000_000,
     maxPixelRatio: 1.25,
@@ -29,6 +45,8 @@ export const GRAPHICS: Record<Quality, Graphics> = {
     shadowSize: 0,
     reflections: false,
     clearcoat: false,
+    detail: 0.6,
+    economy: false,
   },
   medium: {
     maxPixels: 2_000_000,
@@ -39,6 +57,8 @@ export const GRAPHICS: Record<Quality, Graphics> = {
     shadowSize: 1024,
     reflections: false,
     clearcoat: true,
+    detail: 0.8,
+    economy: false,
   },
   high: {
     maxPixels: 3_700_000,
@@ -49,6 +69,8 @@ export const GRAPHICS: Record<Quality, Graphics> = {
     shadowSize: 2048,
     reflections: true,
     clearcoat: true,
+    detail: 1,
+    economy: false,
   },
 };
 
@@ -103,21 +125,22 @@ export function readDevice(): Device {
 /** Escolhe gráficos, volume, velocidade e densidade para o aparelho. */
 export function recommend(device: Device): Preset {
   const quality = recommendQuality(device);
-  const density = { low: 0.6, medium: 1, high: 1.3 }[quality] * (device.mobile ? 0.85 : 1);
+  const density =
+    { minimal: 0.5, low: 0.6, medium: 1, high: 1.3 }[quality] * (device.mobile ? 0.85 : 1);
   return {
     quality,
     density: Math.round(density * 20) / 20,
     // Alto-falante de celular é fraco; o da TV enche a sala.
     volume: device.tv ? 0.6 : device.mobile ? 0.9 : 0.75,
-    speed: device.reducedMotion ? 0.7 : quality === 'low' ? 0.9 : 1,
+    speed: device.reducedMotion ? 0.7 : quality === 'low' || quality === 'minimal' ? 0.9 : 1,
   };
 }
 
 function recommendQuality({ gpu, cores, memory, maxTextureSize, mobile, tv }: Device): Quality {
-  if (SOFTWARE_GPU.test(gpu) || WEAK_GPU.test(gpu)) return 'low';
+  // A placa de vídeo de TV é bem mais fraca que a de celular, e o navegador nem sempre diz qual é.
+  if (SOFTWARE_GPU.test(gpu) || (tv && !STRONG_GPU.test(gpu))) return 'minimal';
+  if (WEAK_GPU.test(gpu)) return 'low';
   if (maxTextureSize < 8192 || cores <= 2 || (memory !== undefined && memory <= 2)) return 'low';
   if (STRONG_GPU.test(gpu) && !mobile && cores >= 6) return 'high';
-  // Processador de TV é modesto, e o navegador quase nunca diz qual é.
-  if (tv) return 'low';
   return 'medium';
 }

@@ -1,9 +1,12 @@
-import { Box3, Group, Vector3, WebGLRenderer } from 'three';
+import { Box3, Group, Mesh, Vector3 } from 'three';
 import { ACCESSORIES, accessoryGeometry } from './accessories';
+import { GRAPHICS, QUALITIES } from '../settings/graphics';
 import { Random } from '../show/random';
-import { FruitModel, speciesParts } from './fruit-model';
+import { FruitModel, clearSpecies, speciesParts } from './fruit-model';
 import { FRUITS } from './fruits';
+import { setDetail } from './geometry';
 import { createLook } from './looks';
+import { TOYS, TOY_KINDS } from './toys';
 
 describe('malhas das frutas', () => {
   it.each(FRUITS.map((fruit, index) => [fruit.name, index] as const))(
@@ -50,7 +53,7 @@ describe('malhas das frutas', () => {
     vi.stubGlobal('Path2D', function () {
       return context;
     });
-    const model = new FruitModel(createLook(Random.seeded(1), 0), {} as WebGLRenderer);
+    const model = new FruitModel(createLook(Random.seeded(1), 0), GRAPHICS.high);
     getContext.mockRestore();
     vi.unstubAllGlobals();
 
@@ -58,5 +61,34 @@ describe('malhas das frutas', () => {
     const groups: Group[] = [];
     model.root.traverse((object) => object instanceof Group && groups.push(object));
     expect(groups).toEqual([model.root]);
+    // Cada peça na fatia de profundidade da sua fruta, e a casca na fila dos opacos.
+    model.root.renderOrder = 3;
+    const ranges = new Set<string>();
+    const renderer = {
+      getContext: () => ({
+        depthRange: (near: number, far: number) => ranges.add(`${near} ${far}`),
+      }),
+    };
+    model.root.traverse((object) => {
+      if (object instanceof Mesh) (object.onBeforeRender as (r: unknown) => void)(renderer);
+    });
+    expect(ranges.size).toBe(1);
+  });
+
+  it('fica bem mais leve no nível mínimo', () => {
+    const triangles = QUALITIES.map((quality) => {
+      setDetail(GRAPHICS[quality].detail);
+      clearSpecies();
+      const fruits = FRUITS.flatMap((_, index) => {
+        const { body, detail } = speciesParts(index);
+        return [body, detail].map((part) => (part?.index?.count ?? 0) / 3);
+      });
+      const toys = TOY_KINDS.map((kind) => (TOYS[kind].build?.().index?.count ?? 0) / 3);
+      return { fruits: Math.max(...fruits), toys: Math.max(...toys) };
+    });
+    setDetail(1);
+    clearSpecies();
+    expect(triangles[0].fruits).toBeLessThan(12_000);
+    expect(triangles[0].toys).toBeLessThan(1500);
   });
 });

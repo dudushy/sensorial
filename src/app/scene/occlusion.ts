@@ -1,10 +1,13 @@
 import { BufferGeometry, Vector3 } from 'three';
-import { spread } from './geometry';
+import { detailOf, spread } from './geometry';
 
 /** Células do mapa de alturas usado em cada direção. */
 const GRID = 44;
 /** Quanto a oclusão escurece a cor, no máximo. */
 const STRENGTH = 0.72;
+
+/** Malha leve pede menos direções: a conta é feita com o show no ar. */
+export const occlusionDirections = (): number => Math.round(48 * detailOf());
 
 /**
  * Oclusão de ambiente gravada na cor dos vértices: frestas e encontros entre peças ficam

@@ -1,6 +1,6 @@
 import { BufferGeometry, Shape, TorusGeometry } from 'three';
 import { ball, finish, join, mix, slab, spike, tube } from './geometry';
-import { bakeOcclusion } from './occlusion';
+import { bakeOcclusion, occlusionDirections } from './occlusion';
 
 export const ACCESSORIES = ['bow', 'flower', 'star', 'heart', 'partyHat', 'glasses'] as const;
 export type Accessory = (typeof ACCESSORIES)[number];
@@ -80,11 +80,16 @@ const BUILDERS: Record<Accessory, () => BufferGeometry> = {
 
 const cache = new Map<Accessory, BufferGeometry>();
 
+export function clearAccessories(): void {
+  for (const geometry of cache.values()) geometry.dispose();
+  cache.clear();
+}
+
 export function accessoryGeometry(accessory: Accessory): BufferGeometry {
   let geometry = cache.get(accessory);
   if (!geometry) {
     cache.set(accessory, (geometry = BUILDERS[accessory]()));
-    bakeOcclusion([geometry], 24);
+    bakeOcclusion([geometry], occlusionDirections() / 2);
   }
   return geometry;
 }

@@ -4,20 +4,21 @@ import {
   Group,
   Material,
   Mesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
   Texture,
   Vector3,
-  WebGLRenderer,
 } from 'three';
 import { accessoryGeometry } from './accessories';
+import { sliceDepth } from './depth';
 import { EXPRESSIONS, Expression, FACE_REACH, createFaceTexture } from './faces';
 import { FRUITS, Face, Fruit } from './fruits';
 import { frontRelief } from './geometry';
 import { growVertices, growthShadowMaterial, growthUniforms, grownPoint } from './growth';
 import { FruitLook } from './looks';
-import { bakeOcclusion } from './occlusion';
-import { FOLIAGE, PLAIN, skinMaterial } from './skin';
+import { bakeOcclusion, occlusionDirections } from './occlusion';
+import { FOLIAGE, PLAIN, SkinGraphics, skinMaterial } from './skin';
 
 const FACE_CELLS = 28;
 /** Distância entre o rosto e a casca, para os dois não disputarem o mesmo pixel. */
@@ -41,13 +42,21 @@ export function speciesParts(index: number): SpeciesParts {
   return parts;
 }
 
+/** Esquece as malhas prontas: o nível de detalhe mudou. */
+export function clearSpecies(): void {
+  for (const { body, detail, faces } of species.values()) {
+    for (const geometry of [body, detail, ...faces]) geometry?.dispose();
+  }
+  species.clear();
+}
+
 function buildSpecies(fruit: Fruit): SpeciesParts {
   const body = fruit.body();
   const depthAt = (x: number, y: number) =>
     frontRelief(body, { x, y, halfWidth: 4, halfHeight: 4 }, 2)(1, 1);
   const [clipX, clipY] = fruit.clip;
   const detail = fruit.detail();
-  bakeOcclusion(detail ? [body, detail] : [body]);
+  bakeOcclusion(detail ? [body, detail] : [body], occlusionDirections());
   return {
     body,
     detail,
@@ -99,7 +108,7 @@ export class FruitModel {
   private readonly texture: Texture;
   private readonly materials: Material[] = [];
 
-  constructor(look: FruitLook, renderer: WebGLRenderer, clearcoat = false) {
+  constructor(look: FruitLook, graphics: SkinGraphics) {
     const fruit = FRUITS[look.species];
     const parts = speciesParts(look.species);
     this.root.add(this.pivot);
@@ -111,34 +120,35 @@ export class FruitModel {
     this.materials.push(shadow);
     const body = this.add(
       parts.body,
-      skinMaterial(fruit.skin, { hue, brightness, dew, clearcoat, growth }),
+      skinMaterial(fruit.skin, { hue, brightness, dew, graphics, growth }),
       0,
     );
-    // Fruta que passa na frente de outra não pode atravessar a malha dela.
-    body.onBeforeRender = () => renderer.clearDepth();
     body.customDepthMaterial = shadow;
     if (parts.detail) {
-      const detail = this.add(parts.detail, skinMaterial(FOLIAGE, { clearcoat, growth }), 1);
+      const detail = this.add(parts.detail, skinMaterial(FOLIAGE, { graphics, growth }), 1);
       detail.customDepthMaterial = shadow;
     }
 
-    this.texture = createFaceTexture(look.face);
-    const faceMaterial = new MeshStandardMaterial({
+    this.texture = createFaceTexture(look.face, graphics.economy ? 192 : 384);
+    if (graphics.economy) this.texture.anisotropy = 1;
+    const decal = {
       map: this.texture,
       transparent: true,
       depthWrite: false,
-      roughness: 0.25,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
-    });
+    };
+    const faceMaterial = graphics.economy
+      ? new MeshBasicMaterial({ ...decal, toneMapped: false })
+      : new MeshStandardMaterial({ ...decal, roughness: 0.25 });
     faceMaterial.onBeforeCompile = (shader) => growVertices(shader, shape);
     faceMaterial.customProgramCacheKey = () => 'face';
     for (const face of parts.faces) this.add(face, faceMaterial, 2).castShadow = false;
 
     if (look.accessory) {
       const geometry = accessoryGeometry(look.accessory);
-      const material = skinMaterial(PLAIN, { hue: look.accessoryHue, clearcoat });
+      const material = skinMaterial(PLAIN, { hue: look.accessoryHue, graphics });
       if (look.accessory === 'glasses') {
         for (const { x, y, z, scale } of parts.glasses) {
           const glasses = this.add(geometry, material, 3);
@@ -176,6 +186,7 @@ export class FruitModel {
   private mesh(geometry: BufferGeometry, material: Material, order: number): Mesh {
     const mesh = new Mesh(geometry, material);
     mesh.renderOrder = order;
+    sliceDepth(mesh, () => this.root.renderOrder + 1);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     return mesh;

@@ -20,6 +20,18 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 export type Point = [number, number, number];
 type Paint = string | ((position: Vector3, direction: Vector3) => Color);
 
+let detailLevel = 1;
+
+/** Fração do detalhe das próximas malhas: aparelho fraco desenha com menos triângulos. */
+export function setDetail(level: number): void {
+  detailLevel = level;
+}
+
+export const detailOf = (): number => detailLevel;
+
+const lod = (count: number, least: number): number =>
+  Math.min(count, Math.max(least, Math.round(count * detailLevel)));
+
 /** Passagem suave de 0 a 1 entre dois limites. */
 export const step = (from: number, to: number, value: number): number => {
   const ratio = Math.min(1, Math.max(0, (value - from) / (to - from)));
@@ -71,7 +83,7 @@ export function blob(
   paint: Paint,
   detail = 18,
 ): BufferGeometry {
-  const geometry = unitSphere(detail).clone();
+  const geometry = unitSphere(lod(detail, 7)).clone();
   const position = geometry.getAttribute('position');
   const directions: Vector3[] = [];
   for (let index = 0; index < position.count; index++) {
@@ -90,7 +102,7 @@ export function ball(
   segments = 22,
 ): BufferGeometry {
   const scale: Point = typeof radius === 'number' ? [radius, radius, radius] : radius;
-  const geometry = new SphereGeometry(1, segments, Math.round(segments * 0.72));
+  const geometry = new SphereGeometry(1, lod(segments, 6), lod(Math.round(segments * 0.72), 4));
   geometry.scale(...scale);
   geometry.translate(...center);
   return finish(geometry, paint);
@@ -98,7 +110,9 @@ export function ball(
 
 export function tube(points: Point[], radius: number, paint: Paint, segments = 14): BufferGeometry {
   const curve = new CatmullRomCurve3(points.map((point) => new Vector3(...point)));
-  const geometry = new TubeGeometry(curve, segments, radius, 10, false);
+  const geometry = new TubeGeometry(curve, lod(segments, 3), radius, lod(10, 5), false);
+  // Na malha mais leve, as pontas ficam abertas: são finas demais para notar.
+  if (detailLevel < 0.5) return finish(geometry, paint);
   // Pontas arredondadas.
   return join(
     finish(geometry, paint),
@@ -118,7 +132,7 @@ export function leaf(
   length: number,
   paint: Paint = (position) => mix('#1f9a3c', '#8be04e', (position.y - base[1]) / length + 0.45),
 ): BufferGeometry {
-  const geometry = new SphereGeometry(1, 24, 12);
+  const geometry = new SphereGeometry(1, lod(24, 10), lod(12, 6));
   geometry.scale(length / 2, length * 0.07, length * 0.21);
   geometry.translate(length / 2, 0, 0);
   const position = geometry.getAttribute('position');
@@ -151,7 +165,7 @@ export function spike(
   thickness: number,
   paint: (along: number) => Color,
 ): BufferGeometry {
-  const geometry = new ConeGeometry(1, 1, 14, 6);
+  const geometry = new ConeGeometry(1, 1, lod(14, 6), lod(6, 2));
   geometry.translate(0, 0.5, 0);
   const along = new Float32Array(geometry.getAttribute('position').count);
   along.forEach((_, index) => (along[index] = geometry.getAttribute('position').getY(index)));
@@ -172,8 +186,8 @@ export function slab(shape: Shape, depth: number, paint: Paint, bevel = 3): Buff
     bevelThickness: bevel,
     bevelSize: bevel,
     bevelOffset: -bevel,
-    bevelSegments: 4,
-    curveSegments: 28,
+    bevelSegments: lod(4, 1),
+    curveSegments: lod(28, 8),
   });
   geometry.translate(0, 0, bevel - depth / 2);
   return finish(geometry, paint);

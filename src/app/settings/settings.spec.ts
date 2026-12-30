@@ -25,8 +25,9 @@ describe('ajuste automático', () => {
     ['celular atual', { gpu: 'Adreno (TM) 740', mobile: true, cores: 8 }, 'medium'],
     ['celular antigo', { gpu: 'Adreno (TM) 506', mobile: true, cores: 8 }, 'low'],
     ['celular básico', { gpu: 'Mali-G52 MC2', mobile: true, cores: 8 }, 'low'],
-    ['TV', { gpu: 'Mali-G71', tv: true, cores: 4 }, 'low'],
-    ['sem placa de vídeo', { gpu: 'Google SwiftShader' }, 'low'],
+    ['TV', { gpu: 'Mali-G71', tv: true, cores: 4 }, 'minimal'],
+    ['TV que esconde a placa', { gpu: '', tv: true, cores: 4 }, 'minimal'],
+    ['sem placa de vídeo', { gpu: 'Google SwiftShader' }, 'minimal'],
     ['pouca memória', { memory: 2 }, 'low'],
   ])('%s', (_, changes, quality) => {
     expect(recommend({ ...desktop, ...changes }).quality).toBe(quality);
