@@ -1,6 +1,8 @@
-# Inclui os navegadores de TVs mais antigas, abaixo do mínimo oficial do Angular.
-Chrome >= 87
-Edge >= 87
+# TVs LG usam Chromium antigo e não atualizam: webOS 5 é o 68, webOS 6 é o 79 e webOS 22
+# é o 87. Fica bem abaixo do mínimo oficial do Angular; as funções que faltam nesses
+# navegadores vêm de src/compat.ts.
+Chrome >= 68
+Edge >= 79
 Firefox >= 90
 Safari >= 15
 iOS >= 15

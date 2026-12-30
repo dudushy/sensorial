@@ -20,7 +20,33 @@
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   </head>
   <body>
-    <sf-root></sf-root>
+    <sf-root><p id="boot">Carregando as frutas…</p></sf-root>
+    <script>
+      // Em sintaxe antiga de propósito: precisa rodar mesmo onde o resto não roda.
+      (function () {
+        function show(reason) {
+          var boot = document.getElementById('boot');
+          if (!boot) return;
+          var version = /(Chrome|Version|Firefox)\/[\d.]+/.exec(navigator.userAgent);
+          boot.textContent =
+            'Não foi possível abrir neste navegador. ' +
+            (version ? version[0] + '. ' : '') +
+            reason;
+        }
+        window.addEventListener(
+          'error',
+          function (event) {
+            var file = event.target && event.target.src;
+            show(event.message || (file ? 'Falha ao carregar ' + file : 'Erro desconhecido'));
+          },
+          true,
+        );
+        window.addEventListener('unhandledrejection', function (event) {
+          show(String(event.reason));
+        });
+        if (!('noModule' in HTMLScriptElement.prototype)) show('Navegador antigo demais.');
+      })();
+    </script>
     <noscript>Ative o JavaScript para ver as frutas.</noscript>
   </body>
 </html>

@@ -6,7 +6,9 @@
     aria-label="Frutas sorridentes dançam e dão cambalhotas bem devagar em um fundo preto"
   ></canvas>
 
-  @if (!started()) {
+  @if (failure()) {
+    <p class="hint">Este aparelho não conseguiu desenhar as frutas. {{ failure() }}</p>
+  } @else if (!started()) {
     <p class="hint">Toque na tela para começar</p>
   }
 

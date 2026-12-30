@@ -24,6 +24,7 @@ Tudo é sorteado e desenhado na hora; não há vídeo, imagem nem arquivo de áu
 - **Música** (`src/app/music`): `composer.ts` inventa melodia, harmonia, forma, tom e instrumentos; `synth.ts` toca com Web Audio. São 9 estilos (`genres.ts`), da canção de ninar ao samba e à festa. A coreografia mede quanto as frutas se mexem: o compositor escolhe o estilo por essa medida e, a cada compasso, põe ou tira percussão e acompanhamento.
 - **Ajustes** (`src/app/settings`): ver abaixo.
 - **Aparelho lento:** se os quadros demoram, a resolução cai sozinha; se não bastar e os gráficos estiverem no automático, o nível também desce.
+- **TVs antigas:** o site é compilado para Chrome 68 (LG webOS 5, de 2020). Navegadores sem as funções mais novas baixam também `src/compat.ts`. O build falha se sobrar sintaxe mais nova (`scripts/check-syntax.mjs`); por isso ele desliga a otimização de chunks do Angular, que a traz de volta. Se algo impedir a abertura, o motivo aparece na tela.
 - **Acessibilidade:** com "reduzir movimento" ligado no aparelho, as frutas não giram e quase não saem do lugar.
 
 ### Ajustes

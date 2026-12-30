@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "scripts": {
     "start": "ng serve",
-    "build": "ng build",
+    "build": "NG_BUILD_OPTIMIZE_CHUNKS=0 ng build && node scripts/check-syntax.mjs",
     "test": "ng test --watch=false",
     "lint:css": "stylelint \"src/**/*.scss\"",
     "format": "prettier --write .",
@@ -19,6 +19,7 @@
     "@angular/forms": "^22.3.0",
     "@angular/platform-browser": "^22.3.0",
     "@shyland-dev/ui": "^1.10.0",
+    "core-js": "^3.52.0",
     "rxjs": "~7.8.0",
     "three": "^0.188.0",
     "tslib": "^2.3.0"

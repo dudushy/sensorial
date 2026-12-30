@@ -56,6 +56,8 @@ export class App {
   /** O navegador só libera som e tela cheia depois do primeiro toque ou tecla. */
   protected readonly started = signal(false);
   protected readonly musicOn = signal(false);
+  /** Motivo de a cena não abrir, como falta de WebGL 2. */
+  protected readonly failure = signal('');
   protected readonly controlsVisible = signal(true);
   protected readonly settingsOpen = signal(false);
   protected readonly fullscreen = signal(false);
@@ -63,14 +65,8 @@ export class App {
 
   constructor() {
     afterNextRender(() => {
-      this.scene = new SceneRenderer(
-        this.canvas().nativeElement,
-        this.clock,
-        this.timeline,
-        this.random,
-        this.settings.current(),
-        () => this.settings.lowerAutomaticQuality(),
-      );
+      this.scene = this.createScene();
+      if (!this.scene) return;
       this.scene.start();
       this.music.prepare(() => {
         if (!this.started()) this.setMusic(true);
@@ -91,6 +87,23 @@ export class App {
       void this.music.close();
       void this.wakeLock?.release();
     });
+  }
+
+  private createScene(): SceneRenderer | undefined {
+    try {
+      return new SceneRenderer(
+        this.canvas().nativeElement,
+        this.clock,
+        this.timeline,
+        this.random,
+        this.settings.current(),
+        () => this.settings.lowerAutomaticQuality(),
+      );
+    } catch (error) {
+      console.error('Não foi possível desenhar a cena.', error);
+      this.failure.set(error instanceof Error ? error.message : String(error));
+      return undefined;
+    }
   }
 
   protected wakeByKey(event: KeyboardEvent): void {
