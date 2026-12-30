@@ -12,6 +12,7 @@ import {
   Quaternion,
   ShaderMaterial,
   Vector3,
+  WebGLProgramParametersWithUniforms,
 } from 'three';
 import { Bag, Random } from '../show/random';
 import { smooth } from './moves';
@@ -19,6 +20,7 @@ import { FRONT_SLOT, sliceDepth } from './depth';
 import type { Graphics } from '../settings/graphics';
 import { economyToyMaterial } from './economy';
 import { bakeOcclusion, occlusionDirections } from './occlusion';
+import { SURFACES, SURFACE_SHADER, surfaceUniforms } from './surfaces';
 import { TOYS, TOY_KINDS, ToyKind } from './toys';
 
 /** Objetos ao fundo e na frente dos personagens. Em tela de pé cabem menos. */
@@ -131,6 +133,68 @@ const glowMaterial = () =>
       }`,
   });
 
+/** Os objetos têm raio perto de 1; os mapas, medidas de personagem. */
+const TOY_SCALE = 70;
+
+/** Os mesmos mapas de textura dos personagens. */
+function texturize(shader: WebGLProgramParametersWithUniforms): void {
+  Object.assign(shader.uniforms, surfaceUniforms);
+  shader.vertexShader = shader.vertexShader
+    .replace(
+      '#include <common>',
+      `#include <common>
+      attribute float matter;
+      flat varying float vMatter;
+      varying vec3 vToy, vToyNormal;
+      varying mat3 vToyTurn;`,
+    )
+    .replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+      vMatter = matter;
+      vToy = position * ${TOY_SCALE}.0;
+      vToyNormal = normal;
+      vToyTurn = normalMatrix * mat3(instanceMatrix);`,
+    );
+  shader.fragmentShader = shader.fragmentShader
+    .replace(
+      '#include <common>',
+      `#include <common>
+      flat varying float vMatter;
+      varying vec3 vToy, vToyNormal;
+      varying mat3 vToyTurn;
+      ${SURFACE_SHADER}`,
+    )
+    .replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      int kind = int(max(vMatter, 0.0) + 0.5);
+      vec4 feel = SURFACE_FEEL[kind];
+      vec3 toyRelief = vec3(0.0);
+      float toyWear = 0.5;
+      if (uSurfaceFade > 0.0) {
+        vec4 map = surfaceMap(vToy, normalize(vToyNormal), kind, toyRelief);
+        toyWear = map.z;
+        float tone = (map.w - 0.5) * 2.0 * SURFACE_LOOK[kind].z * uSurfaceFade;
+        diffuseColor.rgb = surfaceTint(diffuseColor.rgb, tone);
+      }`,
+    )
+    .replace(
+      '#include <roughnessmap_fragment>',
+      '#include <roughnessmap_fragment>\nroughnessFactor = feel.x * (0.75 + 0.5 * toyWear);',
+    )
+    .replace(
+      '#include <normal_fragment_maps>',
+      `#include <normal_fragment_maps>
+      normal = normalize(normal + mat3(normalize(vToyTurn[0]), normalize(vToyTurn[1]),
+        normalize(vToyTurn[2])) * toyRelief * uSurfaceFade);`,
+    )
+    .replace(
+      '#include <lights_physical_fragment>',
+      '#include <lights_physical_fragment>\nmaterial.clearcoat = feel.z;',
+    );
+}
+
 const solidMaterial = (cinematic = false) => {
   const base = { vertexColors: true, roughness: 0.38 };
   const material = cinematic
@@ -138,6 +202,7 @@ const solidMaterial = (cinematic = false) => {
     : new MeshStandardMaterial(base);
   // Cada objeto tem dois tons. A cor, única, serve de semente.
   material.onBeforeCompile = (shader) => {
+    if (cinematic) texturize(shader);
     shader.vertexShader = shader.vertexShader.replace(
       '#include <color_vertex>',
       `#include <color_vertex>
@@ -148,7 +213,7 @@ const solidMaterial = (cinematic = false) => {
         }`,
     );
   };
-  material.customProgramCacheKey = () => 'toy';
+  material.customProgramCacheKey = () => (cinematic ? 'toy-cinematic' : 'toy');
   return material;
 };
 
@@ -213,9 +278,15 @@ export class Ambience {
     const key = `${kind} ${model}`;
     let shape = this.shapes.get(key);
     if (!shape) {
-      const { models, look = 'solid' } = TOYS[kind];
+      const { models, look = 'solid', surface = 'plastic' } = TOYS[kind];
       this.shapes.set(key, (shape = models[model]()));
-      if (look === 'solid') bakeOcclusion([shape], occlusionDirections() / 2);
+      if (look === 'solid') {
+        bakeOcclusion([shape], occlusionDirections() / 2);
+        // Todos os objetos usam o mesmo programa: o material vai na malha.
+        const matter = SURFACES.indexOf(surface);
+        const { array } = shape.getAttribute('matter');
+        array.forEach((own, index) => (array[index] = own < 0 ? matter : own));
+      }
     }
     return shape;
   }

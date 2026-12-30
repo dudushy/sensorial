@@ -3,7 +3,7 @@ import type { Graphics } from '../settings/graphics';
 import { economyMaterial } from './economy';
 import { Markings, blushColor } from './markings';
 import { SKIN_NOISE } from './noise';
-import { SURFACES, SURFACE_LOOK, Surface, surfaceUniforms } from './surfaces';
+import { SURFACES, SURFACE_LOOK, SURFACE_SHADER, Surface, surfaceUniforms } from './surfaces';
 
 /** Pintinhas espalhadas: `cell` é a distância média entre elas, nas unidades do personagem. */
 interface Spots {
@@ -45,34 +45,21 @@ export const FOLIAGE: Skin = {
 
 const VERTEX = `
 varying vec3 vSkin;
-varying vec3 vSkinNormal;
 `;
 
-/**
- * Mapas aplicados pelos três lados da peça, sem precisar de coordenadas na malha. Cada
- * lado entra com o peso da direção em que a casca olha.
- */
-const SURFACE_MAPS = `
-#define CINEMATIC
-precision highp sampler2DArray;
+const CINEMATIC_VERTEX = `
+attribute float matter;
 varying vec3 vSkinNormal;
-uniform sampler2DArray uSurfaces;
-uniform float uSurfaceFade;
-/** Camada, repetições por unidade, relevo e claro e escuro. */
-uniform vec4 uSurface;
+flat varying float vMatter;
+`;
 
-vec4 surfaceMap(vec3 p, out vec3 bump) {
-  vec3 weight = pow(abs(normalize(vSkinNormal)), vec3(5.0));
-  weight /= weight.x + weight.y + weight.z;
-  vec3 at = p * uSurface.y;
-  vec4 x = texture(uSurfaces, vec3(at.zy, uSurface.x));
-  vec4 y = texture(uSurfaces, vec3(at.xz + 0.37, uSurface.x));
-  vec4 z = texture(uSurfaces, vec3(at.xy + 0.71, uSurface.x));
-  bump = vec3(0.0, x.yx * 2.0 - 1.0) * weight.x
-    + vec3(y.x * 2.0 - 1.0, 0.0, y.y * 2.0 - 1.0) * weight.y
-    + vec3(z.xy * 2.0 - 1.0, 0.0) * weight.z;
-  return x * weight.x + y * weight.y + z * weight.z;
-}
+const CINEMATIC_FRAGMENT = `
+#define CINEMATIC
+varying vec3 vSkinNormal;
+/** Material da peça; menor que zero é o do personagem, em \`uSurface\`. */
+flat varying float vMatter;
+uniform float uSurface;
+${SURFACE_SHADER}
 `;
 
 const FRAGMENT = `
@@ -168,19 +155,23 @@ vec3 skinColor(vec3 color) {
     color *= 1.0 + mask * (0.22 - 0.3 * drop.y);
   }
   #ifdef CINEMATIC
-  // Microrrelevo e variação fina de cor: nada na natureza é liso de perto.
-  vec3 fine = vec3(skinNoise(s / 1.7), skinNoise(s / 1.7 + 7.0), skinNoise(s / 1.7 + 13.0)) - 0.5;
-  vec3 broad = vec3(skinNoise(s / 8.0), skinNoise(s / 8.0 + 7.0), skinNoise(s / 8.0 + 13.0)) - 0.5;
-  skinRelief += fine * 0.2 * skinFade(1.7) * (1.0 - uSurfaceFade * 0.7) + broad * 0.09;
-  skinWear = skinNoise(s / 11.0 + 3.0);
+  if (uSurfaceFade < 1.0) {
+    // Enquanto os mapas não chegam, microrrelevo calculado: nada na natureza é liso de perto.
+    vec3 fine = vec3(skinNoise(s / 1.7), skinNoise(s / 1.7 + 7.0), skinNoise(s / 1.7 + 13.0)) - 0.5;
+    skinRelief += fine * 0.2 * skinFade(1.7) * (1.0 - uSurfaceFade);
+  }
+  float broad = skinNoise(s / 24.0 + 3.0);
+  skinWear = broad;
   if (uSurfaceFade > 0.0) {
     vec3 bump;
-    vec4 map = surfaceMap(p + uVary.x, bump);
-    skinRelief += bump * uSurface.z * uSurfaceFade;
+    int kind = int((vMatter < -0.5 ? uSurface : vMatter) + 0.5);
+    vec3 at = SURFACE_LOOK[kind].w > 0.5 ? p + vec3(0.0, uVary.x, 0.0) : s;
+    vec4 map = surfaceMap(at, normalize(vSkinNormal), kind, bump);
+    skinRelief += bump * uSurfaceFade;
     skinWear = mix(skinWear, map.z * 0.8 + skinWear * 0.2, uSurfaceFade);
-    color *= 1.0 + (map.w - 0.5) * 2.0 * uSurface.w * uSurfaceFade;
+    float tone = (map.w - 0.5) * 2.0 + (broad - 0.5) * 0.35;
+    color = surfaceTint(color, tone * SURFACE_LOOK[kind].z * uSurfaceFade);
   }
-  color *= 1.0 + fine.x * 0.09 * skinFade(1.7) + (skinWear - 0.5) * 0.12;
   #endif
   // Giro de matiz em torno do eixo dos cinzas (fórmula de Rodrigues).
   vec3 gray = vec3(0.57735);
@@ -191,7 +182,11 @@ vec3 skinColor(vec3 color) {
 `;
 
 /** Peças de cor fixa de doces, instrumentos e brinquedos. */
-export const TRIM: Skin = { ...FOLIAGE, surface: 'plastic' };
+export const trimSkin = (surface: Surface = 'plastic'): Skin => ({
+  ...FOLIAGE,
+  surface,
+  roughness: SURFACE_LOOK[surface].roughness,
+});
 
 /** `clearcoat` é o verniz com reflexos nítidos; `economy`, a versão para TV. */
 export type SkinGraphics = Pick<Graphics, 'clearcoat' | 'economy' | 'cinematic'>;
@@ -255,8 +250,7 @@ export function skinMaterial(
     : new MeshStandardMaterial(base);
   const cinematic = !!graphics?.cinematic;
   const { surface = 'plastic' } = skin;
-  const [size, relief, shade] = SURFACE_LOOK[surface];
-  const uSurface = { value: [SURFACES.indexOf(surface), 1 / size, relief, shade] };
+  const uSurface = { value: SURFACES.indexOf(surface) };
   if (cinematic && surface === 'metal') {
     material.metalness = 0.85;
     material.roughness = Math.max(0.2, skin.roughness);
@@ -266,15 +260,20 @@ export function skinMaterial(
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms, cinematic ? { ...surfaceUniforms, uSurface } : {});
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${VERTEX}`)
+      .replace(
+        '#include <common>',
+        `#include <common>\n${VERTEX}${cinematic ? CINEMATIC_VERTEX : ''}`,
+      )
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvSkin = position;\nvSkinNormal = normal;',
+        `#include <begin_vertex>
+        vSkin = position;
+        ${cinematic ? 'vSkinNormal = normal; vMatter = matter;' : ''}`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        `#include <common>\n${cinematic ? SURFACE_MAPS : ''}\n${FRAGMENT}`,
+        `#include <common>\n${cinematic ? CINEMATIC_FRAGMENT : ''}\n${FRAGMENT}`,
       )
       .replace(
         '#include <color_fragment>',
@@ -290,7 +289,27 @@ export function skinMaterial(
       )
       .replace(
         '#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor * (0.75 + 0.5 * skinWear), 0.06, skinGloss);',
+        `#include <roughnessmap_fragment>
+        #ifdef CINEMATIC
+        vec4 feel = SURFACE_FEEL[int(max(vMatter, 0.0) + 0.5)];
+        bool ownMatter = vMatter > -0.5;
+        if (ownMatter) roughnessFactor = feel.x;
+        #endif
+        roughnessFactor = mix(roughnessFactor * (0.75 + 0.5 * skinWear), 0.06, skinGloss);`,
+      )
+      .replace(
+        '#include <metalnessmap_fragment>',
+        `#include <metalnessmap_fragment>
+        #ifdef CINEMATIC
+        if (ownMatter) metalnessFactor = feel.y * 0.85;
+        #endif`,
+      )
+      .replace(
+        '#include <lights_physical_fragment>',
+        `#include <lights_physical_fragment>
+        #if defined(CINEMATIC) && defined(USE_CLEARCOAT)
+        if (ownMatter) material.clearcoat = feel.z;
+        #endif`,
       )
       .replace(
         '#include <normal_fragment_maps>',

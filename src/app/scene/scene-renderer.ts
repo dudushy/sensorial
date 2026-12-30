@@ -17,6 +17,7 @@ import { Ambience } from './ambience';
 import { Choreographer, Performer } from './choreographer';
 import { Expression } from './faces';
 import { clearAccessories } from './accessories';
+import { nearestFirst } from './depth';
 import { CHARACTERS } from './cast';
 import {
   CharacterModel,
@@ -155,6 +156,7 @@ export class SceneRenderer {
       powerPreference: 'high-performance',
     });
     renderer.setClearColor('#000000');
+    renderer.setOpaqueSort(nearestFirst);
     renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
       const logs = [vertex, fragment].map((shader) => gl.getShaderInfoLog(shader));
       const reason = [...logs, gl.getProgramInfoLog(program)].filter(Boolean).join(' ');

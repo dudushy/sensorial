@@ -1,6 +1,7 @@
 import { BufferGeometry, CatmullRomCurve3, Color, Shape, Vector2, Vector3 } from 'three';
-import { Point, ball, blob, leaf, mix, slab, step } from './geometry';
+import { Point, ball, blob, leaf, made, mix, slab, step } from './geometry';
 import { Skin } from './skin';
+import type { Surface } from './surfaces';
 
 /** Onde fica o rosto, visto de frente. `y` cresce para cima. */
 export interface Face {
@@ -23,6 +24,8 @@ export interface Character {
   clip: [number, number];
   /** Textura da parte que muda de cor. */
   skin: Skin;
+  /** Do que é feito o resto, quando a peça não diz. Sem isto, folha ou plástico. */
+  trim?: Surface;
   /** Sem marquinhas nem orvalho: doce, instrumento e brinquedo não amadurecem. */
   clean?: boolean;
   /** Parte que muda de cor com `hues`, onde fica o rosto. */
@@ -88,6 +91,8 @@ interface Cut {
   flesh: (ratio: number, x: number, y: number) => Color;
   /** Onde a polpa acaba e a casca aparece. */
   rim?: number;
+  /** Material da casca; o da polpa é o do personagem. */
+  rind?: Surface;
   /** Largura em cada altura, para o que não é oval. */
   neck?: (y: number) => number;
 }
@@ -99,18 +104,29 @@ export const halved = ({
   peel,
   flesh,
   rim = 0.92,
+  rind = 'wax',
   neck = () => 1,
-}: Cut): BufferGeometry =>
-  blob(
-    ({ x, y, z }) => [x * width * neck(y), y * height, min(z * depth * neck(y), front)],
-    ({ x, y, z }, direction) => {
-      const ratio = hypot(x / (width * neck(direction.y)), y / height);
-      return z < front - 0.5 || ratio > rim
-        ? mix(peel[0], peel[1], (z + depth) / (depth + front))
-        : flesh(ratio / rim, x, y);
-    },
-    40,
+}: Cut): BufferGeometry => {
+  const peeled = (
+    { x, y, z }: Vector3,
+    ratio = hypot(x / (width * neck(y / height)), y / height),
+  ) => z < front - 0.5 || ratio > rim;
+  return made(
+    rind,
+    blob(
+      ({ x, y, z }) => [x * width * neck(y), y * height, min(z * depth * neck(y), front)],
+      (point) => {
+        const { x, y, z } = point;
+        const ratio = hypot(x / (width * neck(y / height)), y / height);
+        return peeled(point, ratio)
+          ? mix(peel[0], peel[1], (z + depth) / (depth + front))
+          : flesh(ratio / rim, x, y);
+      },
+      40,
+    ),
+    peeled,
   );
+};
 
 /** Gomos de fruta cítrica, em volta do centro. */
 export const segments = (

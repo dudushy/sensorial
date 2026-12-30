@@ -5,6 +5,7 @@ import {
   Color,
   ConeGeometry,
   ExtrudeGeometry,
+  Float32BufferAttribute,
   IcosahedronGeometry,
   LatheGeometry,
   Shape,
@@ -16,6 +17,7 @@ import {
   Vector3,
 } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { SURFACES, Surface } from './surfaces';
 
 /**
  * Peças para montar os personagens. Todas as malhas são indexadas, sem textura e com a cor
@@ -33,7 +35,7 @@ export function setDetail(level: number): void {
 
 export const detailOf = (): number => detailLevel;
 
-const lod = (count: number, least: number): number =>
+export const lod = (count: number, least: number): number =>
   Math.min(
     Math.ceil(count * Math.max(1, detailLevel)),
     Math.max(least, Math.round(count * detailLevel)),
@@ -47,6 +49,54 @@ export const step = (from: number, to: number, value: number): number => {
 
 export const mix = (from: string, to: string, ratio: number): Color =>
   new Color(from).lerp(new Color(to), Math.min(1, Math.max(0, ratio)));
+
+/** Peça sem material próprio: usa o do personagem. */
+const NO_MATTER = -1;
+
+const paints = (surface: Surface, ...colors: string[]): [string, Surface][] =>
+  colors.map((color) => [color, surface]);
+
+/** Tintas de uso único, que já dizem do que a peça é feita. As outras usam `made`. */
+const PAINT_MATTER = new Map<string, Surface>([
+  ...paints('stem', '#9a6238', '#5a3517'),
+  ...paints('husk', '#38200f'),
+  // Sementes, gergelim e cereja.
+  ...paints('wax', '#3d0d1e', '#2b1d33', '#2a2220', '#1f2b0c', '#6b3a1c', '#5a3418'),
+  ...paints('wax', '#ffd95a', '#fff1c9', '#e01f3d'),
+  // Aço, ouro, latão e alumínio.
+  ...paints('metal', '#dfe6f2', '#d9dde6', '#8a94a8', '#5a6275'),
+  ...paints('metal', '#ffc63d', '#ffc93c', '#f0b429', '#ffe58a', '#b8740f', '#d98f12'),
+  // Massas assadas e fritas.
+  ...paints('crust', '#d99243', '#c47d35', '#d9964c', '#ffd257', '#f5b93a', '#e8a838', '#c98237'),
+  ...paints('crumb', '#fff6d9', '#fffdf2', '#ffe08a', '#fff0cf'),
+  ...paints('meat', '#c8322b', '#6b3a1f', '#c8472f', '#8a4a26'),
+  ...paints('leaf', '#6cc644', '#5fae3a', '#4fae3a', '#1d3b2f'),
+  ...paints('flesh', '#e8412f'),
+  ...paints('chocolate', '#3a1d10', '#4a2512', '#5c2f18', '#7a4224', '#3a1a0c'),
+  ...paints('wood', '#e6bd80', '#5c3018', '#7a4222', '#7a3f1a', '#a8622a'),
+  // Queijo, manteiga, cobertura e arroz.
+  ...paints('cream', '#ffd766', '#ffc42e', '#e09a1c', '#ff8fb8', '#fff6e8', '#fff0a0', '#fffdf6'),
+  // Borracha, gomos de bola e pele de tambor.
+  ...paints('leather', '#2f3340', '#2a2d3a', '#3a2016', '#fff6e0', '#fff0d0'),
+]);
+
+/** Diz do que a peça é feita. Só aparece no nível que usa mapas de textura. */
+export function made(
+  surface: Surface,
+  geometry: BufferGeometry,
+  /** Sem isto, a peça toda. */
+  where: (position: Vector3) => boolean = () => true,
+): BufferGeometry {
+  const position = geometry.getAttribute('position');
+  const matter = geometry.getAttribute('matter');
+  const point = new Vector3();
+  for (let index = 0; index < position.count; index++) {
+    if (where(point.fromBufferAttribute(position, index))) {
+      matter.setX(index, SURFACES.indexOf(surface));
+    }
+  }
+  return geometry;
+}
 
 export function finish(
   geometry: BufferGeometry,
@@ -66,6 +116,12 @@ export function finish(
     color.toArray(colors, index * 3);
   }
   result.setAttribute('color', new BufferAttribute(colors, 3));
+  const surface = typeof paint === 'string' ? PAINT_MATTER.get(paint) : undefined;
+  const matter = surface ? SURFACES.indexOf(surface) : NO_MATTER;
+  result.setAttribute(
+    'matter',
+    new BufferAttribute(new Float32Array(position.count).fill(matter), 1),
+  );
   return result;
 }
 
@@ -115,17 +171,50 @@ export function ball(
   return finish(geometry, paint);
 }
 
+/** Tubo que segue os pontos, sempre fechado: as pontas são meias esferas emendadas nele. */
 export function tube(points: Point[], radius: number, paint: Paint, segments = 14): BufferGeometry {
   const curve = new CatmullRomCurve3(points.map((point) => new Vector3(...point)));
-  const geometry = new TubeGeometry(curve, lod(segments, 3), radius, lod(10, 5), false);
-  // Na malha mais leve, as pontas ficam abertas: são finas demais para notar.
-  if (detailLevel < 0.5) return finish(geometry, paint);
-  // Pontas arredondadas.
-  return join(
-    finish(geometry, paint),
-    ball(points[0], radius, paint, 10),
-    ball(points[points.length - 1], radius, paint, 10),
-  );
+  const [along, sides] = [lod(segments, 3), lod(10, 5)];
+  const geometry = new TubeGeometry(curve, along, radius, sides, false);
+  const position = geometry.getAttribute('position');
+  const positions = Array.from(position.array);
+  const normals = Array.from(geometry.getAttribute('normal').array);
+  const indices = Array.from(geometry.index?.array ?? []);
+  const rings = detailLevel < 0.5 ? 1 : 3;
+  const [spoke, tip] = [new Vector3(), new Vector3()];
+
+  for (const end of [0, 1]) {
+    const center = curve.getPointAt(end);
+    const outward = curve.getTangentAt(end).multiplyScalar(end ? 1 : -1);
+    const edge = end * along * (sides + 1);
+    let previous = edge;
+    for (let ring = 1; ring <= rings; ring++) {
+      const angle = (ring / rings) * (Math.PI / 2);
+      const start = positions.length / 3;
+      for (let side = 0; side <= sides; side++) {
+        spoke
+          .fromBufferAttribute(position, edge + side)
+          .sub(center)
+          .divideScalar(radius);
+        tip.copy(spoke).multiplyScalar(Math.cos(angle)).addScaledVector(outward, Math.sin(angle));
+        normals.push(tip.x, tip.y, tip.z);
+        tip.multiplyScalar(radius).add(center);
+        positions.push(tip.x, tip.y, tip.z);
+      }
+      for (let side = 0; side < sides; side++) {
+        const [a, b, c, d] = [previous + side, previous + side + 1, start + side, start + side + 1];
+        // Na última volta, todos os pontos são a ponta: um triângulo por lado basta.
+        const faces = ring < rings ? [a, c, b, b, c, d] : [a, c, b];
+        indices.push(...(end ? faces : faces.reverse()));
+      }
+      previous = start;
+    }
+  }
+  const closed = new BufferGeometry();
+  closed.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  closed.setAttribute('normal', new Float32BufferAttribute(normals, 3));
+  closed.setIndex(indices);
+  return finish(closed, paint);
 }
 
 const { exp } = Math;
@@ -137,8 +226,10 @@ export function leaf(
   around: number,
   up: number,
   length: number,
-  paint: Paint = (position) => mix('#1f9a3c', '#8be04e', (position.y - base[1]) / length + 0.45),
+  tint?: Paint,
 ): BufferGeometry {
+  const paint: Paint =
+    tint ?? ((position) => mix('#1f9a3c', '#8be04e', (position.y - base[1]) / length + 0.45));
   const geometry = new SphereGeometry(1, lod(24, 10), lod(12, 6));
   geometry.scale(length / 2, length * 0.07, length * 0.21);
   geometry.translate(length / 2, 0, 0);
@@ -157,10 +248,11 @@ export function leaf(
   geometry.rotateY(around);
   geometry.translate(...base);
   let vertex = 0;
-  return finish(geometry, (point, direction) => {
+  const blade = finish(geometry, (point, direction) => {
     const color = typeof paint === 'string' ? new Color(paint) : paint(point, direction);
     return color.lerp(VEIN, veins[vertex++] * 0.45);
   });
+  return tint ? blade : made('leaf', blade);
 }
 
 /** Cone achatado apontando para `direction`: escamas, coroas e chapéus. */
@@ -206,7 +298,35 @@ export function slab(
   return finish(geometry, paint);
 }
 
-/** Peça torneada em volta do eixo vertical. `profile` tem raio e altura, de baixo para cima. */
+/** Seis vezes o volume da malha: negativo quando ela está do avesso. */
+function signedVolume(geometry: BufferGeometry): number {
+  const { array } = geometry.getAttribute('position');
+  const faces = geometry.index?.array ?? [];
+  let volume = 0;
+  for (let face = 0; face < faces.length; face += 3) {
+    const [a, b, c] = [faces[face] * 3, faces[face + 1] * 3, faces[face + 2] * 3];
+    volume +=
+      array[a] * (array[b + 1] * array[c + 2] - array[b + 2] * array[c + 1]) +
+      array[a + 1] * (array[b + 2] * array[c] - array[b] * array[c + 2]) +
+      array[a + 2] * (array[b] * array[c + 1] - array[b + 1] * array[c]);
+  }
+  return volume;
+}
+
+/** Vira a malha para fora. */
+function flip(geometry: BufferGeometry): void {
+  const faces = geometry.index?.array ?? [];
+  for (let face = 0; face < faces.length; face += 3) {
+    [faces[face], faces[face + 1]] = [faces[face + 1], faces[face]];
+  }
+  const normals = geometry.getAttribute('normal').array;
+  for (let index = 0; index < normals.length; index++) normals[index] *= -1;
+}
+
+/**
+ * Peça torneada em volta do eixo vertical. `profile` tem raio e altura, em qualquer sentido.
+ * Boca e fundo abertos ganham tampa plana: nenhuma peça mostra o lado de dentro.
+ */
 export function lathe(
   profile: [radius: number, y: number][],
   paint: Paint,
@@ -218,7 +338,21 @@ export function lathe(
         .getPoints(lod(points.length * 5, points.length * 2))
         .map(({ x, y }) => new Vector2(Math.max(0, x), y))
     : points;
-  return finish(new LatheGeometry(outline, lod(sides, 14)), paint);
+  const around = lod(sides, 14);
+  const parts = [new LatheGeometry(outline, around)];
+  const [first, last] = [outline[0], outline[outline.length - 1]];
+  // Perfil que volta ao começo é uma argola, já fechada.
+  if (first.distanceTo(last) > 0.01) {
+    for (const [rim, lid] of [
+      [first, [new Vector2(0, first.y), first]],
+      [last, [last, new Vector2(0, last.y)]],
+    ] as const) {
+      if (rim.x > 0.01) parts.push(new LatheGeometry([...lid], around));
+    }
+  }
+  const solid = parts.length > 1 ? join(...parts) : parts[0];
+  if (signedVolume(solid) < 0) flip(solid);
+  return finish(solid, paint);
 }
 
 /** Argola de frente para a tela. */

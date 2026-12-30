@@ -9,6 +9,7 @@ import {
   join,
   lathe,
   leaf,
+  made,
   mix,
   slab,
   spread,
@@ -42,6 +43,7 @@ export const FOODS: Character[] = [
     clip: [54, 40],
     skin: { surface: 'cream', roughness: 0.28, mottle: { scale: 13, strength: 0.2 } },
     clean: true,
+    trim: 'cream',
     body: () =>
       slab(
         mirrored([
@@ -111,6 +113,17 @@ export const FOODS: Character[] = [
       ),
     detail: () =>
       join(
+        // Miolo, para não haver vão entre as camadas.
+        lathe(
+          [
+            [0, -56],
+            [76, -56],
+            [76, 14],
+            [0, 14],
+          ],
+          '#6b3a1f',
+          { smooth: false },
+        ),
         lathe(
           [
             [0, -48],
@@ -121,13 +134,16 @@ export const FOODS: Character[] = [
           ],
           '#6b3a1f',
         ),
-        blob(
-          ({ x, y, z }) => {
-            const wave = sin(atan2(x, z) * 11) * 6 * hypot(x, z);
-            return [x * 97, y * 5 + 4 + wave, z * 93];
-          },
-          () => mix('#6cc644', '#6cc644', 0),
-          22,
+        made(
+          'leaf',
+          blob(
+            ({ x, y, z }) => {
+              const wave = sin(atan2(x, z) * 11) * 6 * hypot(x, z);
+              return [x * 97, y * 5 + 4 + wave, z * 93];
+            },
+            () => mix('#6cc644', '#6cc644', 0),
+            22,
+          ),
         ),
         box([128, 7, 128], '#ffc42e', 3)
           .rotateY(PI / 4)
@@ -194,6 +210,7 @@ export const FOODS: Character[] = [
     body: () =>
       join(
         halved({
+          rind: 'cream',
           size: [78, 94, 66],
           front: 14,
           peel: ['#e6e4ef', '#ffffff'],
@@ -520,7 +537,7 @@ export const FOODS: Character[] = [
     hues: [0, 45, 200, 270],
     faces: [{ x: 0, y: -40, scale: 0.86 }],
     clip: [50, 0],
-    skin: { roughness: 0.34 },
+    skin: { surface: 'paper', roughness: 0.34 },
     clean: true,
     body: () =>
       slab(
@@ -557,7 +574,7 @@ export const FOODS: Character[] = [
     hues: [0, 200, 130],
     faces: [{ x: 0, y: -36, scale: 0.86 }],
     clip: [48, 4],
-    skin: { surface: 'cream', roughness: 0.4 },
+    skin: { surface: 'paper', roughness: 0.4 },
     clean: true,
     body: () =>
       lathe(

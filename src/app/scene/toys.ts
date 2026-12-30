@@ -15,6 +15,7 @@ import {
   torus,
   tube,
 } from './geometry';
+import type { Surface } from './surfaces';
 
 /** Como o objeto se move: atravessa a tela ou aparece e some no lugar. */
 type Motion = 'fall' | 'rise' | 'cross' | 'twinkle' | 'hover';
@@ -33,6 +34,8 @@ export interface Toy {
   /** Multiplica o tempo de travessia. */
   slow?: number;
   lightness?: number;
+  /** Do que é feito, para os mapas de textura. Sem isto, plástico. */
+  surface?: Surface;
   /** Sem `look`, é um sólido iluminado; `glow` é um ponto de luz. */
   look?: 'bubble' | 'glow';
   /** Modelos diferentes do mesmo tipo; cada objeto sorteia um. */
@@ -71,7 +74,7 @@ const LEAVES: Build[] = [
   // Folha de bordo, de cinco pontas.
   () =>
     join(
-      thin(
+      slab(
         mirrored([
           [0.1, -0.55],
           [0.62, -0.6],
@@ -83,6 +86,8 @@ const LEAVES: Build[] = [
           [0.04, 1],
         ]),
         0.16,
+        WHITE,
+        0.03,
       ),
       line(
         [
@@ -602,15 +607,19 @@ const NOTES: Build[] = [
 
 const SPARKLES: Build[] = [
   () =>
-    thin(
+    slab(
       polar((angle) => fourPoints(angle, 0.48)),
       0.22,
+      WHITE,
+      0.02,
     ),
   // Oito raios, os longos e os curtos.
   () =>
-    thin(
+    slab(
       polar((angle) => max(fourPoints(angle, 0.44), 0.66 * fourPoints(angle + PI / 4, 0.44)), 80),
       0.2,
+      WHITE,
+      0.015,
     ),
   // Um grande e dois pequenos.
   () =>
@@ -763,13 +772,17 @@ const CLOUDS: Build[] = [
       ]),
       ball([0, -0.42, 0], [0.88, 0.2, 0.32], cloudPaint),
     ),
-  // Fininha, em camadas de vento.
+  // Clássica de desenho: base reta e gomos que sobem até um lado e descem.
   () =>
     join(
-      ball([-0.16, 0.26, 0], [0.66, 0.15, 0.22], cloudPaint),
-      ball([0.2, 0, 0], [0.92, 0.18, 0.26], cloudPaint),
-      ball([-0.24, -0.26, 0], [0.6, 0.13, 0.2], cloudPaint),
-      ball([0.14, 0.16, 0], [0.3, 0.26, 0.24], cloudPaint),
+      ...puffs([
+        [-0.74, -0.18, 0.25],
+        [-0.4, 0.04, 0.36],
+        [0.12, 0.24, 0.5],
+        [0.56, -0.02, 0.34],
+        [0.84, -0.2, 0.22],
+      ]),
+      ball([0.04, -0.26, 0], [0.86, 0.17, 0.3], cloudPaint),
     ),
   // De chuva, com gotinhas.
   () =>
@@ -781,7 +794,7 @@ const CLOUDS: Build[] = [
       ]),
       ball([0, 0.12, 0], [0.72, 0.18, 0.3], cloudPaint),
       ...[-0.42, 0, 0.42].map((x, index) =>
-        ball([x, -0.42 - (index % 2) * 0.3, 0], [0.09, 0.16, 0.09], '#7fc8ff', 10),
+        ball([x, -0.42 - (index % 2) * 0.3, 0], [0.09, 0.16, 0.09], '#e4f4ff', 10),
       ),
     ),
 ];
@@ -808,13 +821,17 @@ const PLANETS: Build[] = [
         [0.42, -0.42, 0.62, 0.1],
       ].map(([x, y, z, radius]) => ball([x, y, z], [radius, radius, 0.05], '#a9a9a9', 14)),
     ),
-  // Lua crescente.
-  () => {
-    const moon = new Shape();
-    moon.absarc(0, 0, 0.95, 0.9, PI * 2 - 0.9, false);
-    moon.absarc(0.5, 0, 0.75, PI * 2 - 1.45, 1.45, true);
-    return slab(moon, 0.4, WHITE, 0.03);
-  },
+  // Lua crescente, gordinha e de pontas macias.
+  () =>
+    blob(
+      ({ x, y, z }) => {
+        const angle = PI - x * 1.95;
+        const reach = 0.62 + y * 0.3;
+        return [cos(angle) * reach + 0.12, sin(angle) * reach, z * 0.24];
+      },
+      WHITE,
+      16,
+    ),
   // Planetinha com duas luas.
   () =>
     join(
@@ -973,10 +990,10 @@ const FLYERS: Build[] = [
 ];
 
 const TOY_CATALOG = {
-  leaf: { motion: 'fall', size: 0.022, models: LEAVES },
-  petal: { motion: 'fall', size: 0.015, slow: 1.2, models: PETALS },
-  confetti: { motion: 'fall', size: 0.009, models: CONFETTI },
-  streamer: { motion: 'fall', size: 0.026, models: STREAMERS },
+  leaf: { motion: 'fall', surface: 'leaf', size: 0.022, models: LEAVES },
+  petal: { motion: 'fall', surface: 'velvet', size: 0.015, slow: 1.2, models: PETALS },
+  confetti: { motion: 'fall', surface: 'paper', size: 0.009, models: CONFETTI },
+  streamer: { motion: 'fall', surface: 'paper', size: 0.026, models: STREAMERS },
   snowflake: {
     motion: 'fall',
     size: 0.02,
@@ -985,8 +1002,8 @@ const TOY_CATALOG = {
     lightness: 0.8,
     models: SNOWFLAKES,
   },
-  flower: { motion: 'fall', size: 0.022, slow: 1.1, models: FLOWERS },
-  candy: { motion: 'fall', size: 0.022, models: CANDIES },
+  flower: { motion: 'fall', surface: 'velvet', size: 0.022, slow: 1.1, models: FLOWERS },
+  candy: { motion: 'fall', surface: 'wax', size: 0.022, models: CANDIES },
   star: { motion: 'twinkle', size: 0.018, flat: true, models: STARS },
   bubble: { motion: 'rise', size: 0.03, look: 'bubble', lightness: 0.7, models: BUBBLES },
   heart: { motion: 'rise', size: 0.02, upright: true, models: HEARTS },
@@ -1000,12 +1017,34 @@ const TOY_CATALOG = {
     models: [() => new PlaneGeometry(2, 2)],
   },
   sparkle: { motion: 'twinkle', size: 0.016, flat: true, lightness: 0.78, models: SPARKLES },
-  butterfly: { motion: 'hover', size: 0.03, upright: true, flap: 3.4, models: BUTTERFLIES },
-  cloud: { motion: 'cross', size: 0.052, upright: true, slow: 1.6, lightness: 0.8, models: CLOUDS },
-  planet: { motion: 'hover', size: 0.026, upright: true, models: PLANETS },
-  mushroom: { motion: 'fall', size: 0.022, upright: true, slow: 1.2, models: MUSHROOMS },
-  windmill: { motion: 'cross', size: 0.026, flat: true, models: WINDMILLS },
-  flyer: { motion: 'cross', size: 0.032, upright: true, models: FLYERS },
+  butterfly: {
+    motion: 'hover',
+    surface: 'velvet',
+    size: 0.03,
+    upright: true,
+    flap: 3.4,
+    models: BUTTERFLIES,
+  },
+  cloud: {
+    motion: 'cross',
+    surface: 'plush',
+    size: 0.052,
+    upright: true,
+    slow: 1.6,
+    lightness: 0.8,
+    models: CLOUDS,
+  },
+  planet: { motion: 'hover', surface: 'rough', size: 0.026, upright: true, models: PLANETS },
+  mushroom: {
+    motion: 'fall',
+    surface: 'velvet',
+    size: 0.022,
+    upright: true,
+    slow: 1.2,
+    models: MUSHROOMS,
+  },
+  windmill: { motion: 'cross', surface: 'paper', size: 0.026, flat: true, models: WINDMILLS },
+  flyer: { motion: 'cross', surface: 'paper', size: 0.032, upright: true, models: FLYERS },
 } satisfies Record<string, Toy>;
 
 export type ToyKind = keyof typeof TOY_CATALOG;

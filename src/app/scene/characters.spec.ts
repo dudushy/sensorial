@@ -140,8 +140,8 @@ describe('malhas dos personagens', () => {
 });
 
 describe('elenco', () => {
-  it('tem frutas, legumes, doces, comidas, instrumentos e brinquedos, com nomes únicos', () => {
-    expect(new Set(FAMILIES.map(({ category }) => category)).size).toBe(6);
+  it('tem frutas, legumes, doces, comidas, instrumentos, brinquedos e animais, com nomes únicos', () => {
+    expect(new Set(FAMILIES.map(({ category }) => category)).size).toBe(7);
     expect(new Set(CHARACTERS.map(({ name }) => name)).size).toBe(CHARACTERS.length);
     expect(FAMILIES.flatMap(({ members }) => members).length).toBe(CHARACTERS.length);
   });

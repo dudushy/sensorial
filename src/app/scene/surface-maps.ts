@@ -149,6 +149,85 @@ vec3 surface(vec2 uv) {
       0.5 * (1.0 - smoothstep(0.0, 0.12, net.y - net.x)));
     look = vec3((1.0 - net.x) * 0.3 - vein * 0.35, 0.4 + vein * 0.2 + soft * 0.15,
       0.44 + vein * 0.24 + (soft - 0.5) * 0.35);
+  } else if (uKind == 14) {
+    // Maçã: riscos finos do cabinho à base, pontinhos claros e manchas de sol.
+    float stripe = noise(uv, vec2(52.0, 2.0)) * 0.6 + noise(uv, vec2(130.0, 4.0)) * 0.4;
+    vec3 c = cells(uv, vec2(21.0));
+    float speck = (1.0 - smoothstep(0.05, 0.13, c.x)) * step(0.4, c.z);
+    look = vec3(soft * 0.4 + speck * 0.25 + stripe * 0.12, 0.35 + soft * 0.35 + speck * 0.3,
+      0.46 + (stripe - 0.5) * 0.75 + speck * 0.4 + (soft - 0.5) * 0.45);
+  } else if (uKind == 15) {
+    // Fibra de coco: fios compridos, soltos e embaraçados.
+    vec2 bent = uv + vec2(fbm(uv, vec2(6.0)) - 0.5, 0.0) * 0.06;
+    float strand = noise(bent, vec2(120.0, 5.0)) * 0.6 + noise(bent + 0.3, vec2(230.0, 9.0)) * 0.4;
+    float gap = smoothstep(0.35, 0.6, noise(bent, vec2(46.0, 3.0)));
+    look = vec3(strand * 0.9 + gap * 0.35, 0.8,
+      0.02 + strand * 0.42 + gap * 0.2 + (soft - 0.5) * 0.25);
+  } else if (uKind == 16) {
+    // Casca lisa e grossa: manchas irregulares, pintinhas e sulcos rasos.
+    vec3 c = cells(uv + (soft - 0.5) * 0.08, vec2(34.0));
+    float speck = 1.0 - smoothstep(0.08, 0.24, c.x);
+    float cloud = fbm(uv + 0.4, vec2(9.0, 4.0));
+    float ridge = noise(uv, vec2(44.0, 2.0));
+    look = vec3(soft * 0.5 + ridge * 0.2 - speck * 0.12, 0.4 + cloud * 0.4,
+      0.48 + (cloud - 0.5) * 1.1 + (ridge - 0.5) * 0.3 + speck * (c.z - 0.45) * 0.45);
+  } else if (uKind == 17) {
+    // Cabinho: casca de galho, com rachas compridas e nós.
+    float ridge = 1.0 - abs(noise(uv + soft * 0.05, vec2(26.0, 5.0)) * 2.0 - 1.0);
+    float knot = 1.0 - smoothstep(0.05, 0.25, cells(uv, vec2(5.0)).x);
+    look = vec3(ridge * 0.7 + fine * 0.3 + knot * 0.2, 0.7 + fine * 0.2,
+      0.2 + ridge * 0.45 + (fine - 0.5) * 0.3 - knot * 0.15);
+  } else if (uKind == 18) {
+    // Chocolate: ondas do molde, bolhinhas e o esbranquiçado da manteiga de cacau.
+    float swirl = fbm(uv + soft * 0.2, vec2(5.0));
+    float air = holes(uv, 30.0, 0.16);
+    look = vec3(swirl * 0.7 + air * 0.25, 0.3 + swirl * 0.4,
+      0.36 + smoothstep(0.45, 0.8, swirl) * 0.14 + air * 0.08);
+  } else if (uKind == 19) {
+    // Papel: fibras e vincos de quem já foi amassado.
+    float crease = abs(fbm(uv, vec2(5.0)) - 0.5) + abs(fbm(uv + 0.3, vec2(8.0)) - 0.5) * 0.6;
+    float fold = smoothstep(0.0, 0.07, crease);
+    float fiber = noise(uv + soft * 0.03, vec2(90.0, 24.0));
+    look = vec3(fold * 0.4 + soft * 0.8 + fiber * 0.12, 0.7 + fiber * 0.2,
+      0.36 + fold * 0.14 + (fiber - 0.5) * 0.2 + (soft - 0.5) * 0.2);
+  } else if (uKind == 20) {
+    // Carne grelhada: grãos juntos, gordura e pontos tostados.
+    vec3 c = cells(uv + (fine - 0.5) * 0.03, vec2(17.0));
+    float grain = smoothstep(0.0, 0.3, c.y - c.x);
+    float char_ = smoothstep(0.5, 0.68, soft);
+    look = vec3(grain * 0.5 + (1.0 - c.x) * 0.35 + fine * 0.25, 0.35 + fine * 0.4,
+      0.28 + grain * 0.2 + (c.z - 0.5) * 0.35 - char_ * 0.25 + (fine - 0.5) * 0.25);
+  } else if (uKind == 21) {
+    // Penugem: pelinhos curtos sobre manchas suaves.
+    vec2 comb = vec2(noise(uv, vec2(7.0)), noise(uv + 0.6, vec2(7.0))) * 0.08;
+    float hair = noise(uv + comb, vec2(170.0, 60.0));
+    look = vec3(hair * 0.5 + soft * 0.4, 0.8,
+      0.42 + (hair - 0.5) * 0.4 + (soft - 0.5) * 0.9 + (fine - 0.5) * 0.25);
+  } else if (uKind == 22) {
+    // Pelo: fios longos que descem em mechas, com a raiz mais escura.
+    vec2 comb = vec2(fbm(uv, vec2(5.0)) - 0.5, 0.0) * 0.16;
+    vec3 lock = cells(uv + comb, vec2(15.0, 6.0));
+    float hair = noise(uv + comb, vec2(150.0, 9.0)) * 0.6 + noise(uv + comb + 0.4, vec2(250.0, 16.0)) * 0.4;
+    float tuft = 1.0 - smoothstep(0.1, 0.75, lock.x);
+    look = vec3(hair * 0.7 + tuft * 0.45, 0.8,
+      0.16 + hair * 0.42 + tuft * 0.2 + (lock.z - 0.5) * 0.12 + (soft - 0.5) * 0.2);
+  } else if (uKind == 23) {
+    // Escamas: placas grandes e pequenas com sulco fundo.
+    vec3 big = cells(uv, vec2(15.0));
+    float groove = smoothstep(0.02, 0.2, big.y - big.x);
+    look = vec3(groove * 0.8 + (1.0 - big.x) * 0.35 + fine * 0.08, 0.62 - groove * 0.25,
+      0.2 + groove * 0.28 + (big.z - 0.5) * 0.24 + (soft - 0.5) * 0.25);
+  } else if (uKind == 24) {
+    // Penas: camadas que se cobrem, com a haste no meio.
+    vec2 at = uv * vec2(12.0, 16.0);
+    at.x += mod(floor(at.y), 2.0) * 0.5;
+    vec2 f = fract(at);
+    float tip = f.y - 0.42 + 0.9 * (f.x - 0.5) * (f.x - 0.5) * 2.0;
+    float over = smoothstep(-0.02, 0.05, tip);
+    float barb = noise(uv + vec2(0.0, abs(f.x - 0.5) * 0.05), vec2(48.0, 220.0));
+    float shaft = 1.0 - smoothstep(0.0, 0.07, abs(f.x - 0.5));
+    look = vec3(over * 0.5 + f.y * 0.35 + barb * 0.16 + shaft * 0.12, 0.7,
+      0.24 + over * 0.2 + f.y * 0.14 + (barb - 0.5) * 0.3 + shaft * 0.08 + (soft - 0.5) * 0.2);
   } else {
     // Tecido: trama por cima e por baixo.
     vec2 at = uv * 22.0, id = floor(at), f = fract(at) - 0.5;

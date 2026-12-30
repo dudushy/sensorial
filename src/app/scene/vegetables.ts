@@ -242,7 +242,7 @@ export const VEGETABLES: Character[] = [
     faces: [{ x: 0, y: -20, scale: 0.98 }],
     clip: [42, 28],
     skin: {
-      surface: 'wax',
+      surface: 'apple',
       roughness: 0.3,
       streaks: { frequency: 16, strength: 0.6, color: '#a8561c' },
     },
@@ -285,6 +285,7 @@ export const VEGETABLES: Character[] = [
     skin: { surface: 'flesh', roughness: 0.28, mottle: { scale: 22, strength: 0.06 } },
     body: () =>
       halved({
+        rind: 'apple',
         size: [86, 82, 72],
         peel: ['#7a2566', '#b04a94'],
         flesh: (ratio) => mix('#fbf2fb', '#cf86c0', step(0.55, 0.95, sin(ratio * 25))),
@@ -304,7 +305,7 @@ export const VEGETABLES: Character[] = [
     hues: [0, 14],
     faces: [{ x: 0, y: -10, scale: 1 }],
     clip: [50, 36],
-    skin: { surface: 'wax', roughness: 0.38, mottle: { scale: 18, strength: 0.12 } },
+    skin: { surface: 'rind', roughness: 0.38, mottle: { scale: 18, strength: 0.12 } },
     body: () => {
       const rib = ({ x, z }: Vector3) => abs(cos(atan2(x, z) * 5));
       return blob(
@@ -383,7 +384,7 @@ export const VEGETABLES: Character[] = [
     hues: [0, -8],
     faces: [{ x: 0, y: -52, scale: 0.68 }],
     clip: [30, 30],
-    skin: { surface: 'wax', roughness: 0.6, mottle: { scale: 13, strength: 0.18 } },
+    skin: { surface: 'velvet', roughness: 0.6, mottle: { scale: 13, strength: 0.18 } },
     body: () =>
       join(
         lathe(
@@ -474,7 +475,7 @@ export const VEGETABLES: Character[] = [
     hues: [0, -40],
     faces: [{ x: 0, y: -14, scale: 0.9 }],
     clip: [40, 26],
-    skin: { surface: 'wax', roughness: 0.26, mottle: { scale: 26, strength: 0.1 } },
+    skin: { surface: 'rind', roughness: 0.26, mottle: { scale: 26, strength: 0.1 } },
     body: () =>
       lathe(
         [
@@ -540,7 +541,7 @@ export const VEGETABLES: Character[] = [
     faces: [{ x: 0, y: 12, scale: 0.7 }],
     clip: [20, 58],
     skin: {
-      surface: 'wax',
+      surface: 'rind',
       roughness: 0.34,
       streaks: { frequency: 8, strength: 0.45, color: '#9fdc62' },
       pores: { cell: 12, radius: 3.4, depth: -0.7 },
@@ -594,7 +595,7 @@ export const VEGETABLES: Character[] = [
     hues: [0, -20],
     faces: [{ x: 0, y: -12, scale: 0.94 }],
     clip: [42, 28],
-    skin: { surface: 'rough', roughness: 0.36, mottle: { scale: 15, strength: 0.18 } },
+    skin: { surface: 'rind', roughness: 0.36, mottle: { scale: 15, strength: 0.18 } },
     body: () =>
       lathe(
         [
@@ -635,6 +636,7 @@ export const VEGETABLES: Character[] = [
     skin: { surface: 'flesh', roughness: 0.3, mottle: { scale: 18, strength: 0.08 } },
     body: () =>
       halved({
+        rind: 'rind',
         size: [84, 84, 74],
         peel: ['#4f0d30', '#8a1b4e'],
         flesh: (ratio) => mix('#c42f70', '#f07aa8', step(0.2, 0.9, sin(ratio * 20))),
@@ -647,7 +649,7 @@ export const VEGETABLES: Character[] = [
     faces: [{ x: 0, y: -26, scale: 0.92 }],
     clip: [36, 24],
     skin: {
-      surface: 'wax',
+      surface: 'apple',
       roughness: 0.5,
       streaks: { frequency: 9, strength: 0.4, color: '#d9b8e0' },
     },

@@ -17,7 +17,7 @@ import { Character, Face } from './character';
 import { detailOf, frontRelief } from './geometry';
 import { Look } from './looks';
 import { occlusionDirections, occlusionSteps } from './occlusion';
-import { FOLIAGE, SkinGraphics, TRIM, skinMaterial } from './skin';
+import { FOLIAGE, SkinGraphics, skinMaterial, trimSkin } from './skin';
 
 const FACE_CELLS = 28;
 /** Distância entre o rosto e a casca, para os dois não disputarem o mesmo pixel. */
@@ -267,7 +267,10 @@ export class CharacterModel {
     if (parts.detail) {
       this.add(
         parts.detail,
-        skinMaterial(character.clean ? TRIM : FOLIAGE, { graphics, markings }),
+        skinMaterial(character.clean || character.trim ? trimSkin(character.trim) : FOLIAGE, {
+          graphics,
+          markings,
+        }),
         1,
       );
     }

@@ -1,4 +1,5 @@
 import { Random } from '../show/random';
+import { ANIMALS } from './animals';
 import { Character } from './character';
 import { FOODS } from './foods';
 import { FRUITS } from './fruits';
@@ -7,7 +8,7 @@ import { PLAYTHINGS } from './playthings';
 import { SWEETS } from './sweets';
 import { VEGETABLES } from './vegetables';
 
-const CATEGORIES = [FRUITS, VEGETABLES, SWEETS, FOODS, INSTRUMENTS, PLAYTHINGS];
+const CATEGORIES = [FRUITS, VEGETABLES, SWEETS, FOODS, INSTRUMENTS, PLAYTHINGS, ANIMALS];
 
 /** Todo mundo que pode subir ao palco. */
 export const CHARACTERS: Character[] = CATEGORIES.flat();

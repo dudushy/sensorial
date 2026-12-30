@@ -19,3 +19,22 @@ export function sliceDepth(object: Object3D, slot: () => number): void {
 
 /** Volta à profundidade inteira, para as sombras e os efeitos. */
 export const wholeDepth = (renderer: WebGLRenderer): void => renderer.getContext().depthRange(0, 1);
+
+interface Drawable {
+  id: number;
+  groupOrder: number;
+  renderOrder: number;
+  z: number;
+  material: { id: number };
+}
+
+/**
+ * Opacos da frente para trás: com as fatias de profundidade, o que está coberto, parede
+ * inclusive, nem chega a ser calculado. Os transparentes seguem de trás para a frente.
+ */
+export const nearestFirst = (a: Drawable, b: Drawable): number =>
+  b.groupOrder - a.groupOrder ||
+  a.renderOrder - b.renderOrder ||
+  a.material.id - b.material.id ||
+  a.z - b.z ||
+  a.id - b.id;

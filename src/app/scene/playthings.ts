@@ -210,6 +210,7 @@ export const PLAYTHINGS: Character[] = [
     clip: [42, 74],
     skin: PLUSH,
     clean: true,
+    trim: 'plush',
     body: () => {
       const fur = '#b9783f';
       return join(
@@ -234,6 +235,7 @@ export const PLAYTHINGS: Character[] = [
     clip: [42, 42],
     skin: PLUSH,
     clean: true,
+    trim: 'plush',
     body: () => {
       const fur = '#ffe3ea';
       return join(
@@ -259,6 +261,7 @@ export const PLAYTHINGS: Character[] = [
     clip: [30, 66],
     skin: { ...PLUSH, streaks: { frequency: 6, strength: 0.4, color: '#d9701c' } },
     clean: true,
+    trim: 'plush',
     body: () => {
       const fur = '#ffa94d';
       return join(
@@ -276,7 +279,7 @@ export const PLAYTHINGS: Character[] = [
             mix('#ffc4d0', '#ffc4d0', 0),
           ),
         ),
-        ball([0, -58, 16], [30, 28, 32], '#fff6e8', 20),
+        ball([0, -58, 16], [30, 28, 32], '#fff5e9', 20),
         tube(
           [
             [30, -80, -34],
@@ -473,7 +476,7 @@ export const PLAYTHINGS: Character[] = [
     hues: [0, 60, 150, 230],
     faces: [{ x: 0, y: 26, scale: 0.9 }],
     clip: [54, 62],
-    skin: { roughness: 0.18 },
+    skin: { surface: 'metal', roughness: 0.18 },
     clean: true,
     body: () =>
       join(
@@ -519,6 +522,7 @@ export const PLAYTHINGS: Character[] = [
     clip: [36, 48],
     skin: { surface: 'fabric', roughness: 0.4 },
     clean: true,
+    trim: 'fabric',
     body: () =>
       slab(
         polygon([
@@ -604,6 +608,7 @@ export const PLAYTHINGS: Character[] = [
     clip: [68, -20],
     skin: PLASTIC,
     clean: true,
+    trim: 'fabric',
     body: () =>
       blob(
         ({ x, y, z }) => {

@@ -9,6 +9,7 @@ import {
   finish,
   join,
   lathe,
+  lod,
   mix,
   slab,
   spike,
@@ -48,22 +49,21 @@ export function heartShape(size: number): Shape {
 /** Contorno de lente em volta do olho, na medida do olho grande. */
 type Outline = (angle: number, side: number) => [x: number, y: number];
 
-/** Óculos: duas armações vazadas e a ponte. */
+/** Óculos: duas armações que acompanham o contorno, e a ponte. */
 function eyewear(outline: Outline): BufferGeometry {
-  const trace = (path: Path, side: number, grow: number) => {
-    for (let point = 0; point <= 40; point++) {
-      const [x, y] = outline((point / 40) * PI * 2, side);
-      if (point) path.lineTo(x * grow, y * grow);
-      else path.moveTo(x * grow, y * grow);
-    }
-  };
   const lens = (side: number) => {
-    const shape = new Shape();
-    trace(shape, side, 1.14);
-    const hole = new Path();
-    trace(hole, side, 0.94);
-    shape.holes.push(hole);
-    return slab(shape, 7, BASE, 1.2).translate(side * 29, 0, 6);
+    // Um anel deformado: fechado em qualquer contorno, até nas pontas do coração.
+    const geometry = new TorusGeometry(1, 0.1, lod(10, 6), lod(60, 30));
+    const position = geometry.getAttribute('position');
+    const uv = geometry.getAttribute('uv');
+    for (let index = 0; index < position.count; index++) {
+      const around = uv.getY(index) * PI * 2;
+      const [x, y] = outline((uv.getX(index) % 1) * PI * 2, side);
+      const grow = 1.04 + 0.11 * cos(around);
+      position.setXYZ(index, x * grow, y * grow, 3.6 * sin(around));
+    }
+    geometry.computeVertexNormals();
+    return finish(geometry.translate(side * 29, 0, 6), BASE);
   };
   return join(lens(-1), lens(1), bridge());
 }

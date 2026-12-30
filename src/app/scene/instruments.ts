@@ -493,7 +493,7 @@ export const INSTRUMENTS: Character[] = [
     detail: () =>
       join(
         ...Array.from({ length: 9 }, (_, index) =>
-          box([15.4, 9, 36], '#fffdf6', 2.5).translate(index * 16.4 - 65.6, -30, 34),
+          box([15.4, 9, 36], '#fffdf7', 2.5).translate(index * 16.4 - 65.6, -30, 34),
         ),
         ...[0, 1, 3, 4, 5, 7].map((index) =>
           box([9, 9, 21], '#22242c', 2.5).translate(index * 16.4 - 57.4, -24, 26),
@@ -507,7 +507,7 @@ export const INSTRUMENTS: Character[] = [
     hues: [0, 45, 130, 210, 280],
     faces: [{ x: 0, y: -4, scale: 0.8 }],
     clip: [30, 46],
-    skin: { roughness: 0.3 },
+    skin: { surface: 'leather', roughness: 0.3 },
     clean: true,
     body: () =>
       join(

@@ -15,7 +15,20 @@ import {
   segments,
   shaded,
 } from './character';
-import { Point, ball, blob, join, leaf, mix, slab, spike, spread, step, tube } from './geometry';
+import {
+  Point,
+  ball,
+  blob,
+  join,
+  leaf,
+  made,
+  mix,
+  slab,
+  spike,
+  spread,
+  step,
+  tube,
+} from './geometry';
 
 const { PI, abs, cos, exp, hypot, max, min, sin } = Math;
 
@@ -112,7 +125,7 @@ const WHOLE: Character[] = [
     faces: [{ x: -26, y: -2, scale: 0.66 }],
     clip: [2, 60],
     skin: {
-      surface: 'wax',
+      surface: 'rind',
       roughness: 0.4,
       mottle: { scale: 20, strength: 0.07 },
       spots: { cell: 17, radius: 4.2, strength: 0.7, color: '#7a4a12' },
@@ -159,13 +172,16 @@ const WHOLE: Character[] = [
         detail: () =>
           join(
             // Um pouco abaixo da polpa e da casca: no mesmo plano, as três piscariam.
-            lifted(slab(halfRing(84, 74), 54, '#f2ffd9')).translate(0, -1.6, 0),
-            lifted(
-              slab(
-                halfRing(97, 82),
-                58,
-                ({ x, y }) => mix('#0f7a34', '#5fd45c', 0.5 + 0.8 * sin(Math.atan2(y, x) * 15)),
-                5,
+            made('flesh', lifted(slab(halfRing(84, 74), 54, '#f2ffd9'))).translate(0, -1.6, 0),
+            made(
+              'wax',
+              lifted(
+                slab(
+                  halfRing(97, 82),
+                  58,
+                  ({ x, y }) => mix('#0f7a34', '#5fd45c', 0.5 + 0.8 * sin(Math.atan2(y, x) * 15)),
+                  5,
+                ),
               ),
             ),
             ...[-1, 1].flatMap((side) =>
@@ -262,7 +278,7 @@ const WHOLE: Character[] = [
     faces: [{ x: 0, y: -8, scale: 1.05 }],
     clip: [42, 48],
     skin: {
-      surface: 'wax',
+      surface: 'apple',
       roughness: 0.22,
       streaks: { frequency: 9, strength: 0.5, color: '#ffc04d' },
       spots: { cell: 13, radius: 1.9, strength: 0.7, color: '#ffe9b8' },
@@ -301,7 +317,7 @@ const WHOLE: Character[] = [
     faces: [{ x: 0, y: -34, scale: 0.98 }],
     clip: [20, 54],
     skin: {
-      surface: 'wax',
+      surface: 'rind',
       roughness: 0.38,
       mottle: { scale: 30, strength: 0.1 },
       spots: { cell: 9, radius: 1.8, strength: 0.6, color: '#6f7d1c' },
@@ -353,7 +369,7 @@ const WHOLE: Character[] = [
     faces: [{ x: 0, y: -10, scale: 1.02 }],
     clip: [42, 46],
     skin: {
-      surface: 'wax',
+      surface: 'velvet',
       roughness: 0.8,
       mottle: { scale: 26, strength: 0.14 },
       streaks: { frequency: 5, strength: 0.35, color: '#ff5f63' },
@@ -441,16 +457,20 @@ const WHOLE: Character[] = [
       flesh: { front: 23.4, frequency: 13, strength: 0.32 },
     },
     body: () =>
-      blob(
-        ({ x, y, z }) => [x * 88, y * 86, min(z * 78, 24)],
-        ({ x, y, z }) => {
-          const distance = hypot(x, y);
-          if (z < 23.5 || distance > 79) return mix('#7a4a20', '#a97a42', (z + 78) / 110);
-          return distance < 34
-            ? mix('#fbffd6', '#d6f27a', step(20, 34, distance))
-            : mix('#b4e650', '#6dbf26', step(34, 78, distance));
-        },
-        40,
+      made(
+        'velvet',
+        blob(
+          ({ x, y, z }) => [x * 88, y * 86, min(z * 78, 24)],
+          ({ x, y, z }) => {
+            const distance = hypot(x, y);
+            if (z < 23.5 || distance > 79) return mix('#7a4a20', '#a97a42', (z + 78) / 110);
+            return distance < 34
+              ? mix('#fbffd6', '#d6f27a', step(20, 34, distance))
+              : mix('#b4e650', '#6dbf26', step(34, 78, distance));
+          },
+          40,
+        ),
+        ({ x, y, z }) => z < 23.5 || hypot(x, y) > 79,
       ),
     detail: () =>
       join(
@@ -498,7 +518,7 @@ const WHOLE: Character[] = [
     faces: [{ x: 0, y: -10, scale: 1 }],
     clip: [50, 44],
     skin: {
-      surface: 'wax',
+      surface: 'rind',
       roughness: 0.32,
       mottle: { scale: 38, strength: 0.16 },
       spots: { cell: 11, radius: 1.8, strength: 0.65, color: '#fff0a8' },
@@ -575,20 +595,27 @@ const WHOLE: Character[] = [
     },
     body: () =>
       join(
-        blob(
-          (direction) => {
-            const [x, y, z] = pearShape(80, 74, direction);
-            return [x, y, min(z, 20)];
-          },
-          ({ x, y, z }, direction) => {
-            const neck = 1 - 0.5 * step(-0.15, 0.7, direction.y);
-            const rim = hypot(x / (80 * neck), y / 92);
-            if (z < 19.5 || rim > 0.9) return mix('#23622a', '#4c9a3c', (z + 74) / 94);
-            return mix('#fbffc4', '#a5d44c', step(0.45, 0.9, rim));
-          },
-          40,
+        made(
+          'rough',
+          blob(
+            (direction) => {
+              const [x, y, z] = pearShape(80, 74, direction);
+              return [x, y, min(z, 20)];
+            },
+            ({ x, y, z }, direction) => {
+              const neck = 1 - 0.5 * step(-0.15, 0.7, direction.y);
+              const rim = hypot(x / (80 * neck), y / 92);
+              if (z < 19.5 || rim > 0.9) return mix('#23622a', '#4c9a3c', (z + 74) / 94);
+              return mix('#fbffc4', '#a5d44c', step(0.45, 0.9, rim));
+            },
+            40,
+          ),
+          ({ z }) => z < 19.5,
         ),
-        ball([0, -34, 16], [46, 44, 34], ({ y }) => mix('#7c4522', '#b87545', (y + 78) / 88)),
+        made(
+          'stem',
+          ball([0, -34, 16], [46, 44, 34], ({ y }) => mix('#7c4522', '#b87545', (y + 78) / 88)),
+        ),
       ),
     detail: () => null,
   },
@@ -598,7 +625,7 @@ const WHOLE: Character[] = [
     faces: [{ x: 0, y: -8, scale: 0.94 }],
     clip: [44, 46],
     skin: {
-      surface: 'wax',
+      surface: 'rind',
       roughness: 0.36,
       mottle: { scale: 22, strength: 0.16 },
       streaks: { frequency: 8, strength: 0.4, color: '#ff9fd0' },
@@ -640,7 +667,7 @@ const WHOLE: Character[] = [
     faces: [{ x: 0, y: -10, scale: 1.05 }],
     clip: [46, 46],
     skin: {
-      surface: 'rough',
+      surface: 'rind',
       roughness: 0.6,
       mottle: { scale: 30, strength: 0.08 },
       net: { scale: 17, strength: 0.75, color: '#fffbe6' },
@@ -696,9 +723,9 @@ const WHOLE: Character[] = [
               : mix('#ff8a12', '#ff8a12', 0),
           40,
         ),
-        ...around(8, (angle) => slab(wedge, 50, '#ffa02b').rotateZ(angle)),
+        ...around(8, (angle) => made('flesh', slab(wedge, 50, '#ffa02b')).rotateZ(angle)),
         // Miolo claro, para o rosto ficar legível.
-        ball([0, -4, 20], [54, 42, 12], '#ffc970'),
+        made('flesh', ball([0, -4, 20], [54, 42, 12], '#ffc970')),
       );
     },
     detail: () => null,
@@ -719,6 +746,7 @@ const VERSIONS: Character[] = [
     body: () =>
       join(
         halved({
+          rind: 'peel',
           size: [88, 88, 84],
           peel: ['#f0690a', '#ff9417'],
           flesh: () => mix('#fff1cf', '#fff1cf', 0),
@@ -746,7 +774,9 @@ const VERSIONS: Character[] = [
       ),
     detail: () =>
       join(
-        ...around(6, (angle) => leaf([0, -62, 0], angle + PI / 6, 0.18, 98, '#ff8412')),
+        ...around(6, (angle) =>
+          made('peel', leaf([0, -62, 0], angle + PI / 6, 0.18, 98, '#ff8412')),
+        ),
         ball([0, 72, 0], [9, 5, 9], '#fff1cf'),
       ),
   },
@@ -781,7 +811,9 @@ const VERSIONS: Character[] = [
           },
           (_, { y }) => mix('#8a6a1f', '#ffd92e', (y + 1) * 3),
         ),
-        ...[0, 1.5, 3, 4.1, 5.3].map((angle) => leaf([-21, -16, 0], angle, -0.32, 68, '#ffd22b')),
+        ...[0, 1.5, 3, 4.1, 5.3].map((angle) =>
+          made('wax', leaf([-21, -16, 0], angle, -0.32, 68, '#ffd22b')),
+        ),
       ),
   },
   {
@@ -790,7 +822,7 @@ const VERSIONS: Character[] = [
     hues: [0, -20],
     faces: [{ x: 0, y: -4, scale: 1 }],
     clip: [46, 44],
-    skin: { surface: 'wax', roughness: 0.25, mottle: { scale: 14, strength: 0.14 } },
+    skin: { surface: 'rind', roughness: 0.25, mottle: { scale: 14, strength: 0.14 } },
     body: () =>
       blob(
         ({ x, y, z }) => [x * 92, y * 80 - 4, z * 82],
@@ -821,6 +853,7 @@ const VERSIONS: Character[] = [
     skin: { ...JUICY, flesh: { front: 21.4, frequency: 9, strength: 0.08 } },
     body: () =>
       halved({
+        rind: 'rind',
         size: [94, 84, 80],
         peel: ['#0f6d30', '#54c653'],
         flesh: (ratio) =>
@@ -839,6 +872,7 @@ const VERSIONS: Character[] = [
     skin: { surface: 'flesh', roughness: 0.4, mottle: { scale: 18, strength: 0.05 } },
     body: () =>
       halved({
+        rind: 'apple',
         size: [86, 78, 78],
         peel: ['#c40f34', '#f42a38'],
         flesh: (ratio) => mix('#fff0c2', '#fffbe8', step(0.1, 0.6, ratio)),
@@ -904,7 +938,7 @@ const VERSIONS: Character[] = [
     faces: [{ x: 0, y: -2, scale: 0.94 }],
     clip: [38, 50],
     skin: {
-      surface: 'rough',
+      surface: 'velvet',
       roughness: 0.75,
       mottle: { scale: 11, strength: 0.14 },
       spots: { cell: 5.5, radius: 1.7, strength: 0.6, color: '#4f2d10' },
@@ -948,6 +982,7 @@ const VERSIONS: Character[] = [
     body: () =>
       join(
         halved({
+          rind: 'peel',
           size: [84, 78, 74],
           peel: ['#f0bd00', '#ffe12e'],
           flesh: () => mix('#fffbe0', '#fffbe0', 0),
@@ -967,6 +1002,7 @@ const VERSIONS: Character[] = [
     skin: { ...JUICY, fuzz: 0.25 },
     body: () =>
       halved({
+        rind: 'velvet',
         size: [86, 82, 78],
         peel: ['#ff7772', '#ffb887'],
         flesh: (ratio) => mix('#ff8a4a', '#ffd97a', step(0.15, 0.65, ratio)),
@@ -1053,6 +1089,7 @@ const VERSIONS: Character[] = [
     skin: { ...JUICY },
     body: () =>
       halved({
+        rind: 'rind',
         size: [90, 82, 80],
         peel: ['#d9b06a', '#fff3c9'],
         flesh: (ratio) => mix('#ffb45c', '#e9f2a4', step(0.6, 1, ratio)),
@@ -1071,7 +1108,7 @@ const VERSIONS: Character[] = [
     faces: [{ x: 0, y: -10, scale: 1 }],
     clip: [42, 48],
     skin: {
-      surface: 'rough',
+      surface: 'husk',
       roughness: 0.85,
       streaks: { frequency: 14, strength: 0.6, color: '#c9955c' },
       mottle: { scale: 7, strength: 0.25 },
@@ -1093,8 +1130,10 @@ const VERSIONS: Character[] = [
     faces: [{ x: 0, y: -2, scale: 0.86 }],
     clip: [54, 54],
     skin: { surface: 'cream', roughness: 0.6, mottle: { scale: 8, strength: 0.1 } },
+    trim: 'paper',
     body: () =>
       halved({
+        rind: 'husk',
         size: [88, 86, 80],
         peel: ['#5d3517', '#8a572e'],
         flesh: (ratio) => mix('#e9f1f5', '#ffffff', step(0.6, 0.75, ratio)),

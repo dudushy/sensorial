@@ -10,6 +10,7 @@ import {
   disc,
   join,
   lathe,
+  made,
   mix,
   slab,
   spread,
@@ -41,21 +42,24 @@ const cherry = (x: number, y: number, z: number) =>
 
 /** Copinho de papel plissado. */
 const paperCup = (bottom: number, top: number, wide: number, paint: [string, string]) =>
-  blob(
-    ({ x, y, z }) => {
-      const angle = atan2(x, z);
-      const height = min(1, max(-1, y * 1.7));
-      const fold = 1 + 0.035 * cos(angle * 18);
-      const radius = (wide * (0.78 + 0.22 * (height * 0.5 + 0.5)) * fold) / (hypot(x, z) || 1);
-      const inside = min(1, hypot(x, z) / 0.8);
-      return [
-        x * radius * inside,
-        bottom + ((height + 1) / 2) * (top - bottom),
-        z * radius * inside,
-      ];
-    },
-    (_, { x, z }) => mix(paint[0], paint[1], cos(atan2(x, z) * 18) * 0.5 + 0.5),
-    30,
+  made(
+    'paper',
+    blob(
+      ({ x, y, z }) => {
+        const angle = atan2(x, z);
+        const height = min(1, max(-1, y * 1.7));
+        const fold = 1 + 0.035 * cos(angle * 18);
+        const radius = (wide * (0.78 + 0.22 * (height * 0.5 + 0.5)) * fold) / (hypot(x, z) || 1);
+        const inside = min(1, hypot(x, z) / 0.8);
+        return [
+          x * radius * inside,
+          bottom + ((height + 1) / 2) * (top - bottom),
+          z * radius * inside,
+        ];
+      },
+      (_, { x, z }) => mix(paint[0], paint[1], cos(atan2(x, z) * 18) * 0.5 + 0.5),
+      30,
+    ),
   );
 
 export const SWEETS: Character[] = [
@@ -69,7 +73,10 @@ export const SWEETS: Character[] = [
     body: () => torus(56, 35, '#ff8fc0').translate(0, 0, 7),
     detail: () =>
       join(
-        torus(56, 38, ({ z }) => mix('#c47a34', '#eab067', (z + 40) / 60)).translate(0, 0, -5),
+        made(
+          'crust',
+          torus(56, 38, ({ z }) => mix('#c47a34', '#eab067', (z + 40) / 60)),
+        ).translate(0, 0, -5),
         ...sprinkles(
           around(26, (angle, index): Point => {
             const reach = 56 + ((index * 7) % 5) * 7 - 14;
@@ -88,8 +95,9 @@ export const SWEETS: Character[] = [
     hues: [0],
     faces: [{ x: 0, y: -52, scale: 0.68 }],
     clip: [46, 40],
-    skin: { surface: 'cream', roughness: 0.14 },
+    skin: { surface: 'chocolate', roughness: 0.14 },
     clean: true,
+    trim: 'cream',
     body: () => torus(56, 36, '#6b3a20').translate(0, 0, 6),
     detail: () =>
       join(
@@ -148,7 +156,7 @@ export const SWEETS: Character[] = [
     hues: [0],
     faces: [{ x: 0, y: 26, scale: 0.82 }],
     clip: [44, 54],
-    skin: BAKED,
+    skin: { ...BAKED, surface: 'crumb' },
     clean: true,
     body: () =>
       blob(
@@ -186,22 +194,25 @@ export const SWEETS: Character[] = [
       ),
     detail: () =>
       join(
-        lathe(
-          [
-            [0, -100],
-            [8, -96],
-            [52, -8],
-            [44, -4],
-          ],
-          ({ x, y, z }) => {
-            const angle = atan2(x, z) * 6;
-            return mix(
-              '#c98232',
-              '#f0b35e',
-              abs(sin(angle + y * 0.09) * sin(angle - y * 0.09)) * 2,
-            );
-          },
-          { smooth: false, sides: 64 },
+        made(
+          'crust',
+          lathe(
+            [
+              [0, -100],
+              [8, -96],
+              [52, -8],
+              [44, -4],
+            ],
+            ({ x, y, z }) => {
+              const angle = atan2(x, z) * 6;
+              return mix(
+                '#c98232',
+                '#f0b35e',
+                abs(sin(angle + y * 0.09) * sin(angle - y * 0.09)) * 2,
+              );
+            },
+            { smooth: false, sides: 64 },
+          ),
         ),
         cherry(0, 82, 0),
       ),
@@ -237,13 +248,16 @@ export const SWEETS: Character[] = [
         ),
         cherry(0, 83, -10),
         // Canudo de biscoito.
-        tube(
-          [
-            [46, 30, -20],
-            [66, 92, -20],
-          ],
-          7,
-          ({ y }) => mix('#c98232', '#f7d9a0', sin(y * 0.6)),
+        made(
+          'crust',
+          tube(
+            [
+              [46, 30, -20],
+              [66, 92, -20],
+            ],
+            7,
+            ({ y }) => mix('#c98232', '#f7d9a0', sin(y * 0.6)),
+          ),
         ),
       ),
   },
@@ -371,14 +385,17 @@ export const SWEETS: Character[] = [
       ),
     detail: () =>
       join(
-        blob(
-          ({ x, y, z }) => {
-            const angle = atan2(y, x);
-            const bite = step(0.36, 0.22, abs(angle - 0.85)) * 0.25;
-            return [x * 95 * (1 - bite), y * 95 * (1 - bite), z * 22 - 5];
-          },
-          shaded('#c98a42', '#e2ad66', '#e2ad66'),
-          32,
+        made(
+          'crust',
+          blob(
+            ({ x, y, z }) => {
+              const angle = atan2(y, x);
+              const bite = step(0.36, 0.22, abs(angle - 0.85)) * 0.25;
+              return [x * 95 * (1 - bite), y * 95 * (1 - bite), z * 22 - 5];
+            },
+            shaded('#c98a42', '#e2ad66', '#e2ad66'),
+            32,
+          ),
         ),
         ...sprinkles([
           [-60, 34, 20],
@@ -401,6 +418,7 @@ export const SWEETS: Character[] = [
     clip: [54, 54],
     skin: { surface: 'cream', roughness: 0.5, mottle: { scale: 9, strength: 0.05 } },
     clean: true,
+    trim: 'cream',
     body: () => {
       const shell = (side: number) =>
         join(
@@ -457,7 +475,7 @@ export const SWEETS: Character[] = [
     hues: [0, 50, 130, 210, 280],
     faces: [{ x: 0, y: -34, scale: 0.84 }],
     clip: [44, 6],
-    skin: { surface: 'cream', roughness: 0.3 },
+    skin: { surface: 'paper', roughness: 0.3 },
     clean: true,
     body: () => box([126, 118, 40], '#e8344e', 7).translate(0, -38, 0),
     detail: () =>
@@ -484,6 +502,7 @@ export const SWEETS: Character[] = [
       mottle: { scale: 10, strength: 0.1 },
     },
     clean: true,
+    trim: 'cream',
     body: () => box([150, 100, 84], '#ffd98a', 8).translate(0, -30, 0),
     detail: () =>
       join(
@@ -549,7 +568,7 @@ export const SWEETS: Character[] = [
     hues: [0, -6],
     faces: [{ x: 0, y: 14, scale: 0.92 }],
     clip: [44, 58],
-    skin: { surface: 'crust', roughness: 0.34, mottle: { scale: 12, strength: 0.16 } },
+    skin: { surface: 'chocolate', roughness: 0.34, mottle: { scale: 12, strength: 0.16 } },
     clean: true,
     body: () => ball([0, 12, 0], 80, ({ y }) => mix('#4a2412', '#7d4426', (y + 68) / 150), 34),
     detail: () =>
@@ -572,6 +591,7 @@ export const SWEETS: Character[] = [
     clip: [44, 62],
     skin: { surface: 'plush', roughness: 0.9, mottle: { scale: 7, strength: 0.14 }, fuzz: 0.7 },
     clean: true,
+    trim: 'paper',
     body: () => {
       const paint = ({ y }: Vector3) => mix('#ff8cc6', '#ffc9e6', (y + 30) / 120);
       return join(
