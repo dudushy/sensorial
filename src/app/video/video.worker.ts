@@ -19,10 +19,12 @@ import {
   FRAMES_PER_SECOND,
   News,
   Order,
+  Plan,
   SAMPLE_RATE,
   SCENE,
   brightnessAt,
   pixelsOf,
+  speedOf,
   timelineOf,
 } from './film';
 
@@ -43,11 +45,14 @@ const PRESET: Preset = {
   objects: 0.7,
 };
 /** Aqui ninguém cede: cada quadro demora o que precisar. */
-const TUNER: Tuner = {
-  current: () => PRESET,
-  lower: () => false,
-  raise: () => false,
-  settle: () => undefined,
+const tunerFor = ({ scenery }: Plan): Tuner => {
+  const preset = { ...PRESET, ...scenery };
+  return {
+    current: () => preset,
+    lower: () => false,
+    raise: () => false,
+    settle: () => undefined,
+  };
 };
 const KEY_FRAME_SECONDS = 2;
 const AUDIO_PIECE_SECONDS = 1;
@@ -91,7 +96,7 @@ async function record(order: Extract<Order, { type: 'record' }>): Promise<void> 
     clock,
     timelineOf(plan),
     Random.seeded(plan.seed + 2),
-    TUNER,
+    tunerFor(plan),
     (reason) => (failure = reason),
     { ...SCENE, pixelRatio: format.pixelRatio, calm },
   );
@@ -156,7 +161,7 @@ async function record(order: Extract<Order, { type: 'record' }>): Promise<void> 
       sample.close();
       heard += piece;
     }
-    clock.seconds = seconds;
+    clock.seconds = seconds * speedOf(plan);
     scene.shoot(brightnessAt(seconds, plan));
     if (failure) throw new Error(failure);
     // Espera quando o codificador está cheio.

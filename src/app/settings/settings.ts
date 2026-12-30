@@ -19,8 +19,12 @@ import {
 import { MusicStyle, STYLE_KEYS } from '../music/styles';
 import { Autopilot, BEST_CARTOON, Rung } from './autopilot';
 
-/** Nome antigo do site, para não perder os ajustes de quem já usava. */
-const STORAGE_KEY = 'sensorial-fruits-settings';
+/** O do show tem o nome antigo do site, para não perder os ajustes de quem já usava. */
+const STORAGE_KEYS = {
+  baby: 'sensorial-baby-settings',
+  show: 'sensorial-fruits-settings',
+} as const;
+const MODE_KEY = 'sensorial-mode';
 
 export const LIMITS = {
   volume: { min: 0, max: 1 },
@@ -30,6 +34,14 @@ export const LIMITS = {
 } as const;
 export type Level = keyof typeof LIMITS;
 
+/**
+ * Bebê: fundo preto e só os personagens, poucos e devagar, com música calma. Show: luzes, palco,
+ * objetos e música animada. Cada modo guarda os próprios ajustes, então dá para somar ao do bebê
+ * só o que quiser.
+ */
+export const MODES = ['baby', 'show'] as const;
+export type Mode = (typeof MODES)[number];
+
 /** Só o que a pessoa mudou; o que falta fica no automático. */
 export type Choices = Partial<Omit<Preset, 'scale'>> & {
   /** Estilos de música; sem isto, a mistura animada. */
@@ -37,6 +49,33 @@ export type Choices = Partial<Omit<Preset, 'scale'>> & {
 };
 
 const MIXED: readonly MusicStyle[] = [];
+const SOOTHING: readonly MusicStyle[] = ['calm'];
+
+/** O padrão do modo bebê. A pessoa pode mudar cada item. */
+export const BABY = {
+  density: 0.5,
+  objects: 0,
+  /** Em relação ao que o aparelho pede. */
+  volume: 0.6,
+  speed: 0.8,
+  effects: {
+    lights: 'off',
+    shadows: 'off',
+    reflections: 'off',
+    bloom: 'off',
+    flares: 'off',
+    fog: 'off',
+    rays: 'off',
+    lens: 'off',
+    grain: 'off',
+    floor: 'off',
+  },
+} as const satisfies Partial<Preset>;
+
+/** O que um vídeo repete do que está na tela. */
+export type Scenery = Pick<Preset, 'density' | 'objects' | 'speed' | 'effects'>;
+
+export const parseMode = (text: string | null): Mode => (text === 'show' ? 'show' : 'baby');
 
 /** Lê as escolhas guardadas, ignorando o que não for válido. */
 export function parseChoices(text: string | null): Choices {
@@ -80,31 +119,54 @@ export class Settings {
   private readonly device = readDevice();
   private readonly autopilot = Autopilot.startingAt(firstGuess(this.device));
   private readonly rung = signal<Rung>(this.autopilot.rung);
-  readonly choices = signal<Choices>(parseChoices(this.read()));
+  readonly mode = signal<Mode>(parseMode(this.read(MODE_KEY)));
+  private readonly saved = signal<Record<Mode, Choices>>({
+    baby: parseChoices(this.read(STORAGE_KEYS.baby)),
+    show: parseChoices(this.read(STORAGE_KEYS.show)),
+  });
+  /** As do modo atual. */
+  readonly choices = computed<Choices>(() => this.saved()[this.mode()]);
   readonly current = computed<Preset>(() => this.mixed(this.rung()));
   /** O que está valendo de verdade, com o nível, o automático e as escolhas somados. */
   readonly options = computed(() => optionsOf(this.current().quality, this.current().effects));
-  readonly styles = computed(() => this.choices().music ?? MIXED);
+  readonly styles = computed(
+    () => this.choices().music ?? (this.mode() === 'baby' ? SOOTHING : MIXED),
+  );
+  /** Só no modo bebê; o vídeo do show tem o pacote dele. */
+  readonly scenery = computed<Scenery | undefined>(() => {
+    if (this.mode() === 'show') return undefined;
+    const { density, objects, speed } = this.current();
+    // Sem as economias do automático: a gravação não tem pressa.
+    return { density, objects, speed, effects: { ...BABY.effects, ...this.choices().effects } };
+  });
   readonly allAutomatic = computed(() => !Object.keys(this.choices()).length);
 
   constructor() {
     effect(() => {
-      const text = JSON.stringify(this.choices());
+      const [mode, saved] = [this.mode(), this.saved()];
       try {
-        localStorage.setItem(STORAGE_KEY, text);
+        localStorage.setItem(MODE_KEY, mode);
+        for (const key of MODES) {
+          localStorage.setItem(STORAGE_KEYS[key], JSON.stringify(saved[key]));
+        }
       } catch {
         // Navegação privada ou sem espaço: os ajustes valem só para esta visita.
       }
     });
   }
 
+  private change(update: (current: Choices) => Choices): void {
+    const mode = this.mode();
+    this.saved.update((saved) => ({ ...saved, [mode]: update(saved[mode]) }));
+  }
+
   choose(choices: Choices): void {
-    this.choices.update((current) => ({ ...current, ...choices }));
+    this.change((current) => ({ ...current, ...choices }));
   }
 
   /** Muda um ajuste dos gráficos; sem valor, ele volta para o automático. */
   adjust<Key extends Option>(option: Key, value?: Options[Key]): void {
-    this.choices.update(({ effects, ...others }) => {
+    this.change(({ effects, ...others }) => {
       const next: Effects = { ...effects };
       if (value === undefined) delete next[option];
       else next[option] = value;
@@ -114,7 +176,7 @@ export class Settings {
 
   /** Põe ou tira um estilo de música. Sem nenhum, volta para a mistura automática. */
   toggleStyle(style: MusicStyle): void {
-    const chosen = this.styles();
+    const chosen = this.choices().music ?? MIXED;
     const music = STYLE_KEYS.filter((key) => (key === style) !== chosen.includes(key));
     if (music.length) this.choose({ music });
     else this.automate('music');
@@ -122,7 +184,7 @@ export class Settings {
 
   /** Volta um ajuste, ou todos, para o automático. */
   automate(...keys: (keyof Choices)[]): void {
-    this.choices.update((current) => {
+    this.change((current) => {
       const next = { ...current };
       for (const key of keys.length ? keys : (Object.keys(next) as (keyof Choices)[])) {
         delete next[key];
@@ -164,13 +226,21 @@ export class Settings {
   /** As escolhas da pessoa por cima do que o automático decidiu. */
   private mixed(rung: Rung): Preset {
     const { music: _, ...choices } = this.choices();
+    const { volume, speed } = comfortOf(this.device);
+    const baby = this.mode() === 'baby';
     return {
-      ...comfortOf(this.device),
+      volume: volume * (baby ? BABY.volume : 1),
+      speed: Math.min(speed, baby ? BABY.speed : 1),
       definition: 'auto',
       ...rung,
       objects: rung.density,
+      ...(baby && { density: BABY.density, objects: BABY.objects }),
       ...choices,
-      effects: { ...this.tuned(rung, choices.quality), ...choices.effects },
+      effects: {
+        ...this.tuned(rung, choices.quality),
+        ...(baby && BABY.effects),
+        ...choices.effects,
+      },
     };
   }
 
@@ -186,9 +256,9 @@ export class Settings {
     return true;
   }
 
-  private read(): string | null {
+  private read(key: string): string | null {
     try {
-      return localStorage.getItem(STORAGE_KEY);
+      return localStorage.getItem(key);
     } catch {
       return null;
     }

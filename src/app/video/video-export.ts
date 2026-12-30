@@ -86,6 +86,7 @@ export class VideoExport {
   }
 
   protected record(): void {
-    void this.studio.start(this.minutes(), this.format(), this.settings.styles());
+    const { styles, scenery } = this.settings;
+    void this.studio.start(this.minutes(), this.format(), styles(), scenery());
   }
 }

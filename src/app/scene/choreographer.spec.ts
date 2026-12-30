@@ -1,3 +1,4 @@
+import { isDark } from './cast';
 import { Random } from '../show/random';
 import { TRANSITION_BEATS } from '../show/score';
 import { Timeline } from '../show/timeline';
@@ -138,6 +139,41 @@ describe('formações', () => {
         });
       }
     }
+  });
+});
+
+describe('modo bebê', () => {
+  it.each(SCREENS)('em %ix%i ninguém pisa no chão, e sempre há alguém em cena', (width, height) => {
+    const random = Random.seeded(width);
+    const timeline = new Timeline(random, { styles: ['calm'] });
+    const show = new Choreographer(random, timeline, width, height);
+    Object.assign(show, { density: 0.5, gapless: true });
+    show.contrast = true;
+    show.allowFloor(false, 0);
+    show.restart();
+    const looks = new Set<object>();
+    let most = 0;
+    for (let beat = 0; beat < 3000; beat += 0.25) {
+      const stage = show.stageAt(beat);
+      stage.forEach(({ look }) => looks.add(look));
+      expect(stage.some(({ look }) => isDark(look.species))).toBe(false);
+      most = Math.max(most, stage.length);
+      expect(show.groundAt(beat)).toBe(0);
+      if (beat > 12 && !stage.length) throw new Error(`vazio na batida ${beat}`);
+    }
+    expect(most).toBeLessThanOrEqual(8);
+    expect(looks.size).toBeGreaterThan(20);
+  });
+
+  it('desligar o chão no meio de uma dança tira todos dele', () => {
+    const random = Random.seeded(4);
+    const timeline = new Timeline(random);
+    const show = new Choreographer(random, timeline, 1920, 1080);
+    let beat = 0;
+    while (show.groundAt(beat) < 1) show.stageAt((beat += 0.25));
+    show.allowFloor(false, beat);
+    for (const end = beat + 16; beat < end; beat += 0.25) show.stageAt(beat);
+    expect(show.groundAt(beat)).toBe(0);
   });
 });
 

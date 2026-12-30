@@ -1,5 +1,6 @@
 import { DestroyRef, Service, computed, inject, signal } from '@angular/core';
 import type { MusicStyle } from '../music/styles';
+import type { Scenery } from '../settings/settings';
 import {
   Courtesy,
   FOLDER,
@@ -86,6 +87,7 @@ export class VideoStudio {
     minutes: number,
     format: FormatName,
     styles: readonly MusicStyle[] = [],
+    scenery?: Scenery,
   ): Promise<void> {
     if (this.busy()) return;
     this.discard();
@@ -98,7 +100,7 @@ export class VideoStudio {
     this.observe();
     try {
       await this.clean();
-      const plan = planFilm(minutes, Math.floor(Math.random() * 2 ** 30), styles);
+      const plan = planFilm(minutes, Math.floor(Math.random() * 2 ** 30), styles, scenery);
       const sound = await recordSoundtrack(
         plan,
         (share) => this.progress.set(share * SOUNDTRACK_SHARE),

@@ -28,6 +28,7 @@ export const OPTIONS = {
   smoothing: ['off', 'low', 'medium', 'high'],
   lens: ['off', 'on'],
   grain: ['off', 'on'],
+  floor: ['off', 'on'],
 } as const;
 export type Option = keyof typeof OPTIONS;
 export type Options = { [Key in Option]: (typeof OPTIONS)[Key][number] };
@@ -67,6 +68,7 @@ const PLAIN: Options = {
   smoothing: 'medium',
   lens: 'off',
   grain: 'off',
+  floor: 'on',
 };
 
 /** O pacote de cada nível. */
@@ -156,6 +158,8 @@ export interface Graphics {
   /** Cores que se abrem na borda e vinheta. */
   lens: boolean;
   grain: boolean;
+  /** Se às vezes o grupo desce para dançar em um piso; sem ele, todos flutuam. */
+  floor: boolean;
 }
 
 export const DETAIL: Record<Options['detail'], number> = {
@@ -208,6 +212,7 @@ export function graphicsOf(quality: Quality, effects: Effects = {}): Graphics {
     flares: on('flares'),
     lens,
     grain,
+    floor: options.floor === 'on',
   };
 }
 

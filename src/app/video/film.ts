@@ -1,3 +1,4 @@
+import type { Scenery } from '../settings/settings';
 import type { MusicStyle } from '../music/styles';
 import { Random } from '../show/random';
 import { Timeline } from '../show/timeline';
@@ -37,6 +38,8 @@ export interface Plan {
   seed: number;
   /** Estilos de música do vídeo; vazio é a mistura automática. */
   styles: readonly MusicStyle[];
+  /** O que muda no palco; sem isto, o show completo. */
+  scenery?: Scenery;
   seconds: number;
   /** A música acaba aqui; daqui em diante, o que ainda soa se apaga até o fim. */
   fadeFrom: number;
@@ -51,15 +54,24 @@ export const planFilm = (
   minutes: number,
   seed: number,
   styles: readonly MusicStyle[] = [],
+  scenery?: Scenery,
 ): Plan => ({
   seed,
   styles,
+  scenery,
   seconds: minutes * 60,
   fadeFrom: minutes * 60 - TAIL_SECONDS,
 });
 
-export const timelineOf = ({ seed, styles, fadeFrom }: Plan): Timeline =>
-  new Timeline(Random.seeded(seed), { styles, ending: fadeFrom });
+/** Segundos de show por segundo de vídeo. */
+export const speedOf = ({ scenery }: Plan): number => scenery?.speed ?? 1;
+
+/** A partitura anda no tempo do show, e o vídeo pode ser mais lento que ele. */
+export const timelineOf = (plan: Plan): Timeline =>
+  new Timeline(Random.seeded(plan.seed), {
+    styles: plan.styles,
+    ending: plan.fadeFrom * speedOf(plan),
+  });
 
 const smooth = (x: number) => {
   const t = Math.min(1, Math.max(0, x));

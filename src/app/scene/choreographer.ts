@@ -13,7 +13,7 @@ import {
 } from './formations';
 import { colorClash } from './colors';
 import { Look, createLook } from './looks';
-import { Family, castFor } from './cast';
+import { Family, castFor, isDark } from './cast';
 import { smooth } from './easing';
 import type { Arms } from './gestures';
 import {
@@ -37,6 +37,8 @@ import { DANCE_STAGES, STYLE_STAGES, STAGES, StageKind } from './stage';
 const CROWD = { fewest: 2, most: MAX_ACTORS };
 /** Sorteios até achar uma formação com quase o número de lugares pedido. */
 const FORMATION_TRIES = 30;
+/** Quem fica entre uma música e outra, quando o palco não pode esvaziar. */
+const INTERLUDE_LEVEL = 0.1;
 /** Palco cheio, para testar o aparelho. */
 const REHEARSAL_LEVEL = 0.75;
 /** Partes que explodem: o grupo inteiro abre com o mesmo giro grande. */
@@ -164,6 +166,15 @@ const COLOR_CHOICES = 6;
 export class Choreographer {
   /** Densidade do palco: multiplica quantos personagens a música pede. */
   density = 1;
+  /**
+   * Entre uma música e outra ainda fica gente em cena, e o elenco se renova aos poucos. É para
+   * quando não há mais nada para ver.
+   */
+  gapless = false;
+  /** Só quem se destaca no preto. */
+  private vivid = false;
+  /** Se algumas danças são de pé no palco. */
+  private staged = true;
   private readonly actors: Actor[] = [];
   private readonly formationBag: Bag<FormationKind>;
   private readonly ensembleBag: Bag<Ensemble>;
@@ -255,6 +266,20 @@ export class Choreographer {
         offstage: true,
       }),
     );
+  }
+
+  /** Sem holofote, quem é quase preto não entra. Quem já está em cena sai na hora dele. */
+  set contrast(vivid: boolean) {
+    if (vivid === this.vivid) return;
+    this.vivid = vivid;
+    this.renewCast();
+  }
+
+  /** Liga ou desliga as danças no chão. Quem está nele sai voando na hora. */
+  allowFloor(staged: boolean, beat: number): void {
+    if (staged === this.staged) return;
+    this.staged = staged;
+    if (!staged && this.current.formation.grounded) this.nextDance(beat);
   }
 
   /** Tela cheia só estica as posições; girar o aparelho pede uma formação nova. */
@@ -355,7 +380,12 @@ export class Choreographer {
   }
 
   private gatherCast(): void {
-    this.cast = castFor(this.random);
+    const cast = castFor(this.random);
+    this.cast = this.vivid
+      ? cast
+          .map((family) => ({ ...family, members: family.members.filter((one) => !isDark(one)) }))
+          .filter(({ members }) => members.length)
+      : cast;
     this.queue = [];
   }
 
@@ -395,7 +425,7 @@ export class Choreographer {
     const { dance: style, genre } = this.timeline.sceneAt(startBeat);
     const { kind, formation } = this.createFormation(
       style,
-      crowd ?? act?.level,
+      crowd ?? act?.level ?? (this.gapless ? INTERLUDE_LEVEL : undefined),
       act?.role,
       genre.style,
     );
@@ -439,9 +469,8 @@ export class Choreographer {
     const wanted = Math.min(most, Math.max(fewest, (fewest + (most - fewest) * level) * density));
     const past = this.streak > 0 ? AFTER_STAGE : AFTER_FLIGHT;
     const contrast = past[Math.min(past.length - 1, Math.abs(this.streak))];
-    const grounded = random.chance(
-      STAGE_SHARE[style] * ((role && STAGE_MOOD[role]) ?? 1) * contrast,
-    );
+    const share = this.staged ? STAGE_SHARE[style] : 0;
+    const grounded = random.chance(share * ((role && STAGE_MOOD[role]) ?? 1) * contrast);
     this.streak = grounded ? Math.max(0, this.streak) + 1 : Math.min(0, this.streak) - 1;
     if (grounded) {
       const typical = style === 'party' && music && STYLE_STAGES[music];
@@ -469,7 +498,8 @@ export class Choreographer {
     this.previous = this.current;
     this.snapshot = walking ? before : undefined;
     this.current = this.createDance(beat);
-    if (!this.current.formation.count) this.renewCast();
+    // A despedida é a única dança sem parte.
+    if (!this.current.role) this.renewCast();
 
     const arrival = beat + TRANSITION_BEATS;
     const free = new Set(this.actors.keys());

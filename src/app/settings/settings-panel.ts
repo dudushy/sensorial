@@ -31,7 +31,7 @@ import {
   graphicsOf,
   valuesOf,
 } from './graphics';
-import { LIMITS, Level, Settings } from './settings';
+import { LIMITS, Level, MODES, Settings } from './settings';
 
 const QUALITY_NAMES: Record<Quality, string> = {
   minimal: 'desenho 2D',
@@ -57,6 +57,7 @@ const OPTION_NAMES: Record<Option, string> = {
   smoothing: 'Bordas lisas',
   lens: 'Lente de cinema',
   grain: 'Grão de filme',
+  floor: 'Chão do palco',
 };
 const VALUE_NAMES: Record<Options[Option], string> = {
   off: 'Não',
@@ -69,8 +70,18 @@ const VALUE_NAMES: Record<Options[Option], string> = {
 const nameOf = (value: string): string => VALUE_NAMES[value as Options[Option]];
 const SECTIONS: { label: string; options: Option[] }[] = [
   {
-    label: 'Luz e sombra',
-    options: ['lights', 'shadows', 'occlusion', 'reflections', 'bloom', 'flares', 'fog', 'rays'],
+    label: 'Luz e palco',
+    options: [
+      'lights',
+      'floor',
+      'shadows',
+      'occlusion',
+      'reflections',
+      'bloom',
+      'flares',
+      'fog',
+      'rays',
+    ],
   },
   {
     label: 'Personagens e materiais',
@@ -118,11 +129,18 @@ export class SettingsPanel {
   /** Nome do gênero que está tocando. */
   readonly playing = input.required<() => string>();
   protected readonly song = signal('');
-  protected readonly musicLabel = computed(() =>
-    this.settings.styles().length ? 'Música' : 'Música: automática (animadas e variadas)',
+  protected readonly about = computed(() =>
+    this.settings.mode() === 'baby'
+      ? 'Fundo preto, só os bichinhos e música calma. Abaixo, dá para somar o que quiser.'
+      : 'Luzes, palco, objetos em volta e música animada.',
   );
+  protected readonly musicLabel = computed(() => {
+    if (this.settings.choices().music) return 'Música';
+    const kind = this.settings.mode() === 'baby' ? 'calmas' : 'animadas e variadas';
+    return `Música: automática (${kind})`;
+  });
   protected readonly styles = computed(() => {
-    const chosen = this.settings.styles();
+    const chosen = this.settings.choices().music ?? [];
     return STYLE_KEYS.map((key) => ({
       key,
       name: MUSIC_STYLES[key],
@@ -199,6 +217,11 @@ export class SettingsPanel {
       last = { at, frames };
     }, READ_EVERY_MILLISECONDS);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
+  }
+
+  protected setMode(value: string | undefined): void {
+    const mode = MODES.find((name) => name === value);
+    if (mode) this.settings.mode.set(mode);
   }
 
   protected setDefinition(value: string | undefined): void {

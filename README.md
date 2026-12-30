@@ -2,6 +2,8 @@
 
 Um show sem fim de frutas, legumes, doces, comidas, instrumentos, brinquedos e animais 3D com rosto feliz, que dançam e dão cambalhotas de 360° em câmera lenta em um fundo preto, com música inventada na hora, de vários gêneros, em sincronia com a dança, as luzes e os objetos. Em aparelho fraco, o mesmo show vira um desenho animado em 2D. Feito para abrir na TV ou no celular, em tela cheia, e deixar tocando.
 
+O site abre no **modo bebê**, pensado para acalmar e distrair recém-nascidos: fundo preto, poucos personagens grandes e lentos, música calma e baixa, e mais nada. O **show completo**, com luzes, palco, objetos e música animada, é opcional e fica nos ajustes.
+
 **No ar:** https://sensorial.dudushy.dev
 
 ## Como usar
@@ -40,11 +42,27 @@ Tudo é sorteado e desenhado na hora; não há vídeo, imagem nem arquivo de áu
 - **Menos pixels:** nos outros níveis, cada personagem usa uma fatia do buffer de profundidade (`depth.ts`), então a placa de vídeo pula os pixels escondidos; os opacos são desenhados da frente para trás, para haver o que pular.
 - **Acessibilidade:** com "reduzir movimento" ligado no aparelho, os personagens não giram e quase não saem do lugar.
 
+### Modos
+
+O primeiro item dos ajustes escolhe o modo. Cada um guarda os próprios ajustes, então dá para somar ao do bebê só o que quiser (uma luz, alguns objetos, outro estilo de música) sem mexer no show.
+
+|                          | Bebê (padrão)           | Show completo           |
+| ------------------------ | ----------------------- | ----------------------- |
+| Fundo                    | preto                   | holofotes, neblina      |
+| Chão do palco            | não                     | às vezes                |
+| Objetos em volta         | nenhum                  | conforme a música       |
+| Personagens              | poucos                  | conforme a música       |
+| Velocidade               | 80%                     | 100%                    |
+| Música no automático     | calmas, em volume baixo | animadas, de 10 estilos |
+| Entre uma música e outra | sempre há alguém        | o palco esvazia         |
+
+Sem holofotes, os personagens quase pretos (gato preto, orca, tucano e sushi) não entram em cena, porque sumiriam no fundo. O vídeo gravado segue o modo escolhido. O padrão do modo bebê está em `BABY`, em `settings.ts`.
+
 ### Ajustes
 
 O botão de controles abre os quadros por segundo, música, gráficos, efeitos, definição, volume, velocidade, quantidade de personagens e quantidade de objetos. Tudo começa no automático, e o que a pessoa mudar fica guardado no navegador. Tocar fora do painel fecha os ajustes. No mesmo painel dá para gravar um vídeo.
 
-Em **Música**, dá para escolher um ou mais estilos. No **Auto**, eles se revezam, só com os gêneros animados: nem os de ninar nem os mais agitados. Se a música que toca não é de um estilo escolhido, ela se despede em poucos compassos e a próxima já é do estilo novo. O vídeo gravado segue a mesma escolha.
+Em **Música**, dá para escolher um ou mais estilos. No **Auto** do show, eles se revezam, só com os gêneros animados: nem os de ninar nem os mais agitados. Se a música que toca não é de um estilo escolhido, ela se despede em poucos compassos e a próxima já é do estilo novo. O vídeo gravado segue a mesma escolha.
 
 O automático dos gráficos não é um pacote pronto: é uma escada (`autopilot.ts`) que o teste da abertura sobe ou desce até caber em 60 quadros por segundo. A prioridade é, do que mais se protege ao que cede primeiro:
 
@@ -67,14 +85,15 @@ Cada efeito é um ajuste próprio, em três seções do painel. Todos têm **Aut
 
 | Seção                   | Ajuste              | Valores                                    | Vale em |
 | ----------------------- | ------------------- | ------------------------------------------ | ------- |
-| Luz e sombra            | Holofotes           | não, leve, médio, alto, ultra              | todos   |
-| Luz e sombra            | Sombras             | não, leve, médio, alto                     | todos   |
-| Luz e sombra            | Oclusão de ambiente | não, leve, alto                            | todos   |
-| Luz e sombra            | Reflexos            | não, leve, alto                            | todos   |
-| Luz e sombra            | Brilho (bloom)      | não, leve, alto                            | todos   |
-| Luz e sombra            | Clarão na lente     | não, sim                                   | 3D      |
-| Luz e sombra            | Neblina e poeira    | não, sim                                   | 3D      |
-| Luz e sombra            | Raios de luz        | não, sim                                   | 3D      |
+| Luz e palco             | Chão do palco       | não, sim                                   | todos   |
+| Luz e palco             | Holofotes           | não, leve, médio, alto, ultra              | todos   |
+| Luz e palco             | Sombras             | não, leve, médio, alto                     | todos   |
+| Luz e palco             | Oclusão de ambiente | não, leve, alto                            | todos   |
+| Luz e palco             | Reflexos            | não, leve, alto                            | todos   |
+| Luz e palco             | Brilho (bloom)      | não, leve, alto                            | todos   |
+| Luz e palco             | Clarão na lente     | não, sim                                   | 3D      |
+| Luz e palco             | Neblina e poeira    | não, sim                                   | 3D      |
+| Luz e palco             | Raios de luz        | não, sim                                   | 3D      |
 | Personagens e materiais | Detalhe das formas  | leve, médio, alto, ultra                   | todos   |
 | Personagens e materiais | Texturas realistas  | não, sim                                   | 3D      |
 | Personagens e materiais | Verniz              | não, sim                                   | 3D      |

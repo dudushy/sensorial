@@ -1,5 +1,19 @@
 <shy-card>
   <div class="fields">
+    <div class="field">
+      <span class="label">Modo</span>
+      <shy-segmented
+        label="Modo"
+        size="sm"
+        block
+        [value]="settings.mode()"
+        (valueChange)="setMode($event)"
+      >
+        <shy-segmented-item value="baby">Bebê</shy-segmented-item>
+        <shy-segmented-item value="show">Show completo</shy-segmented-item>
+      </shy-segmented>
+      <p class="reading">{{ about() }}</p>
+    </div>
     <p class="reading">{{ performance() }}</p>
     <div class="field" role="group" aria-labelledby="music-label">
       <span class="label" id="music-label">{{ musicLabel() }}</span>
@@ -8,8 +22,8 @@
           shyButton
           type="button"
           size="sm"
-          [variant]="settings.styles().length ? 'outline' : 'solid'"
-          [attr.aria-pressed]="!settings.styles().length"
+          [variant]="settings.choices().music ? 'outline' : 'solid'"
+          [attr.aria-pressed]="!settings.choices().music"
           (click)="settings.automate('music')"
         >
           Auto

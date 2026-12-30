@@ -1,7 +1,7 @@
 import { Composer, Note } from '../music/composer';
 import { Synth } from '../music/synth';
 import { Random } from '../show/random';
-import { Plan, SAMPLE_RATE, timelineOf } from './film';
+import { Plan, SAMPLE_RATE, speedOf, timelineOf } from './film';
 
 /** Notas agendadas por vez: todas juntas travariam o áudio do navegador. */
 const STEP_SECONDS = 2;
@@ -27,22 +27,24 @@ async function perform(
   gain.linearRampToValueAtTime(0, seconds);
 
   const timeline = timelineOf(plan);
+  const speed = speedOf(plan);
+  const secondsAt = (beat: number) => timeline.secondsAt(beat) / speed;
   const composer = new Composer(Random.seeded(seed + 1), timeline);
   const pending: Note[] = [];
   let composedBeat = 0;
   const schedule = (until: number) => {
-    while (timeline.secondsAt(composedBeat) < until) {
+    while (secondsAt(composedBeat) < until) {
       const { beat, notes } = composer.nextBar();
       pending.push(...notes);
       composedBeat = beat + 4;
     }
     while (pending.length) {
       const [note] = pending;
-      const start = timeline.secondsAt(note.beat);
+      const start = secondsAt(note.beat);
       if (start >= until) return;
       pending.shift();
       if (start >= fadeFrom) continue;
-      synth.play(note, start, timeline.secondsAt(note.beat + note.beats) - start);
+      synth.play(note, start, secondsAt(note.beat + note.beats) - start);
     }
   };
 

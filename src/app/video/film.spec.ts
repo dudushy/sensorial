@@ -32,6 +32,17 @@ describe('Plano do vídeo', () => {
     }
   });
 
+  it('mais lento, também acaba junto com a música', () => {
+    const scenery = { density: 0.5, objects: 0, speed: 0.8 };
+    for (let seed = 0; seed < 60; seed++) {
+      const plan = planFilm(3, seed, ['calm'], scenery);
+      const timeline = timelineOf(plan);
+      const last = timeline.sceneAt(timeline.beatAt((plan.fadeFrom - 1) * 0.8));
+      const end = timeline.secondsAt(last.startBeat + last.beats) / 0.8;
+      expect(end).toBeCloseTo(plan.fadeFrom, 6);
+    }
+  });
+
   it('abre do preto e termina no preto', () => {
     const plan = planFilm(3, 5);
     expect(brightnessAt(0, plan)).toBe(0);

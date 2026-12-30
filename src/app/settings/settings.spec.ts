@@ -10,7 +10,7 @@ import {
   renderingOf,
   valuesOf,
 } from './graphics';
-import { parseChoices } from './settings';
+import { BABY, parseChoices, parseMode } from './settings';
 
 const desktop: Device = {
   gpu: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060)',
@@ -22,6 +22,27 @@ const desktop: Device = {
   tv: false,
   reducedMotion: false,
 };
+
+describe('modo', () => {
+  it('sem escolha, é o do bebê', () => {
+    for (const text of [null, '', 'outro', 'baby']) expect(parseMode(text)).toBe('baby');
+    expect(parseMode('show')).toBe('show');
+  });
+
+  it('o do bebê não tem luz, chão nem efeito, em nenhum nível', () => {
+    for (const quality of QUALITIES) {
+      const { hdr, spotlights, shadowSize, reflections, bloom, floor, fog, rays } = renderingOf(
+        quality,
+        'auto',
+        1,
+        BABY.effects,
+      );
+      expect([hdr, floor, fog, rays]).toEqual([false, false, false, false]);
+      expect([spotlights, shadowSize, reflections, bloom]).toEqual([0, 0, 0, 0]);
+    }
+    expect(BABY.objects).toBe(0);
+  });
+});
 
 describe('estilos de música guardados', () => {
   it('aceita só os que existem, sem repetir, e ignora a lista vazia', () => {
