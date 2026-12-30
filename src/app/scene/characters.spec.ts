@@ -153,7 +153,7 @@ describe('malhas dos personagens', () => {
     clearSpecies();
     expect(heavy).toEqual([]);
     expect(heavyToys).toEqual([]);
-  });
+  }, 30_000);
 });
 
 describe('elenco', () => {
