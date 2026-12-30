@@ -1,3 +1,4 @@
+import type { Skin } from './skin';
 import { BufferGeometry, Shape, Vector3 } from 'three';
 import {
   Character,
@@ -25,6 +26,7 @@ const WHOLE: Character[] = [
     faces: [{ x: 0, y: 6, scale: 0.92 }],
     clip: [36, 50],
     skin: {
+      surface: 'wax',
       roughness: 0.28,
       mottle: { scale: 24, strength: 0.12 },
       pores: { cell: 9, radius: 2.6, depth: 0.25 },
@@ -72,6 +74,7 @@ const WHOLE: Character[] = [
     faces: [{ x: 0, y: -8, scale: 1.05 }],
     clip: [40, 50],
     skin: {
+      surface: 'peel',
       roughness: 0.36,
       mottle: { scale: 34, strength: 0.1 },
       pores: { cell: 6.5, radius: 2.9, depth: 0.6 },
@@ -109,6 +112,7 @@ const WHOLE: Character[] = [
     faces: [{ x: -26, y: -2, scale: 0.66 }],
     clip: [2, 60],
     skin: {
+      surface: 'wax',
       roughness: 0.4,
       mottle: { scale: 20, strength: 0.07 },
       spots: { cell: 17, radius: 4.2, strength: 0.7, color: '#7a4a12' },
@@ -143,6 +147,7 @@ const WHOLE: Character[] = [
     faces: [{ x: 0, y: 8, scale: 0.84 }],
     clip: [58, 36],
     skin: {
+      surface: 'flesh',
       roughness: 0.34,
       mottle: { scale: 6, strength: 0.17 },
       spots: { cell: 13, radius: 2.4, strength: 0.4, color: '#ffb3b3' },
@@ -183,7 +188,7 @@ const WHOLE: Character[] = [
     hues: [0, 0, -165],
     faces: [{ x: 0, y: 2, scale: 0.86 }],
     clip: [40, 40],
-    skin: { roughness: 0.24, mottle: { scale: 19, strength: 0.24 }, fuzz: 0.3 },
+    skin: { surface: 'wax', roughness: 0.24, mottle: { scale: 19, strength: 0.24 }, fuzz: 0.3 },
     body: () => {
       const paint = (position: Vector3) => mix('#6f2bc9', '#a85cf2', (position.y + 80) / 130);
       const ring = (y: number, radius: number, count: number, turn: number) =>
@@ -220,6 +225,7 @@ const WHOLE: Character[] = [
     faces: [{ x: 0, y: -28, scale: 0.88 }],
     clip: [40, 18],
     skin: {
+      surface: 'wax',
       roughness: 0.42,
       mottle: { scale: 9, strength: 0.16 },
       spots: { cell: 12, radius: 3, strength: 0.6, color: '#8f4a10' },
@@ -256,6 +262,7 @@ const WHOLE: Character[] = [
     faces: [{ x: 0, y: -8, scale: 1.05 }],
     clip: [42, 48],
     skin: {
+      surface: 'wax',
       roughness: 0.22,
       streaks: { frequency: 9, strength: 0.5, color: '#ffc04d' },
       spots: { cell: 13, radius: 1.9, strength: 0.7, color: '#ffe9b8' },
@@ -294,6 +301,7 @@ const WHOLE: Character[] = [
     faces: [{ x: 0, y: -34, scale: 0.98 }],
     clip: [20, 54],
     skin: {
+      surface: 'wax',
       roughness: 0.38,
       mottle: { scale: 30, strength: 0.1 },
       spots: { cell: 9, radius: 1.8, strength: 0.6, color: '#6f7d1c' },
@@ -319,7 +327,7 @@ const WHOLE: Character[] = [
     hues: [0, 18],
     faces: [{ x: 0, y: -12, scale: 1.05 }],
     clip: [46, 40],
-    skin: { roughness: 0.6, mottle: { scale: 26, strength: 0.3 }, fuzz: 0.4 },
+    skin: { surface: 'wax', roughness: 0.6, mottle: { scale: 26, strength: 0.3 }, fuzz: 0.4 },
     body: () =>
       join(
         blob(
@@ -345,6 +353,7 @@ const WHOLE: Character[] = [
     faces: [{ x: 0, y: -10, scale: 1.02 }],
     clip: [42, 46],
     skin: {
+      surface: 'wax',
       roughness: 0.8,
       mottle: { scale: 26, strength: 0.14 },
       streaks: { frequency: 5, strength: 0.35, color: '#ff5f63' },
@@ -386,6 +395,7 @@ const WHOLE: Character[] = [
     ],
     clip: [64, 0],
     skin: {
+      surface: 'wax',
       roughness: 0.12,
       mottle: { scale: 26, strength: 0.16 },
       spots: { cell: 13, radius: 1.5, strength: 0.4, color: '#ff9fb0' },
@@ -423,6 +433,7 @@ const WHOLE: Character[] = [
     faces: [{ x: 0, y: -2, scale: 0.84 }],
     clip: [50, 58],
     skin: {
+      surface: 'flesh',
       roughness: 0.55,
       mottle: { scale: 11, strength: 0.1 },
       spots: { cell: 5.5, radius: 1.7, strength: 0.6, color: '#4f2d10' },
@@ -455,6 +466,7 @@ const WHOLE: Character[] = [
     faces: [{ x: 0, y: -4, scale: 0.96 }],
     clip: [36, 46],
     skin: {
+      surface: 'peel',
       roughness: 0.34,
       mottle: { scale: 30, strength: 0.08 },
       pores: { cell: 7, radius: 3.1, depth: 0.6 },
@@ -486,6 +498,7 @@ const WHOLE: Character[] = [
     faces: [{ x: 0, y: -10, scale: 1 }],
     clip: [50, 44],
     skin: {
+      surface: 'wax',
       roughness: 0.32,
       mottle: { scale: 38, strength: 0.16 },
       spots: { cell: 11, radius: 1.8, strength: 0.65, color: '#fff0a8' },
@@ -515,6 +528,7 @@ const WHOLE: Character[] = [
     faces: [{ x: 0, y: -8, scale: 1.02 }],
     clip: [40, 50],
     skin: {
+      surface: 'wax',
       roughness: 0.4,
       mottle: { scale: 30, strength: 0.28 },
       spots: { cell: 14, radius: 1.6, strength: 0.45, color: '#e7b8f5' },
@@ -553,6 +567,7 @@ const WHOLE: Character[] = [
     faces: [{ x: 0, y: -32, scale: 0.72 }],
     clip: [24, 52],
     skin: {
+      surface: 'flesh',
       roughness: 0.42,
       mottle: { scale: 20, strength: 0.09 },
       pores: { cell: 7.5, radius: 3.4, depth: 0.8 },
@@ -583,6 +598,7 @@ const WHOLE: Character[] = [
     faces: [{ x: 0, y: -8, scale: 0.94 }],
     clip: [44, 46],
     skin: {
+      surface: 'wax',
       roughness: 0.36,
       mottle: { scale: 22, strength: 0.16 },
       streaks: { frequency: 8, strength: 0.4, color: '#ff9fd0' },
@@ -605,7 +621,7 @@ const WHOLE: Character[] = [
     hues: [0, -60, -95],
     faces: [{ x: 0, y: -2, scale: 0.88 }],
     clip: [40, 40],
-    skin: { roughness: 0.34, mottle: { scale: 11, strength: 0.16 }, fuzz: 0.4 },
+    skin: { surface: 'wax', roughness: 0.34, mottle: { scale: 11, strength: 0.16 }, fuzz: 0.4 },
     body: () => {
       const paint = ({ y }: Vector3) => mix('#c0144d', '#ff5583', (y + 80) / 150);
       return join(
@@ -624,6 +640,7 @@ const WHOLE: Character[] = [
     faces: [{ x: 0, y: -10, scale: 1.05 }],
     clip: [46, 46],
     skin: {
+      surface: 'rough',
       roughness: 0.6,
       mottle: { scale: 30, strength: 0.08 },
       net: { scale: 17, strength: 0.75, color: '#fffbe6' },
@@ -658,6 +675,7 @@ const WHOLE: Character[] = [
     faces: [{ x: 0, y: -2, scale: 0.86 }],
     clip: [56, 56],
     skin: {
+      surface: 'peel',
       roughness: 0.3,
       mottle: { scale: 7, strength: 0.13 },
       pores: { cell: 6.5, radius: 2.9, depth: 0.6 },
@@ -687,7 +705,7 @@ const WHOLE: Character[] = [
   },
 ];
 
-const JUICY = { roughness: 0.34, mottle: { scale: 9, strength: 0.12 } };
+const JUICY: Skin = { surface: 'flesh', roughness: 0.34, mottle: { scale: 9, strength: 0.12 } };
 
 /** Outras versões: inteiras que só existiam cortadas, metades e descascadas. */
 const VERSIONS: Character[] = [
@@ -717,7 +735,7 @@ const VERSIONS: Character[] = [
     hues: [0, -10],
     faces: [{ x: 0, y: 4, scale: 0.88 }],
     clip: [38, 50],
-    skin: { roughness: 0.42, mottle: { scale: 8, strength: 0.16 } },
+    skin: { surface: 'flesh', roughness: 0.42, mottle: { scale: 8, strength: 0.16 } },
     body: () =>
       join(
         ...around(9, (angle) =>
@@ -738,7 +756,7 @@ const VERSIONS: Character[] = [
     hues: [0],
     faces: [{ x: -26, y: 10, scale: 0.62 }],
     clip: [0, 62],
-    skin: { roughness: 0.6, mottle: { scale: 12, strength: 0.06 } },
+    skin: { surface: 'flesh', roughness: 0.6, mottle: { scale: 12, strength: 0.06 } },
     body: () =>
       blob(
         ({ x, y, z }) => {
@@ -772,7 +790,7 @@ const VERSIONS: Character[] = [
     hues: [0, -20],
     faces: [{ x: 0, y: -4, scale: 1 }],
     clip: [46, 44],
-    skin: { roughness: 0.25, mottle: { scale: 14, strength: 0.14 } },
+    skin: { surface: 'wax', roughness: 0.25, mottle: { scale: 14, strength: 0.14 } },
     body: () =>
       blob(
         ({ x, y, z }) => [x * 92, y * 80 - 4, z * 82],
@@ -818,7 +836,7 @@ const VERSIONS: Character[] = [
     hues: [0, 92, 45],
     faces: [{ x: 0, y: -26, scale: 0.72 }],
     clip: [48, 46],
-    skin: { roughness: 0.4, mottle: { scale: 18, strength: 0.05 } },
+    skin: { surface: 'flesh', roughness: 0.4, mottle: { scale: 18, strength: 0.05 } },
     body: () =>
       halved({
         size: [86, 78, 78],
@@ -852,7 +870,7 @@ const VERSIONS: Character[] = [
     hues: [0, -28],
     faces: [{ x: 0, y: -36, scale: 0.76 }],
     clip: [24, 50],
-    skin: { roughness: 0.4, mottle: { scale: 18, strength: 0.06 } },
+    skin: { surface: 'flesh', roughness: 0.4, mottle: { scale: 18, strength: 0.06 } },
     body: () =>
       halved({
         size: [80, 90, 74],
@@ -886,6 +904,7 @@ const VERSIONS: Character[] = [
     faces: [{ x: 0, y: -2, scale: 0.94 }],
     clip: [38, 50],
     skin: {
+      surface: 'rough',
       roughness: 0.75,
       mottle: { scale: 11, strength: 0.14 },
       spots: { cell: 5.5, radius: 1.7, strength: 0.6, color: '#4f2d10' },
@@ -902,6 +921,7 @@ const VERSIONS: Character[] = [
     faces: [{ x: 0, y: -32, scale: 0.94 }],
     clip: [22, 54],
     skin: {
+      surface: 'rough',
       roughness: 0.4,
       mottle: { scale: 20, strength: 0.18 },
       pores: { cell: 7.5, radius: 3.4, depth: 0.9 },
@@ -970,7 +990,7 @@ const VERSIONS: Character[] = [
     hues: [0, 65],
     faces: [{ x: 0, y: -4, scale: 0.84 }],
     clip: [44, 48],
-    skin: { roughness: 0.4, mottle: { scale: 9, strength: 0.05 } },
+    skin: { surface: 'flesh', roughness: 0.4, mottle: { scale: 9, strength: 0.05 } },
     body: () =>
       halved({
         size: [76, 84, 70],
@@ -1051,6 +1071,7 @@ const VERSIONS: Character[] = [
     faces: [{ x: 0, y: -10, scale: 1 }],
     clip: [42, 48],
     skin: {
+      surface: 'rough',
       roughness: 0.85,
       streaks: { frequency: 14, strength: 0.6, color: '#c9955c' },
       mottle: { scale: 7, strength: 0.25 },
@@ -1071,7 +1092,7 @@ const VERSIONS: Character[] = [
     hues: [0],
     faces: [{ x: 0, y: -2, scale: 0.86 }],
     clip: [54, 54],
-    skin: { roughness: 0.6, mottle: { scale: 8, strength: 0.1 } },
+    skin: { surface: 'cream', roughness: 0.6, mottle: { scale: 8, strength: 0.1 } },
     body: () =>
       halved({
         size: [88, 86, 80],
@@ -1129,7 +1150,7 @@ const VERSIONS: Character[] = [
     hues: [0, -30],
     faces: [{ x: 0, y: 4, scale: 0.94 }],
     clip: [42, 44],
-    skin: { roughness: 0.18, mottle: { scale: 26, strength: 0.14 }, fuzz: 0.35 },
+    skin: { surface: 'wax', roughness: 0.18, mottle: { scale: 26, strength: 0.14 }, fuzz: 0.35 },
     body: () =>
       blob(({ x, y, z }) => [x * 74, y * 82 - 6, z * 74], shaded('#7fb52a', '#b7dd4c', '#dcf58c')),
     detail: () =>

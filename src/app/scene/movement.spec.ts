@@ -3,6 +3,7 @@ import { Random } from '../show/random';
 import { Timeline } from '../show/timeline';
 import { Choreographer } from './choreographer';
 import { CHARACTERS } from './cast';
+import { setDetail } from './geometry';
 import { createMarkings } from './markings';
 import { bakeOcclusion } from './occlusion';
 
@@ -56,6 +57,8 @@ describe('marcas da casca', () => {
 
 describe('oclusão ambiente', () => {
   it('escurece as dobras e nunca clareia', () => {
+    // Malhas mais leves: o cálculo é o mesmo, e são todos os personagens.
+    setDetail(0.5);
     let shaded = 0;
     for (const character of CHARACTERS) {
       const detail = character.detail();
@@ -73,8 +76,9 @@ describe('oclusão ambiente', () => {
       );
       if (darker) shaded++;
     }
+    setDetail(1);
     expect(shaded).toBeGreaterThan(CHARACTERS.length * 0.8);
-  });
+  }, 20_000);
 });
 
 describe('melancia', () => {

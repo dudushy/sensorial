@@ -1,3 +1,4 @@
+import type { Skin } from './skin';
 import { Vector3 } from 'three';
 import { starShape } from './accessories';
 import { Character, around, polygon, shaded } from './character';
@@ -19,8 +20,13 @@ import {
 
 const { PI, abs, atan2, cos, floor, hypot, max, sin } = Math;
 
-const PLASTIC = { roughness: 0.14 };
-const PLUSH = { roughness: 0.9, mottle: { scale: 6, strength: 0.12 }, fuzz: 0.5 };
+const PLASTIC: Skin = { surface: 'plastic', roughness: 0.14 };
+const PLUSH: Skin = {
+  surface: 'plush',
+  roughness: 0.9,
+  mottle: { scale: 6, strength: 0.12 },
+  fuzz: 0.5,
+};
 const RAINBOW = [0, 45, 100, 160, 210, 280];
 
 const wheel = (x: number, y: number, z: number, radius: number) =>
@@ -73,7 +79,7 @@ export const PLAYTHINGS: Character[] = [
     hues: [0],
     faces: [{ x: 0, y: -2, scale: 0.94 }],
     clip: [46, 50],
-    skin: { roughness: 0.3 },
+    skin: { surface: 'leather', roughness: 0.3 },
     clean: true,
     body: () => ball([0, 0, 0], 86, '#fbfbff', 40),
     detail: () =>
@@ -92,7 +98,7 @@ export const PLAYTHINGS: Character[] = [
     hues: [0, 200],
     faces: [{ x: 0, y: -20, scale: 0.84 }],
     clip: [48, 48],
-    skin: { roughness: 0.6, pores: { cell: 6, radius: 2.4, depth: -0.6 } },
+    skin: { surface: 'leather', roughness: 0.6, pores: { cell: 6, radius: 2.4, depth: -0.6 } },
     clean: true,
     body: () => ball([0, 0, 0], 86, ({ y }) => mix('#d9601a', '#ff8f3a', (y + 86) / 172), 36),
     detail: () =>
@@ -511,7 +517,7 @@ export const PLAYTHINGS: Character[] = [
     hues: RAINBOW,
     faces: [{ x: 0, y: 24, scale: 0.72 }],
     clip: [36, 48],
-    skin: { roughness: 0.4 },
+    skin: { surface: 'fabric', roughness: 0.4 },
     clean: true,
     body: () =>
       slab(

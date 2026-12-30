@@ -9,7 +9,7 @@ import {
   Object3D,
   Texture,
 } from 'three';
-import { Slot, accessoryGeometry } from './accessories';
+import { Slot, accessoryGeometry, accessorySkin } from './accessories';
 import { sliceDepth } from './depth';
 import { EXPRESSIONS, Expression, FACE_REACH, createFaceTexture } from './faces';
 import { CHARACTERS } from './cast';
@@ -17,7 +17,7 @@ import { Character, Face } from './character';
 import { frontRelief } from './geometry';
 import { Look } from './looks';
 import { occlusionDirections, occlusionSteps } from './occlusion';
-import { FOLIAGE, PLAIN, SkinGraphics, skinMaterial } from './skin';
+import { FOLIAGE, SkinGraphics, TRIM, skinMaterial } from './skin';
 
 const FACE_CELLS = 28;
 /** Distância entre o rosto e a casca, para os dois não disputarem o mesmo pixel. */
@@ -253,7 +253,11 @@ export class CharacterModel {
       0,
     );
     if (parts.detail) {
-      this.add(parts.detail, skinMaterial(FOLIAGE, { graphics, markings }), 1);
+      this.add(
+        parts.detail,
+        skinMaterial(character.clean ? TRIM : FOLIAGE, { graphics, markings }),
+        1,
+      );
     }
 
     this.texture = createFaceTexture(look.face, graphics.economy ? 192 : 384);
@@ -275,7 +279,7 @@ export class CharacterModel {
       const piece = look.outfit[slot];
       const anchors = parts.anchors[slot];
       if (!piece || !anchors.length) continue;
-      const material = skinMaterial(PLAIN, { hue: piece.hue, graphics });
+      const material = skinMaterial(accessorySkin(piece.kind), { hue: piece.hue, graphics });
       for (const { position, rotation, scale } of anchors) {
         const mesh = this.add(accessoryGeometry(piece.kind), material, 3);
         mesh.position.set(...position);

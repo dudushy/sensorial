@@ -1,3 +1,4 @@
+import type { Skin } from './skin';
 import { BufferGeometry, Shape } from 'three';
 import { Character, around, curved, mirrored } from './character';
 import {
@@ -17,8 +18,12 @@ import {
 
 const { PI, abs, atan2, cos, sin } = Math;
 
-const WOOD = { roughness: 0.3, streaks: { frequency: 5, strength: 0.4, color: '#8a4a1c' } };
-const LACQUER = { roughness: 0.14 };
+const WOOD: Skin = {
+  surface: 'wood',
+  roughness: 0.3,
+  streaks: { frequency: 5, strength: 0.4, color: '#8a4a1c' },
+};
+const LACQUER: Skin = { surface: 'plastic', roughness: 0.14 };
 const GOLD = '#ffc63d';
 const STEEL = '#dfe6f2';
 
@@ -227,7 +232,11 @@ export const INSTRUMENTS: Character[] = [
     hues: [0, -10],
     faces: [{ x: 0, y: -50, scale: 0.7 }],
     clip: [30, 4],
-    skin: { roughness: 0.16, streaks: { frequency: 6, strength: 0.4, color: '#7a2f10' } },
+    skin: {
+      surface: 'wood',
+      roughness: 0.16,
+      streaks: { frequency: 6, strength: 0.4, color: '#7a2f10' },
+    },
     clean: true,
     body: () =>
       slab(
@@ -321,7 +330,7 @@ export const INSTRUMENTS: Character[] = [
     hues: [0, 130, 210, 280],
     faces: [{ x: 0, y: 0, scale: 0.92 }],
     clip: [54, 54],
-    skin: { roughness: 0.3 },
+    skin: { surface: 'leather', roughness: 0.3 },
     clean: true,
     body: () =>
       join(
@@ -353,7 +362,7 @@ export const INSTRUMENTS: Character[] = [
     hues: [0, -12, 160],
     faces: [{ x: 0, y: -16, scale: 0.84 }],
     clip: [32, 34],
-    skin: { roughness: 0.1 },
+    skin: { surface: 'metal', roughness: 0.1 },
     clean: true,
     body: () =>
       lathe(
@@ -394,7 +403,7 @@ export const INSTRUMENTS: Character[] = [
     hues: [0, 40, 190],
     faces: [{ x: 0, y: -54, scale: 0.6 }],
     clip: [60, -40],
-    skin: { roughness: 0.08 },
+    skin: { surface: 'metal', roughness: 0.08 },
     clean: true,
     body: () =>
       join(
@@ -528,7 +537,7 @@ export const INSTRUMENTS: Character[] = [
     hues: [0, -14, 160],
     faces: [{ x: 0, y: -10, scale: 0.72 }],
     clip: [54, 34],
-    skin: { roughness: 0.08 },
+    skin: { surface: 'metal', roughness: 0.08 },
     clean: true,
     body: () => {
       const bell = new Shape();

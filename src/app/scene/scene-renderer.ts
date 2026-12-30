@@ -26,6 +26,7 @@ import {
 import { setDetail } from './geometry';
 import { Look } from './looks';
 import { Pipeline } from './pipeline';
+import { clearSurfaces, loadSurfaces, surfaceUniforms } from './surfaces';
 import { StageLights } from './stage-lights';
 
 const FIELD_OF_VIEW = 24;
@@ -153,6 +154,7 @@ export class SceneRenderer {
     this.resizeObserver.disconnect();
     cancelAnimationFrame(this.frame);
     this.clearModels();
+    clearSurfaces();
     this.pipeline.dispose();
     this.stage.dispose();
     this.renderer.dispose();
@@ -198,6 +200,10 @@ export class SceneRenderer {
     clearAccessories();
     setDetail(graphics.detail);
     this.ambience.build(graphics);
+    if (graphics.cinematic) {
+      // Sem os mapas o show continua, só com menos detalhe.
+      loadSurfaces(this.renderer).catch((error) => console.warn('Sem mapas de textura.', error));
+    } else clearSurfaces();
     if (!graphics.economy && !this.scene.environment) this.addEnvironment();
     this.pipeline?.dispose();
     this.stage?.dispose();
@@ -302,6 +308,9 @@ export class SceneRenderer {
   /** Luz geral mais baixa com holofote aceso, e reflexos que passeiam devagar. */
   private updateLights(seconds: number): void {
     const { stage, scene } = this;
+    const { uSurfaces, uSurfaceFade } = surfaceUniforms;
+    // Aparecem aos poucos, sem troca visível.
+    if (uSurfaces.value) uSurfaceFade.value = Math.min(1, uSurfaceFade.value + 0.01);
     stage.update(seconds, this.width, this.height, this.reducedMotion.matches);
     this.key.intensity = HOUSE.key * stage.houseLight;
     this.rim.intensity = HOUSE.rim * stage.houseLight;

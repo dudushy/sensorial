@@ -1,3 +1,4 @@
+import type { Skin } from './skin';
 import { Vector3 } from 'three';
 import { heartShape } from './accessories';
 import { Character, around, mirrored, shaded, sprinkles } from './character';
@@ -19,9 +20,9 @@ import {
 
 const { PI, abs, atan2, cos, hypot, max, min, sin } = Math;
 
-const BAKED = { roughness: 0.62, mottle: { scale: 11, strength: 0.16 } };
-const CREAMY = { roughness: 0.34, mottle: { scale: 26, strength: 0.06 } };
-const CANDY = { roughness: 0.12 };
+const BAKED: Skin = { surface: 'crust', roughness: 0.62, mottle: { scale: 11, strength: 0.16 } };
+const CREAMY: Skin = { surface: 'cream', roughness: 0.34, mottle: { scale: 26, strength: 0.06 } };
+const CANDY: Skin = { surface: 'plastic', roughness: 0.12 };
 const PASTEL = [0, 45, 120, 190, 250];
 
 const cherry = (x: number, y: number, z: number) =>
@@ -63,7 +64,7 @@ export const SWEETS: Character[] = [
     hues: PASTEL,
     faces: [{ x: 0, y: -52, scale: 0.68 }],
     clip: [46, 40],
-    skin: { roughness: 0.16 },
+    skin: { surface: 'cream', roughness: 0.16 },
     clean: true,
     body: () => torus(56, 35, '#ff8fc0').translate(0, 0, 7),
     detail: () =>
@@ -87,7 +88,7 @@ export const SWEETS: Character[] = [
     hues: [0],
     faces: [{ x: 0, y: -52, scale: 0.68 }],
     clip: [46, 40],
-    skin: { roughness: 0.14 },
+    skin: { surface: 'cream', roughness: 0.14 },
     clean: true,
     body: () => torus(56, 36, '#6b3a20').translate(0, 0, 6),
     detail: () =>
@@ -252,7 +253,7 @@ export const SWEETS: Character[] = [
     hues: [0, 30, 90, 200, 260],
     faces: [{ x: 0, y: 26, scale: 0.8 }],
     clip: [34, 66],
-    skin: { roughness: 0.2, mottle: { scale: 14, strength: 0.08 } },
+    skin: { surface: 'cream', roughness: 0.2, mottle: { scale: 14, strength: 0.08 } },
     clean: true,
     body: () =>
       slab(
@@ -353,7 +354,7 @@ export const SWEETS: Character[] = [
     hues: [0, 200, 90],
     faces: [{ x: -6, y: -12, scale: 0.86 }],
     clip: [-52, 58],
-    skin: { roughness: 0.3 },
+    skin: { surface: 'cream', roughness: 0.3 },
     clean: true,
     body: () =>
       blob(
@@ -398,7 +399,7 @@ export const SWEETS: Character[] = [
     hues: PASTEL,
     faces: [{ x: 0, y: 0, scale: 0.92 }],
     clip: [54, 54],
-    skin: { roughness: 0.5, mottle: { scale: 9, strength: 0.05 } },
+    skin: { surface: 'cream', roughness: 0.5, mottle: { scale: 9, strength: 0.05 } },
     clean: true,
     body: () => {
       const shell = (side: number) =>
@@ -456,7 +457,7 @@ export const SWEETS: Character[] = [
     hues: [0, 50, 130, 210, 280],
     faces: [{ x: 0, y: -34, scale: 0.84 }],
     clip: [44, 6],
-    skin: { roughness: 0.3 },
+    skin: { surface: 'cream', roughness: 0.3 },
     clean: true,
     body: () => box([126, 118, 40], '#e8344e', 7).translate(0, -38, 0),
     detail: () =>
@@ -477,6 +478,7 @@ export const SWEETS: Character[] = [
     faces: [{ x: 0, y: -22, scale: 0.86 }],
     clip: [54, 24],
     skin: {
+      surface: 'crumb',
       roughness: 0.7,
       pores: { cell: 9, radius: 2.4, depth: 0.5 },
       mottle: { scale: 10, strength: 0.1 },
@@ -503,7 +505,7 @@ export const SWEETS: Character[] = [
     hues: [0, -8],
     faces: [{ x: 0, y: -16, scale: 0.86 }],
     clip: [44, 14],
-    skin: { roughness: 0.16, mottle: { scale: 30, strength: 0.06 } },
+    skin: { surface: 'cream', roughness: 0.16, mottle: { scale: 30, strength: 0.06 } },
     clean: true,
     body: () =>
       lathe(
@@ -547,7 +549,7 @@ export const SWEETS: Character[] = [
     hues: [0, -6],
     faces: [{ x: 0, y: 14, scale: 0.92 }],
     clip: [44, 58],
-    skin: { roughness: 0.34, mottle: { scale: 12, strength: 0.16 } },
+    skin: { surface: 'crust', roughness: 0.34, mottle: { scale: 12, strength: 0.16 } },
     clean: true,
     body: () => ball([0, 12, 0], 80, ({ y }) => mix('#4a2412', '#7d4426', (y + 68) / 150), 34),
     detail: () =>
@@ -568,7 +570,7 @@ export const SWEETS: Character[] = [
     hues: [0, -130, -60, 60],
     faces: [{ x: 0, y: 26, scale: 0.88 }],
     clip: [44, 62],
-    skin: { roughness: 0.9, mottle: { scale: 7, strength: 0.14 }, fuzz: 0.7 },
+    skin: { surface: 'plush', roughness: 0.9, mottle: { scale: 7, strength: 0.14 }, fuzz: 0.7 },
     clean: true,
     body: () => {
       const paint = ({ y }: Vector3) => mix('#ff8cc6', '#ffc9e6', (y + 30) / 120);
@@ -595,7 +597,7 @@ export const SWEETS: Character[] = [
     hues: [0, 50, 110, 200, 280],
     faces: [{ x: 0, y: -16, scale: 0.84 }],
     clip: [42, 28],
-    skin: { roughness: 0.06, fuzz: 0.35 },
+    skin: { surface: 'cream', roughness: 0.06, fuzz: 0.35 },
     clean: true,
     body: () =>
       blob(

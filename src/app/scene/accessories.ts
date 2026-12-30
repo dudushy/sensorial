@@ -15,6 +15,7 @@ import {
   step,
   tube,
 } from './geometry';
+import type { Skin } from './skin';
 import { bakeOcclusion, occlusionDirections } from './occlusion';
 
 const { PI, abs, cos, sin } = Math;
@@ -397,6 +398,15 @@ const BUILDERS = { ...HATS, ...EYEWEAR, ...CLIPS, ...NECKWEAR } as Record<
   Accessory,
   () => BufferGeometry
 >;
+
+const METALS: Accessory[] = ['crown', 'medal'];
+const CLOTHES: Accessory[] = [...ACCESSORIES.hat, 'bow', 'bowTie', 'necktie'];
+
+/** Material de cada acessório: ouro, tecido ou plástico. */
+export function accessorySkin(kind: Accessory): Skin {
+  if (METALS.includes(kind)) return { surface: 'metal', roughness: 0.32 };
+  return { surface: CLOTHES.includes(kind) ? 'fabric' : 'plastic', roughness: 0.32 };
+}
 
 const cache = new Map<Accessory, BufferGeometry>();
 

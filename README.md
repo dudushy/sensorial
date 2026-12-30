@@ -40,9 +40,9 @@ O botão de controles abre gráficos, volume, velocidade e densidade de elemento
 | Alto     | sim         | sim     | sim    | sim      | 3         |
 | Ultra    | sim         | sim     | sim    | sim      | 4         |
 
-O **Ultra** desenha em até 4K e soma acabamento de cinema: microrrelevo na casca, luz que atravessa a polpa, neblina nos fachos, raios de luz, poeira no ar, sombras de 4096 pixels, malhas mais finas, aberração de lente, vinheta e grão de filme. É para placa de vídeo dedicada.
+O **Ultra** desenha em até 4K e soma acabamento de cinema: mapas de textura com relevo, rugosidade e sombreado para 14 materiais (casca de cítrico, polpa, miolo de pão, madeira, metal, pelúcia, tecido...), luz que atravessa a polpa, neblina nos fachos, raios de luz, poeira no ar, sombras de 4096 pixels, malhas mais finas, aberração de lente, vinheta e grão de filme. É para placa de vídeo dedicada. Os mapas (`surface-maps.ts`) são desenhados na própria placa, sem baixar imagens, e nem o código deles é baixado nos outros níveis.
 
-Para criar um personagem, acrescente um item na lista da categoria dele, dentro de uma esfera de raio 100; `family` junta as versões da mesma coisa. Para criar um objeto, acrescente um item em `TOY_CATALOG`, com pelo menos três modelos. Para criar um acessório, acrescente um item em `HATS`, `EYEWEAR`, `CLIPS` ou `NECKWEAR`; o lugar dele em cada personagem é calculado pela malha. Para criar um passo, acrescente uma função em `MOVES` que comece e termine com o personagem em pé e parado, e diga em `MOVE_ENERGY` quanto ele agita a tela. Para criar um estilo de música, acrescente um item em `GENRES`.
+Para criar um personagem, acrescente um item na lista da categoria dele, com o material em `surface`, dentro de uma esfera de raio 100; `family` junta as versões da mesma coisa. Para criar um objeto, acrescente um item em `TOY_CATALOG`, com pelo menos três modelos. Para criar um acessório, acrescente um item em `HATS`, `EYEWEAR`, `CLIPS` ou `NECKWEAR`; o lugar dele em cada personagem é calculado pela malha. Para criar um passo, acrescente uma função em `MOVES` que comece e termine com o personagem em pé e parado, e diga em `MOVE_ENERGY` quanto ele agita a tela. Para criar um estilo de música, acrescente um item em `GENRES`.
 
 ## Desenvolvimento
 

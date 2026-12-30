@@ -3,6 +3,7 @@ import type { Graphics } from '../settings/graphics';
 import { economyMaterial } from './economy';
 import { Markings, blushColor } from './markings';
 import { SKIN_NOISE } from './noise';
+import { SURFACES, SURFACE_LOOK, Surface, surfaceUniforms } from './surfaces';
 
 /** Pintinhas espalhadas: `cell` é a distância média entre elas, nas unidades do personagem. */
 interface Spots {
@@ -17,6 +18,8 @@ interface Spots {
  * o desenho acompanha a malha, não tem emenda e fica nítido em qualquer tamanho.
  */
 export interface Skin {
+  /** Material do mapa de textura, usado no nível de cinema. */
+  surface?: Surface;
   /** 0 é espelhado, 1 é fosco. */
   roughness: number;
   /** Manchas suaves de claro e escuro. */
@@ -34,11 +37,42 @@ export interface Skin {
   flesh?: { front: number; frequency: number; strength: number };
 }
 
-export const PLAIN: Skin = { roughness: 0.32 };
-export const FOLIAGE: Skin = { roughness: 0.42, mottle: { scale: 7, strength: 0.16 } };
+export const FOLIAGE: Skin = {
+  surface: 'leaf',
+  roughness: 0.42,
+  mottle: { scale: 7, strength: 0.16 },
+};
 
 const VERTEX = `
 varying vec3 vSkin;
+varying vec3 vSkinNormal;
+`;
+
+/**
+ * Mapas aplicados pelos três lados da peça, sem precisar de coordenadas na malha. Cada
+ * lado entra com o peso da direção em que a casca olha.
+ */
+const SURFACE_MAPS = `
+#define CINEMATIC
+precision highp sampler2DArray;
+varying vec3 vSkinNormal;
+uniform sampler2DArray uSurfaces;
+uniform float uSurfaceFade;
+/** Camada, repetições por unidade, relevo e claro e escuro. */
+uniform vec4 uSurface;
+
+vec4 surfaceMap(vec3 p, out vec3 bump) {
+  vec3 weight = pow(abs(normalize(vSkinNormal)), vec3(5.0));
+  weight /= weight.x + weight.y + weight.z;
+  vec3 at = p * uSurface.y;
+  vec4 x = texture(uSurfaces, vec3(at.zy, uSurface.x));
+  vec4 y = texture(uSurfaces, vec3(at.xz + 0.37, uSurface.x));
+  vec4 z = texture(uSurfaces, vec3(at.xy + 0.71, uSurface.x));
+  bump = vec3(0.0, x.yx * 2.0 - 1.0) * weight.x
+    + vec3(y.x * 2.0 - 1.0, 0.0, y.y * 2.0 - 1.0) * weight.y
+    + vec3(z.xy * 2.0 - 1.0, 0.0) * weight.z;
+  return x * weight.x + y * weight.y + z * weight.z;
+}
 `;
 
 const FRAGMENT = `
@@ -137,8 +171,15 @@ vec3 skinColor(vec3 color) {
   // Microrrelevo e variação fina de cor: nada na natureza é liso de perto.
   vec3 fine = vec3(skinNoise(s / 1.7), skinNoise(s / 1.7 + 7.0), skinNoise(s / 1.7 + 13.0)) - 0.5;
   vec3 broad = vec3(skinNoise(s / 8.0), skinNoise(s / 8.0 + 7.0), skinNoise(s / 8.0 + 13.0)) - 0.5;
-  skinRelief += fine * 0.2 * skinFade(1.7) + broad * 0.09;
+  skinRelief += fine * 0.2 * skinFade(1.7) * (1.0 - uSurfaceFade * 0.7) + broad * 0.09;
   skinWear = skinNoise(s / 11.0 + 3.0);
+  if (uSurfaceFade > 0.0) {
+    vec3 bump;
+    vec4 map = surfaceMap(p + uVary.x, bump);
+    skinRelief += bump * uSurface.z * uSurfaceFade;
+    skinWear = mix(skinWear, map.z * 0.8 + skinWear * 0.2, uSurfaceFade);
+    color *= 1.0 + (map.w - 0.5) * 2.0 * uSurface.w * uSurfaceFade;
+  }
   color *= 1.0 + fine.x * 0.09 * skinFade(1.7) + (skinWear - 0.5) * 0.12;
   #endif
   // Giro de matiz em torno do eixo dos cinzas (fórmula de Rodrigues).
@@ -148,6 +189,9 @@ vec3 skinColor(vec3 color) {
   return clamp(color, 0.0, 1.0);
 }
 `;
+
+/** Peças de cor fixa de doces, instrumentos e brinquedos. */
+export const TRIM: Skin = { ...FOLIAGE, surface: 'plastic' };
 
 /** `clearcoat` é o verniz com reflexos nítidos; `economy`, a versão para TV. */
 export type SkinGraphics = Pick<Graphics, 'clearcoat' | 'economy' | 'cinematic'>;
@@ -210,21 +254,39 @@ export function skinMaterial(
       })
     : new MeshStandardMaterial(base);
   const cinematic = !!graphics?.cinematic;
+  const { surface = 'plastic' } = skin;
+  const [size, relief, shade] = SURFACE_LOOK[surface];
+  const uSurface = { value: [SURFACES.indexOf(surface), 1 / size, relief, shade] };
+  if (cinematic && surface === 'metal') {
+    material.metalness = 0.85;
+    material.roughness = Math.max(0.2, skin.roughness);
+  }
   material.color.setScalar(brightness);
 
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, uniforms, cinematic ? { ...surfaceUniforms, uSurface } : {});
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX}`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkin = position;');
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvSkin = position;\nvSkinNormal = normal;',
+      );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        `#include <common>\n${cinematic ? '#define CINEMATIC' : ''}\n${FRAGMENT}`,
+        `#include <common>\n${cinematic ? SURFACE_MAPS : ''}\n${FRAGMENT}`,
       )
       .replace(
         '#include <color_fragment>',
         '#include <color_fragment>\ndiffuseColor.rgb = skinColor(diffuseColor.rgb);',
+      )
+      .replace(
+        '#include <clearcoat_normal_fragment_begin>',
+        `#include <clearcoat_normal_fragment_begin>
+        #if defined(CINEMATIC) && defined(USE_CLEARCOAT)
+        // O verniz acompanha o relevo, só que mais liso.
+        clearcoatNormal = normalize(mix(clearcoatNormal, normal, 0.55));
+        #endif`,
       )
       .replace(
         '#include <roughnessmap_fragment>',

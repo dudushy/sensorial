@@ -1,3 +1,4 @@
+import type { Skin } from './skin';
 import { Vector3 } from 'three';
 import { Character, around, curved, halved, mirrored, polygon, shaded } from './character';
 import {
@@ -18,8 +19,8 @@ import {
 
 const { PI, abs, atan2, cos, hypot, max, min, sin } = Math;
 
-const BREAD = { roughness: 0.6, mottle: { scale: 16, strength: 0.12 } };
-const SOFT = { roughness: 0.5, mottle: { scale: 10, strength: 0.08 } };
+const BREAD: Skin = { surface: 'crust', roughness: 0.6, mottle: { scale: 16, strength: 0.12 } };
+const SOFT: Skin = { surface: 'cream', roughness: 0.5, mottle: { scale: 10, strength: 0.08 } };
 const golden = shaded('#b8702a', '#e0a04c', '#f2c47c');
 
 const basil = (x: number, y: number, z: number, turn: number) =>
@@ -39,7 +40,7 @@ export const FOODS: Character[] = [
     hues: [0, -8],
     faces: [{ x: 0, y: 14, scale: 0.8 }],
     clip: [54, 40],
-    skin: { roughness: 0.28, mottle: { scale: 13, strength: 0.2 } },
+    skin: { surface: 'cream', roughness: 0.28, mottle: { scale: 13, strength: 0.2 } },
     clean: true,
     body: () =>
       slab(
@@ -83,7 +84,7 @@ export const FOODS: Character[] = [
     hues: [0, -8],
     faces: [{ x: 0, y: -2, scale: 0.86 }],
     clip: [54, 54],
-    skin: { roughness: 0.3, mottle: { scale: 13, strength: 0.2 } },
+    skin: { surface: 'cream', roughness: 0.3, mottle: { scale: 13, strength: 0.2 } },
     clean: true,
     body: () => ball([0, 0, 0], [84, 84, 20], '#ffcb4f', 40),
     detail: () =>
@@ -188,7 +189,7 @@ export const FOODS: Character[] = [
     hues: [0, -12],
     faces: [{ x: 0, y: -18, scale: 0.7 }],
     clip: [36, 46],
-    skin: { roughness: 0.3 },
+    skin: { surface: 'cream', roughness: 0.3 },
     clean: true,
     body: () =>
       join(
@@ -214,7 +215,7 @@ export const FOODS: Character[] = [
     hues: [0, -12],
     faces: [{ x: 0, y: 0, scale: 0.78 }],
     clip: [60, 40],
-    skin: { roughness: 0.18 },
+    skin: { surface: 'cream', roughness: 0.18 },
     clean: true,
     body: () =>
       join(
@@ -237,7 +238,11 @@ export const FOODS: Character[] = [
     hues: [0, 160, 220, 300],
     faces: [{ x: 0, y: -14, scale: 0.94 }],
     clip: [34, 52],
-    skin: { roughness: 0.4, spots: { cell: 13, radius: 2, strength: 0.5, color: '#9a6238' } },
+    skin: {
+      surface: 'wax',
+      roughness: 0.4,
+      spots: { cell: 13, radius: 2, strength: 0.5, color: '#9a6238' },
+    },
     clean: true,
     body: () =>
       blob(
@@ -256,6 +261,7 @@ export const FOODS: Character[] = [
     faces: [{ x: 0, y: -16, scale: 0.92 }],
     clip: [56, 48],
     skin: {
+      surface: 'crumb',
       roughness: 0.75,
       mottle: { scale: 8, strength: 0.07 },
       pores: { cell: 10, radius: 2.2, depth: 0.45 },
@@ -298,7 +304,7 @@ export const FOODS: Character[] = [
     hues: [0, -6],
     faces: [{ x: 0, y: 14, scale: 0.72 }],
     clip: [36, 44],
-    skin: { roughness: 0.4, mottle: { scale: 9, strength: 0.2 } },
+    skin: { surface: 'crust', roughness: 0.4, mottle: { scale: 9, strength: 0.2 } },
     clean: true,
     body: () =>
       join(
@@ -340,7 +346,7 @@ export const FOODS: Character[] = [
     hues: [0, -10],
     faces: [{ x: 0, y: -16, scale: 0.82 }],
     clip: [-40, 30],
-    skin: { roughness: 0.34, mottle: { scale: 28, strength: 0.05 } },
+    skin: { surface: 'cream', roughness: 0.34, mottle: { scale: 28, strength: 0.05 } },
     clean: true,
     body: () =>
       slab(
@@ -376,7 +382,7 @@ export const FOODS: Character[] = [
     hues: [0, -14],
     faces: [{ x: 0, y: -22, scale: 0.84 }],
     clip: [70, 26],
-    skin: { roughness: 0.36, mottle: { scale: 6, strength: 0.06 } },
+    skin: { surface: 'flesh', roughness: 0.36, mottle: { scale: 6, strength: 0.06 } },
     clean: true,
     body: () =>
       join(
@@ -403,7 +409,7 @@ export const FOODS: Character[] = [
     hues: [0, 40, 90],
     faces: [{ x: 0, y: 0, scale: 0.66 }],
     clip: [56, 54],
-    skin: { roughness: 0.4, mottle: { scale: 6, strength: 0.08 } },
+    skin: { surface: 'plush', roughness: 0.4, mottle: { scale: 6, strength: 0.08 } },
     clean: true,
     body: () => ball([0, 0, 22], [46, 45, 20], '#ff8f5c', 30),
     detail: () =>
@@ -438,7 +444,7 @@ export const FOODS: Character[] = [
     hues: [0],
     faces: [{ x: 0, y: 2, scale: 0.8 }],
     clip: [34, 54],
-    skin: { roughness: 0.6, pores: { cell: 9, radius: 3.4, depth: -0.4 } },
+    skin: { surface: 'plush', roughness: 0.6, pores: { cell: 9, radius: 3.4, depth: -0.4 } },
     clean: true,
     body: () =>
       slab(
@@ -461,6 +467,7 @@ export const FOODS: Character[] = [
     faces: [{ x: 0, y: -18, scale: 0.82 }],
     clip: [58, 8],
     skin: {
+      surface: 'crust',
       roughness: 0.5,
       spots: { cell: 16, radius: 3.6, strength: 0.4, color: '#b8702a' },
       mottle: { scale: 14, strength: 0.12 },
@@ -550,7 +557,7 @@ export const FOODS: Character[] = [
     hues: [0, 200, 130],
     faces: [{ x: 0, y: -36, scale: 0.86 }],
     clip: [48, 4],
-    skin: { roughness: 0.4 },
+    skin: { surface: 'cream', roughness: 0.4 },
     clean: true,
     body: () =>
       lathe(
@@ -636,6 +643,7 @@ export const FOODS: Character[] = [
     faces: [{ x: 0, y: -28, scale: 0.94 }],
     clip: [30, 34],
     skin: {
+      surface: 'crust',
       roughness: 0.8,
       mottle: { scale: 5, strength: 0.24 },
       pores: { cell: 6, radius: 2.6, depth: -0.6 },
@@ -663,6 +671,7 @@ export const FOODS: Character[] = [
     faces: [{ x: 0, y: -4, scale: 0.96 }],
     clip: [44, 44],
     skin: {
+      surface: 'crust',
       roughness: 0.66,
       mottle: { scale: 13, strength: 0.2 },
       spots: { cell: 17, radius: 4, strength: 0.45, color: '#c98a35' },
@@ -686,6 +695,7 @@ export const FOODS: Character[] = [
     faces: [{ x: 0, y: -4, scale: 0.86 }],
     clip: [60, 38],
     skin: {
+      surface: 'crust',
       roughness: 0.5,
       mottle: { scale: 12, strength: 0.18 },
       pores: { cell: 14, radius: 4, depth: -0.7 },
