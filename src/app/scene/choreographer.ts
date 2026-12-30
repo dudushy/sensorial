@@ -1,0 +1,311 @@
+import { Bag, Random } from '../show/random';
+import { PHRASE_BEATS, Timeline } from '../show/timeline';
+import {
+  FORMATIONS,
+  FORMATION_KINDS,
+  Formation,
+  FormationKind,
+  MAX_ACTORS,
+  Spot,
+} from './formations';
+import { FruitLook, createLook } from './looks';
+import { FRUITS } from './fruits';
+import { Move, Pose, poseOf, randomMove, smooth } from './moves';
+
+/** Quanto dura a caminhada de uma formação para a outra. */
+export const TRANSITION_BEATS = 16;
+/** Duração de cada dança, em frases de 8 batidas: de 30 s a 1 min. */
+const DANCE_PHRASES = [5, 9] as const;
+
+/** Como as frutas combinam os passos entre si. */
+type Ensemble = 'unison' | 'mirror' | 'canon' | 'alternate' | 'free';
+const ENSEMBLES: Ensemble[] = ['unison', 'mirror', 'canon', 'alternate', 'free'];
+
+interface Dance {
+  formation: Formation;
+  kind: FormationKind;
+  width: number;
+  height: number;
+  startBeat: number;
+  endBeat: number;
+  ensemble: Ensemble;
+  canonStep: number;
+  /** Passos já sorteados por frase, para o grupo dançar junto. */
+  steps: Map<string, Move>;
+}
+
+interface Actor {
+  look: FruitLook;
+  /** Lugar na dança atual e na anterior; -1 é fora da tela. */
+  slot: number;
+  previousSlot: number;
+  /** Ponto fora da tela por onde entra ou sai. */
+  wing: Spot;
+  move: Move;
+  moveStart: number;
+  moveBeats: number;
+  offstage: boolean;
+}
+
+export interface FruitOnStage {
+  look: FruitLook;
+  x: number;
+  y: number;
+  size: number;
+  pose: Pose;
+  /** Progresso do passo atual, de 0 a 1. */
+  progress: number;
+}
+
+/**
+ * Monta o show sem fim: sorteia formação, elenco e passos, e leva as frutas
+ * de uma dança para a outra sem corte.
+ */
+export class Choreographer {
+  private readonly actors: Actor[];
+  private readonly formationBag: Bag<FormationKind>;
+  private readonly ensembleBag: Bag<Ensemble>;
+  private castBag: Bag<number>;
+  private sceneIndex = 0;
+  private current: Dance;
+  private previous?: Dance;
+  /** Posições congeladas quando a tela gira no meio de uma dança. */
+  private snapshot?: Spot[];
+
+  constructor(
+    private readonly random: Random,
+    private readonly timeline: Timeline,
+    private width: number,
+    private height: number,
+  ) {
+    this.formationBag = new Bag(random, FORMATION_KINDS);
+    this.ensembleBag = new Bag(random, ENSEMBLES);
+    this.castBag = this.createCast();
+    this.current = this.createDance(0);
+    this.actors = Array.from({ length: MAX_ACTORS }, (_, index) => ({
+      look: createLook(random, this.castBag.draw()),
+      slot: index < this.current.formation.count ? index : -1,
+      previousSlot: -1,
+      wing: { x: -width, y: height / 2, size: 1, room: { x: 0, up: 0 } },
+      move: randomMove(random),
+      moveStart: 0,
+      moveBeats: 0,
+      offstage: true,
+    }));
+  }
+
+  get formationKind(): FormationKind {
+    return this.current.kind;
+  }
+
+  /** Tela cheia só estica as posições; girar o aparelho pede uma formação nova. */
+  resize(width: number, height: number, beat: number): void {
+    if (!width || !height || (width === this.width && height === this.height)) return;
+    const before = this.width / this.height;
+    const after = width / height;
+    this.width = width;
+    this.height = height;
+    if (Math.max(before / after, after / before) < 1.3) return;
+
+    const spots = this.actors.map((actor) => this.homeOf(actor, beat));
+    this.nextDance(beat);
+    this.snapshot = spots;
+  }
+
+  /** Estado do palco em uma batida. Deve ser chamado com o tempo sempre avançando. */
+  stageAt(beat: number): FruitOnStage[] {
+    const scene = this.timeline.sceneAt(beat);
+    if (scene.index !== this.sceneIndex) {
+      this.sceneIndex = scene.index;
+      this.castBag = this.createCast();
+    }
+    while (beat >= this.current.endBeat) this.nextDance(this.current.endBeat);
+
+    const stage: FruitOnStage[] = [];
+    for (const actor of this.actors) {
+      while (beat >= actor.moveStart + actor.moveBeats) this.nextMove(actor);
+      const home = this.homeOf(actor, beat);
+      const offstage = this.isOffstage(home);
+      if (offstage) {
+        // Troca de fruta escondida: quem volta é sempre outra.
+        if (!actor.offstage) actor.look = createLook(this.random, this.castBag.draw());
+      } else {
+        const progress = (beat - actor.moveStart) / actor.moveBeats;
+        const size = home.size * actor.look.scale;
+        stage.push({
+          look: actor.look,
+          x: home.x,
+          y: home.y,
+          size,
+          pose: poseOf(actor.move, progress, home.room, size),
+          progress,
+        });
+      }
+      actor.offstage = offstage;
+    }
+    return stage;
+  }
+
+  private createCast(): Bag<number> {
+    const species = this.random.shuffle(FRUITS.map((_, index) => index));
+    return new Bag(this.random, species.slice(0, this.random.int(9, 13)));
+  }
+
+  private createDance(startBeat: number): Dance {
+    const kind = this.formationBag.draw();
+    return {
+      kind,
+      formation: FORMATIONS[kind](this.width, this.height, this.random),
+      width: this.width,
+      height: this.height,
+      startBeat,
+      endBeat: startBeat + this.random.int(...DANCE_PHRASES) * PHRASE_BEATS,
+      ensemble: this.ensembleBag.draw(),
+      canonStep: this.random.pick([0.5, 1, 2, 3]),
+      steps: new Map(),
+    };
+  }
+
+  private nextDance(beat: number): void {
+    const before = this.actors.map((actor) => this.homeOf(actor, beat));
+    this.previous = this.current;
+    this.snapshot = undefined;
+    this.current = this.createDance(beat);
+
+    const arrival = beat + TRANSITION_BEATS;
+    const free = new Set(this.actors.keys());
+    for (const actor of this.actors) {
+      actor.previousSlot = actor.slot;
+      actor.slot = -1;
+    }
+    // Cada lugar chama a fruta mais próxima, mas às vezes prefere uma de fora.
+    const slots = this.random.shuffle([...Array(this.current.formation.count).keys()]);
+    for (const slot of slots) {
+      const spot = this.spotIn(this.current, slot, arrival, arrival);
+      const wantsNew = this.random.chance(0.3);
+      let best = -1;
+      let bestCost = Infinity;
+      for (const index of free) {
+        const from = before[index];
+        const outside = this.isOffstage(from);
+        const cost = outside
+          ? (wantsNew ? 0 : this.width + this.height) + index * 1e-3
+          : Math.hypot(from.x - spot.x, from.y - spot.y);
+        if (cost < bestCost) [best, bestCost] = [index, cost];
+      }
+      free.delete(best);
+      const actor = this.actors[best];
+      actor.slot = slot;
+      if (actor.previousSlot === -1) actor.wing = this.wingFor(spot);
+    }
+    for (const index of free) {
+      const actor = this.actors[index];
+      if (actor.previousSlot !== -1) actor.wing = this.wingFor(before[index]);
+    }
+  }
+
+  /** Ponto fora da tela mais perto de um lugar. */
+  private wingFor(spot: Spot): Spot {
+    const { width, height } = this;
+    const x = Math.min(width, Math.max(0, spot.x));
+    const y = Math.min(height, Math.max(0, spot.y));
+    const outside = spot.size * 0.9;
+    const exits = [
+      { distance: x, x: -outside, y },
+      { distance: width - x, x: width + outside, y },
+      { distance: y, x, y: -outside },
+      { distance: height - y, x, y: height + outside },
+    ].sort((a, b) => a.distance - b.distance);
+    return { x: exits[0].x, y: exits[0].y, size: spot.size, room: { x: 0, up: 0 } };
+  }
+
+  private isOffstage({ x, y, size }: Spot): boolean {
+    const margin = size * 0.75;
+    return x < -margin || x > this.width + margin || y < -margin || y > this.height + margin;
+  }
+
+  private spotIn(dance: Dance, slot: number, beat: number, wrapBeat: number): Spot {
+    const spot = dance.formation.spotAt(slot, beat, wrapBeat);
+    const scaleX = this.width / dance.width;
+    const scaleY = this.height / dance.height;
+    if (scaleX === 1 && scaleY === 1) return spot;
+    return {
+      x: spot.x * scaleX,
+      y: spot.y * scaleY,
+      size: spot.size * Math.min(scaleX, scaleY),
+      room: { x: spot.room.x * scaleX, up: spot.room.up * scaleY },
+    };
+  }
+
+  /** Lugar de repouso da fruta, já com a caminhada entre as formações. */
+  private homeOf(actor: Actor, beat: number): Spot {
+    const { startBeat } = this.current;
+    const arrival = startBeat + TRANSITION_BEATS;
+    const to =
+      actor.slot === -1
+        ? actor.wing
+        : this.spotIn(
+            this.current,
+            actor.slot,
+            beat,
+            this.previous ? Math.max(beat, arrival) : beat,
+          );
+    if (!this.previous || beat >= arrival) return to;
+
+    const from =
+      this.snapshot?.[this.actors.indexOf(actor)] ??
+      (actor.previousSlot === -1
+        ? actor.wing
+        : this.spotIn(this.previous, actor.previousSlot, beat, startBeat));
+    const progress = smooth((beat - startBeat) / TRANSITION_BEATS);
+    const blend = (a: number, b: number) => a + (b - a) * progress;
+    return {
+      x: blend(from.x, to.x),
+      y: blend(from.y, to.y),
+      size: blend(from.size, to.size),
+      room: { x: blend(from.room.x, to.room.x), up: blend(from.room.up, to.room.up) },
+    };
+  }
+
+  private nextMove(actor: Actor): void {
+    const dance = this.current;
+    const slot = Math.max(0, actor.slot);
+    const start = actor.moveStart + actor.moveBeats;
+    // Alonga um pouco o passo para entrar no tempo do grupo, em vez de pular a contagem.
+    const offset = this.offsetFor(dance, slot);
+    const wait = (((offset - start) % PHRASE_BEATS) + PHRASE_BEATS) % PHRASE_BEATS;
+
+    actor.move = this.stepFor(dance, actor, slot, Math.round((start - offset) / PHRASE_BEATS));
+    actor.moveStart = start;
+    actor.moveBeats = PHRASE_BEATS + wait;
+  }
+
+  private offsetFor(dance: Dance, slot: number): number {
+    switch (dance.ensemble) {
+      case 'canon':
+        return (slot * dance.canonStep) % PHRASE_BEATS;
+      case 'alternate':
+        return (slot % 2) * (PHRASE_BEATS / 2);
+      case 'free':
+        return (slot * 3) % PHRASE_BEATS;
+      default:
+        return 0;
+    }
+  }
+
+  private stepFor(dance: Dance, actor: Actor, slot: number, phrase: number): Move {
+    if (dance.ensemble === 'free' || actor.slot === -1) return randomMove(this.random);
+
+    const group = dance.ensemble === 'alternate' ? slot % 2 : 0;
+    const key = `${phrase}:${group}`;
+    let step = dance.steps.get(key);
+    if (!step) {
+      step = randomMove(this.random);
+      dance.steps.set(key, step);
+    }
+    if (dance.ensemble !== 'mirror') return step;
+
+    const onRight = this.spotIn(dance, slot, dance.startBeat, dance.startBeat).x > this.width / 2;
+    return onRight ? { ...step, direction: step.direction === 1 ? -1 : 1 } : step;
+  }
+}

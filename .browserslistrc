@@ -1,0 +1,6 @@
+# Inclui os navegadores de TVs mais antigas, abaixo do mínimo oficial do Angular.
+Chrome >= 87
+Edge >= 87
+Firefox >= 90
+Safari >= 15
+iOS >= 15

@@ -1,0 +1,35 @@
+<main>
+  <h1 class="visually-hidden">Sensorial Fruits</h1>
+  <canvas
+    #scene
+    role="img"
+    aria-label="Frutas sorridentes dançam e dão cambalhotas bem devagar em um fundo preto"
+  ></canvas>
+
+  @if (!started()) {
+    <p class="hint">Toque na tela para começar</p>
+  }
+
+  <div class="controls" [class.controls--hidden]="!controlsVisible()">
+    <button
+      shyIconButton
+      type="button"
+      size="lg"
+      [label]="musicOn() ? 'Desligar música' : 'Ligar música'"
+      (click)="toggleMusic()"
+    >
+      <shy-icon [name]="musicOn() ? 'volume-up' : 'volume-mute'" />
+    </button>
+    @if (canFullscreen) {
+      <button
+        shyIconButton
+        type="button"
+        size="lg"
+        [label]="fullscreen() ? 'Sair da tela cheia' : 'Tela cheia'"
+        (click)="toggleFullscreen()"
+      >
+        <shy-icon [name]="fullscreen() ? 'fullscreen-exit' : 'fullscreen'" />
+      </button>
+    }
+  </div>
+</main>

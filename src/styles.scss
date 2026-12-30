@@ -1,0 +1,9 @@
+// Tokens, fontes e base da @shyland-dev/ui.
+@use '@shyland-dev/ui/styles/global';
+
+html,
+body {
+  background-color: #000000;
+  overflow-x: hidden;
+  overflow-y: hidden;
+}

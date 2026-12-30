@@ -1,0 +1,154 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  ElementRef,
+  afterNextRender,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { IconButtonComponent, IconComponent } from '@shyland-dev/ui';
+import { MusicPlayer } from './music/music-player';
+import { SceneRenderer } from './scene/scene-renderer';
+import { Random } from './show/random';
+import { ShowClock, Timeline } from './show/timeline';
+
+const HIDE_CONTROLS_AFTER_MILLISECONDS = 4000;
+/** Teclas que o navegador não aceita como permissão, ou que só navegam. */
+const IGNORED_KEYS = ['Escape', 'Tab', 'Shift', 'Control', 'Alt', 'Meta'];
+
+@Component({
+  imports: [IconButtonComponent, IconComponent],
+  selector: 'sf-root',
+  styleUrl: './app.scss',
+  templateUrl: './app.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    '[class.idle]': '!controlsVisible()',
+    '(document:pointerup)': 'wake($event)',
+    '(document:pointermove)': 'showControls()',
+    '(document:keydown)': 'wakeByKey($event)',
+    '(document:focusin)': 'showControls()',
+    '(document:visibilitychange)': 'syncWithVisibility()',
+    '(document:fullscreenchange)': 'syncFullscreen()',
+  },
+})
+export class App {
+  private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('scene');
+  private readonly random = new Random();
+  private readonly clock = new ShowClock();
+  private readonly timeline = new Timeline(this.random);
+  private readonly music = new MusicPlayer(this.clock, this.timeline, this.random);
+  private scene?: SceneRenderer;
+  private hideTimer = 0;
+  private wakeLock?: WakeLockSentinel;
+
+  /** O navegador só libera som e tela cheia depois do primeiro toque ou tecla. */
+  protected readonly started = signal(false);
+  protected readonly musicOn = signal(false);
+  protected readonly controlsVisible = signal(true);
+  protected readonly fullscreen = signal(false);
+  protected readonly canFullscreen = document.fullscreenEnabled;
+
+  constructor() {
+    afterNextRender(() => {
+      this.scene = new SceneRenderer(
+        this.canvas().nativeElement,
+        this.clock,
+        this.timeline,
+        this.random,
+      );
+      this.scene.start();
+      this.music.prepare(() => {
+        if (!this.started()) this.setMusic(true);
+      });
+      void this.keepScreenOn();
+    });
+
+    inject(DestroyRef).onDestroy(() => {
+      this.scene?.stop();
+      clearTimeout(this.hideTimer);
+      void this.music.close();
+      void this.wakeLock?.release();
+    });
+  }
+
+  protected wakeByKey(event: KeyboardEvent): void {
+    if (!IGNORED_KEYS.includes(event.key)) this.wake(event);
+  }
+
+  protected wake(event: Event): void {
+    this.showControls();
+    // Os botões têm a própria ação.
+    if (event.target instanceof Element && event.target.closest('button')) return;
+    if (this.started()) return;
+    if (this.canFullscreen && !this.fullscreen()) void this.enterFullscreen();
+    this.setMusic(true);
+  }
+
+  protected toggleMusic(): void {
+    this.setMusic(!this.musicOn());
+  }
+
+  protected toggleFullscreen(): void {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void this.enterFullscreen();
+  }
+
+  protected syncFullscreen(): void {
+    this.fullscreen.set(!!document.fullscreenElement);
+  }
+
+  protected showControls(): void {
+    this.controlsVisible.set(true);
+    clearTimeout(this.hideTimer);
+    if (!this.started()) return;
+    this.hideTimer = window.setTimeout(
+      () => this.controlsVisible.set(false),
+      HIDE_CONTROLS_AFTER_MILLISECONDS,
+    );
+  }
+
+  protected syncWithVisibility(): void {
+    if (document.hidden) {
+      this.clock.pause();
+      void this.music.suspend();
+      return;
+    }
+    this.clock.resume();
+    if (this.started()) void this.music.resume();
+    void this.keepScreenOn();
+  }
+
+  private setMusic(on: boolean): void {
+    this.started.set(true);
+    this.musicOn.set(on);
+    this.showControls();
+    if (!on) {
+      this.music.mute();
+      return;
+    }
+    this.music.play().catch((error: unknown) => {
+      console.error('Não foi possível tocar a música.', error);
+      this.musicOn.set(false);
+    });
+  }
+
+  private async enterFullscreen(): Promise<void> {
+    try {
+      await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    } catch {
+      // Navegador recusou: o show continua na janela, e o botão permite tentar de novo.
+    }
+  }
+
+  private async keepScreenOn(): Promise<void> {
+    if (!('wakeLock' in navigator) || (this.wakeLock && !this.wakeLock.released)) return;
+    try {
+      this.wakeLock = await navigator.wakeLock.request('screen');
+    } catch {
+      // Bateria fraca ou sem permissão: a tela apaga normalmente, e o site segue funcionando.
+    }
+  }
+}

@@ -1,0 +1,85 @@
+:host {
+  display: block;
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: var(--shy-dynamic-width);
+  height: var(--shy-dynamic-height);
+  overflow-x: hidden;
+  overflow-y: hidden;
+  background-color: #000000;
+  // Mão de criança na tela: sem zoom, sem rolagem e sem seleção.
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+:host(.idle) {
+  cursor: none;
+}
+
+canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.hint {
+  position: absolute;
+  right: 0;
+  bottom: calc(var(--shy-safe-area-bottom) + var(--shy-responsive-unit) * 12);
+  left: 0;
+  width: fit-content;
+  max-width: 90%;
+  margin-top: 0;
+  margin-right: auto;
+  margin-bottom: 0;
+  margin-left: auto;
+  padding-top: calc(var(--shy-responsive-unit) * 5);
+  padding-right: calc(var(--shy-responsive-unit) * 10);
+  padding-bottom: calc(var(--shy-responsive-unit) * 5);
+  padding-left: calc(var(--shy-responsive-unit) * 10);
+  border-top-left-radius: var(--shy-radius-xl);
+  border-top-right-radius: var(--shy-radius-xl);
+  border-bottom-right-radius: var(--shy-radius-xl);
+  border-bottom-left-radius: var(--shy-radius-xl);
+  background-color: rgb(0 0 0 / 75%);
+  color: #ffffff;
+  font-size: var(--shy-text-lg);
+  text-align: center;
+  pointer-events: none;
+}
+
+.controls {
+  display: flex;
+  position: absolute;
+  top: calc(var(--shy-safe-area-top) + var(--shy-responsive-unit) * 6);
+  right: calc(var(--shy-safe-area-end) + var(--shy-responsive-unit) * 6);
+  column-gap: calc(var(--shy-responsive-unit) * 4);
+  border-top-left-radius: var(--shy-radius-xl);
+  border-top-right-radius: var(--shy-radius-xl);
+  border-bottom-right-radius: var(--shy-radius-xl);
+  border-bottom-left-radius: var(--shy-radius-xl);
+  background-color: rgb(0 0 0 / 60%);
+  color: #ffffff;
+  opacity: 1;
+  transition-property: opacity;
+  transition-duration: 600ms;
+}
+
+.controls--hidden:not(:focus-within) {
+  opacity: 0;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: calc(var(--shy-responsive-unit) * 0.5);
+  height: calc(var(--shy-responsive-unit) * 0.5);
+  overflow-x: hidden;
+  overflow-y: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
