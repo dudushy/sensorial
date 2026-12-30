@@ -155,7 +155,7 @@ export const TONES: Record<string, number | null> = {
   ovelha: null,
   girafa: 35,
   baleia: 205,
-  orca: null,
+  orca: 335,
   tubarão: 215,
   golfinho: 205,
   polvo: 335,

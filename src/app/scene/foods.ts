@@ -8,7 +8,7 @@ import {
   box,
   join,
   lathe,
-  leaf,
+  blade,
   made,
   mix,
   slab,
@@ -25,7 +25,7 @@ const SOFT: Skin = { surface: 'cream', roughness: 0.5, mottle: { scale: 10, stre
 const golden = shaded('#b8702a', '#e0a04c', '#f2c47c');
 
 const basil = (x: number, y: number, z: number, turn: number) =>
-  leaf([0, 0, 0], turn, 0, 24)
+  blade([0, 0, 0], turn, 0, 24)
     .rotateX(PI / 2)
     .translate(x, y, z);
 const pepperoni = (x: number, y: number, z: number, radius = 13) =>

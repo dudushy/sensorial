@@ -29,6 +29,7 @@ import {
   step,
   tube,
 } from './geometry';
+import { rig } from './limbs';
 
 const { PI, abs, cos, exp, hypot, max, min, sin } = Math;
 
@@ -734,6 +735,53 @@ const WHOLE: Character[] = [
 
 const JUICY: Skin = { surface: 'flesh', roughness: 0.34, mottle: { scale: 9, strength: 0.12 } };
 
+/**
+ * Tira de casca: sobe da borda, dobra para fora e cai, com o lado de dentro claro. É tecido:
+ * a ponta segue o balanço da fruta com atraso.
+ */
+const flap = (
+  base: Point,
+  angle: number,
+  {
+    reach,
+    length,
+    width,
+    bend: [start, end],
+    skin,
+  }: {
+    /** Distância da borda ao meio da fruta. */
+    reach: number;
+    length: number;
+    width: number;
+    /** Inclinação na borda e na ponta, em radianos. */
+    bend: [number, number];
+    skin: string;
+  },
+): BufferGeometry => {
+  const curl = start - end;
+  const strip = blob(
+    ({ x, y, z }) => {
+      const along = (x + 1) / 2;
+      const turn = start - curl * along;
+      const thick = y * 3.6;
+      return [
+        reach + ((sin(start) - sin(turn)) / curl) * length - sin(turn) * thick,
+        ((cos(turn) - cos(start)) / curl) * length + cos(turn) * thick,
+        z * width,
+      ];
+    },
+    (_, { y }) => mix(skin, '#fff3cf', step(-0.05, 0.2, y)),
+    15,
+  );
+  strip.rotateY(angle).translate(...base);
+  return rig(strip, 'cloth', {
+    at: [base[0] + cos(angle) * reach, base[1], base[2] - sin(angle) * reach],
+    axis: [sin(angle) * 0.24, 0, cos(angle) * 0.24],
+    phase: angle * 0.32,
+    length: length * 0.8,
+  });
+};
+
 /** Outras versões: inteiras que só existiam cortadas, metades e descascadas. */
 const VERSIONS: Character[] = [
   {
@@ -775,7 +823,16 @@ const VERSIONS: Character[] = [
     detail: () =>
       join(
         ...around(6, (angle) =>
-          made('peel', leaf([0, -62, 0], angle + PI / 6, 0.18, 98, '#ff8412')),
+          made(
+            'peel',
+            flap([0, -66, 0], angle + PI / 6, {
+              reach: 16,
+              length: 92,
+              width: 27,
+              bend: [-0.12, 1.15],
+              skin: '#ff8412',
+            }),
+          ),
         ),
         ball([0, 72, 0], [9, 5, 9], '#fff1cf'),
       ),
@@ -784,7 +841,7 @@ const VERSIONS: Character[] = [
     name: 'banana descascada',
     family: 'banana',
     hues: [0],
-    faces: [{ x: -26, y: 10, scale: 0.62 }],
+    faces: [{ x: -22, y: 24, scale: 0.6 }],
     clip: [0, 62],
     skin: { surface: 'flesh', roughness: 0.6, mottle: { scale: 12, strength: 0.06 } },
     body: () =>
@@ -811,8 +868,17 @@ const VERSIONS: Character[] = [
           },
           (_, { y }) => mix('#8a6a1f', '#ffd92e', (y + 1) * 3),
         ),
-        ...[0, 1.5, 3, 4.1, 5.3].map((angle) =>
-          made('wax', leaf([-21, -16, 0], angle, -0.32, 68, '#ffd22b')),
+        ...around(5, (angle) =>
+          made(
+            'wax',
+            flap([-22, -20, 0], angle + 0.32, {
+              reach: 29,
+              length: 74,
+              width: 18,
+              bend: [1.05, -1.75],
+              skin: '#ffd22b',
+            }),
+          ),
         ),
       ),
   },

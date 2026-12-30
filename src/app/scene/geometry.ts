@@ -17,6 +17,7 @@ import {
   Vector3,
 } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { matchLimbs, rig } from './limbs';
 import { SURFACES, Surface } from './surfaces';
 
 /**
@@ -146,7 +147,7 @@ export function blob(
   paint: Paint,
   detail = 18,
 ): BufferGeometry {
-  const geometry = unitSphere(lod(detail, 7)).clone();
+  const geometry = unitSphere(lod(detail, detail < 18 ? 4 : 7)).clone();
   const position = geometry.getAttribute('position');
   const directions: Vector3[] = [];
   for (let index = 0; index < position.count; index++) {
@@ -222,6 +223,22 @@ const VEIN = new Color('#f2ffc9');
 
 /** Folha gordinha saindo de um ponto: `around` gira em volta do eixo vertical, `up` levanta. */
 export function leaf(
+  base: Point,
+  around: number,
+  up: number,
+  length: number,
+  tint?: Paint,
+): BufferGeometry {
+  return rig(blade(base, around, up, length, tint), 'leaf', {
+    at: base,
+    axis: [Math.sin(around) * 0.1, 0, Math.cos(around) * 0.1],
+    phase: around * 0.3,
+    length,
+  });
+}
+
+/** Folha que não se mexe: a que ainda vai ser posicionada ou que está deitada em outra peça. */
+export function blade(
   base: Point,
   around: number,
   up: number,
@@ -384,6 +401,7 @@ export function box(
 }
 
 export function join(...parts: BufferGeometry[]): BufferGeometry {
+  matchLimbs(parts);
   const merged = mergeGeometries(parts);
   if (!merged) throw new Error('Peças incompatíveis: todas precisam dos mesmos atributos.');
   return merged;

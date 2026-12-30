@@ -2,6 +2,7 @@ import { Color, Material, MeshPhysicalMaterial, MeshStandardMaterial } from 'thr
 import type { Graphics } from '../settings/graphics';
 import { economyMaterial } from './economy';
 import { Markings, blushColor } from './markings';
+import { MotionUniforms, STILL, addMotion } from './motion';
 import { SKIN_NOISE } from './noise';
 import { SURFACES, SURFACE_LOOK, SURFACE_SHADER, Surface, surfaceUniforms } from './surfaces';
 
@@ -65,7 +66,8 @@ ${SURFACE_SHADER}
 const FRAGMENT = `
 varying vec3 vSkin;
 uniform mat3 normalMatrix;
-uniform float uHue, uFuzz, uDew;
+uniform float uHue, uFuzz, uDew, uWet;
+uniform vec4 uRipple;
 uniform vec2 uMottle, uStreaks, uNet;
 uniform vec3 uSpots, uPores, uFlesh;
 uniform vec3 uSpotColor, uStreakColor, uNetColor, uBlushColor;
@@ -154,6 +156,16 @@ vec3 skinColor(vec3 color) {
     skinGloss = mask;
     color *= 1.0 + mask * (0.22 - 0.3 * drop.y);
   }
+  if (uWet > 0.0) {
+    // Suco: película lisa em toda parte e gotas que escorrem devagar, cada faixa no seu ritmo.
+    float lane = skinNoise(vec3(p.x, 0.0, p.z) / 13.0 + uVary.x);
+    vec3 run = vec3(s.x, (s.y + uRipple.z * (5.0 + 14.0 * lane)) * 0.62, s.z);
+    vec4 drop = skinDot(run, 24.0, 5.2, 0.42);
+    float mask = smoothstep(0.0, 0.5, drop.w) * uWet * skinFade(5.0);
+    skinRelief += drop.xyz * mask * 0.8;
+    skinGloss = max(skinGloss, max(mask, uWet * (0.45 + 0.35 * lane)));
+    color *= 1.0 - 0.06 * uWet + mask * (0.2 - 0.28 * drop.y);
+  }
   #ifdef CINEMATIC
   if (uSurfaceFade < 1.0) {
     // Enquanto os mapas não chegam, microrrelevo calculado: nada na natureza é liso de perto.
@@ -196,6 +208,10 @@ interface SkinOptions {
   hue?: number;
   brightness?: number;
   dew?: number;
+  /** Suco escorrendo, de 0 a 1. */
+  wet?: number;
+  /** Física de quem usa a pele. Sem isto, a peça não se deforma. */
+  motion?: MotionUniforms;
   graphics?: SkinGraphics;
   markings?: Markings;
 }
@@ -206,7 +222,15 @@ interface SkinOptions {
  */
 export function skinMaterial(
   skin: Skin,
-  { hue = 0, brightness = 1, dew = 0, graphics, markings }: SkinOptions = {},
+  {
+    hue = 0,
+    brightness = 1,
+    dew = 0,
+    wet = 0,
+    motion = STILL,
+    graphics,
+    markings,
+  }: SkinOptions = {},
 ): Material {
   const { mottle, spots, pores, streaks, net, fuzz = 0, flesh } = skin;
   const strength = markings?.patternStrength ?? 1;
@@ -217,6 +241,7 @@ export function skinMaterial(
     uHue: { value: (hue * Math.PI) / 180 },
     uFuzz: { value: fuzz },
     uDew: { value: dew },
+    uWet: { value: wet },
     uMottle: { value: [mottle?.scale ?? 1, (mottle?.strength ?? 0) * strength] },
     uStreaks: {
       value: [streaks?.frequency ?? 1, Math.min(1, (streaks?.strength ?? 0) * strength)],
@@ -232,8 +257,8 @@ export function skinMaterial(
     uNetColor: { value: new Color(net?.color) },
   };
   if (graphics?.economy) {
-    const gloss = skin.fuzz ? 0.05 : Math.max(0.08, 0.55 - skin.roughness);
-    return economyMaterial(uniforms, brightness, gloss);
+    const gloss = (skin.fuzz ? 0.05 : Math.max(0.08, 0.55 - skin.roughness)) + wet * 0.25;
+    return economyMaterial({ ...uniforms, ...motion }, brightness, gloss);
   }
   const base = {
     vertexColors: true,
@@ -259,14 +284,15 @@ export function skinMaterial(
 
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms, cinematic ? { ...surfaceUniforms, uSurface } : {});
+    addMotion(shader, motion);
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>\n${VERTEX}${cinematic ? CINEMATIC_VERTEX : ''}`,
       )
       .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
+        'vec3 transformed = motionPosition;',
+        `vec3 transformed = motionPosition;
         vSkin = position;
         ${cinematic ? 'vSkinNormal = normal; vMatter = matter;' : ''}`,
       );

@@ -8,7 +8,7 @@ import {
   box,
   join,
   lathe,
-  leaf,
+  blade,
   mix,
   slab,
   spike,
@@ -70,7 +70,7 @@ const at = (angle: number, radius: number, z = 0): Point => [
 
 const LEAVES: Build[] = [
   // Folha comprida.
-  () => leaf([0, 0, 0], 0, 0, 2.2, ({ x }) => mix('#bdbdbd', WHITE, x / 2)).translate(-1.1, 0, 0),
+  () => blade([0, 0, 0], 0, 0, 2.2, ({ x }) => mix('#bdbdbd', WHITE, x / 2)).translate(-1.1, 0, 0),
   // Folha de bordo, de cinco pontas.
   () =>
     join(

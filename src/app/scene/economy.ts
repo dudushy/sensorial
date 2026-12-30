@@ -1,4 +1,5 @@
 import { IUniform, ShaderMaterial } from 'three';
+import { MOTION_SHADER } from './motion';
 import { SKIN_NOISE } from './noise';
 
 /**
@@ -44,6 +45,7 @@ uniform vec3 uFlesh, uStreakColor, uBlushColor;
 uniform vec4 uBlush;
 ${SKIN_NOISE}
 ${LIGHT}
+${MOTION_SHADER}
 void main() {
   vec3 p = position;
   vec3 tint = color;
@@ -68,7 +70,10 @@ void main() {
   vec3 gray = vec3(0.57735);
   tint = tint * cos(uHue) + cross(gray, tint) * sin(uHue)
     + gray * dot(gray, tint) * (1.0 - cos(uHue));
-  shine(clamp(tint, 0.0, 1.0), normal, uBrightness);
+  // A textura fica na posição de repouso: a carne se mexe e leva o desenho junto.
+  vec3 facing = normal;
+  motionMove(p, facing);
+  shine(clamp(tint, 0.0, 1.0), facing, uBrightness);
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }
 `;

@@ -1,5 +1,5 @@
 import type { Skin } from './skin';
-import { Vector3 } from 'three';
+import { BufferGeometry, Vector3 } from 'three';
 import { starShape } from './accessories';
 import { Character, around, polygon, shaded } from './character';
 import {
@@ -17,6 +17,7 @@ import {
   torus,
   tube,
 } from './geometry';
+import { rig } from './limbs';
 
 const { PI, abs, atan2, cos, floor, hypot, max, sin } = Math;
 
@@ -27,6 +28,9 @@ const PLUSH: Skin = {
   mottle: { scale: 6, strength: 0.12 },
   fuzz: 0.5,
 };
+/** Orelha de pelúcia: balança com o corpo, com a parte clara junto. */
+const flop = (geometry: BufferGeometry, at: Point, side: number, length = 46) =>
+  rig(geometry, 'ear', { at, axis: [0.12, 0, side * 0.16], phase: side * 0.13, length });
 const RAINBOW = [0, 45, 100, 160, 210, 280];
 
 const wheel = (x: number, y: number, z: number, radius: number) =>
@@ -216,12 +220,16 @@ export const PLAYTHINGS: Character[] = [
       return join(
         ball([0, 32, 0], [70, 60, 58], fur, 34),
         ball([0, -52, 0], [56, 46, 48], fur, 28),
-        ...[-1, 1].map((side) => ball([side * 52, 76, -4], [24, 24, 14], fur, 20)),
+        ...[-1, 1].map((side) =>
+          flop(ball([side * 52, 76, -4], [24, 24, 14], fur, 20), [side * 40, 62, -4], side),
+        ),
       );
     },
     detail: () =>
       join(
-        ...[-1, 1].map((side) => ball([side * 52, 76, 8], [14, 14, 5], '#f5c9a0', 16)),
+        ...[-1, 1].map((side) =>
+          flop(ball([side * 52, 76, 8], [14, 14, 5], '#f5c9a0', 16), [side * 40, 62, -4], side),
+        ),
         ball([0, -52, 18], [36, 32, 34], '#f0cda0', 24),
         ...[-1, 1].map((side) => ball([side * 17, -18, 46], [17, 11, 8], '#e8323f', 16)),
         ball([0, -18, 51], 7, '#ff7a80', 12),
@@ -241,14 +249,34 @@ export const PLAYTHINGS: Character[] = [
       return join(
         ball([0, 6, 0], [64, 52, 54], fur, 32),
         ball([0, -62, 0], [50, 38, 44], fur, 26),
-        ball([0, 0, 0], [14, 40, 10], fur, 22).rotateZ(-0.16).translate(28, 66, -6),
-        ball([0, 0, 0], [14, 34, 10], fur, 22).rotateZ(0.42).translate(-32, 60, -6),
+        flop(
+          ball([0, 0, 0], [14, 40, 10], fur, 22).rotateZ(-0.16).translate(28, 66, -6),
+          [22, 38, -6],
+          1,
+          64,
+        ),
+        flop(
+          ball([0, 0, 0], [14, 34, 10], fur, 22).rotateZ(0.42).translate(-32, 60, -6),
+          [-22, 38, -6],
+          -1,
+          60,
+        ),
       );
     },
     detail: () =>
       join(
-        ball([0, 0, 0], [7, 30, 4], '#ff9ab8', 16).rotateZ(-0.16).translate(28, 66, 2),
-        ball([0, 0, 0], [7, 25, 4], '#ff9ab8', 16).rotateZ(0.42).translate(-32, 60, 2),
+        flop(
+          ball([0, 0, 0], [7, 30, 4], '#ff9ab8', 16).rotateZ(-0.16).translate(28, 66, 2),
+          [22, 38, -6],
+          1,
+          64,
+        ),
+        flop(
+          ball([0, 0, 0], [7, 25, 4], '#ff9ab8', 16).rotateZ(0.42).translate(-32, 60, 2),
+          [-22, 38, -6],
+          -1,
+          60,
+        ),
         ball([0, -62, 16], [30, 26, 32], '#fffaf6', 20),
         ball([0, -62, -46], 15, '#ffffff', 16),
       ),
@@ -268,27 +296,39 @@ export const PLAYTHINGS: Character[] = [
         ball([0, 24, 0], [72, 58, 56], fur, 34),
         ball([0, -58, 0], [50, 42, 44], fur, 26),
         ...[-1, 1].map((side) =>
-          spike([side * 40, 58, 0], [side * 0.3, 1, 0], 38, 23, 14, () => mix(fur, fur, 0)),
+          flop(
+            spike([side * 40, 58, 0], [side * 0.3, 1, 0], 38, 23, 14, () => mix(fur, fur, 0)),
+            [side * 38, 54, 0],
+            side,
+          ),
         ),
       );
     },
     detail: () =>
       join(
         ...[-1, 1].map((side) =>
-          spike([side * 41, 60, 7], [side * 0.3, 1, 0], 25, 13, 8, () =>
-            mix('#ffc4d0', '#ffc4d0', 0),
+          flop(
+            spike([side * 41, 60, 7], [side * 0.3, 1, 0], 25, 13, 8, () =>
+              mix('#ffc4d0', '#ffc4d0', 0),
+            ),
+            [side * 38, 54, 0],
+            side,
           ),
         ),
         ball([0, -58, 16], [30, 28, 32], '#fff5e9', 20),
-        tube(
-          [
-            [30, -80, -34],
-            [70, -66, -40],
-            [84, -30, -36],
-            [74, -6, -34],
-          ],
-          9,
-          '#ffa94d',
+        rig(
+          tube(
+            [
+              [30, -80, -34],
+              [70, -66, -40],
+              [84, -30, -36],
+              [74, -6, -34],
+            ],
+            9,
+            '#ffa94d',
+          ),
+          'tail',
+          { at: [34, -78, -34], axis: [0.1, 0.34, 0.34], length: 90 },
         ),
       ),
   },
@@ -482,37 +522,88 @@ export const PLAYTHINGS: Character[] = [
       join(
         box([142, 104, 92], '#6ec6ff', 16).translate(0, 26, 0),
         box([104, 62, 74], '#4aa8ee', 12).translate(0, -62, 0),
+        // Pescoço sanfonado.
+        ...[-22, -29].map((y) =>
+          torus(33, 5, '#4aa8ee')
+            .rotateX(PI / 2)
+            .translate(0, y, 0),
+        ),
       ),
     detail: () =>
       join(
+        // Botões de sintonia no lugar das orelhas, que giram de um clique ao outro.
         ...[-1, 1].map((side) =>
-          lathe(
-            [
-              [0, 0],
-              [17, 0],
-              [17, 14],
-              [9, 20],
-              [0, 20],
-            ],
-            '#ffd23f',
-            { smooth: false, sides: 24 },
-          )
-            .rotateZ((-side * PI) / 2)
-            .translate(side * 70, 26, 0),
+          rig(
+            join(
+              lathe(
+                [
+                  [0, 0],
+                  [19, 0],
+                  [19, 12],
+                  [11, 18],
+                  [0, 18],
+                ],
+                '#ffd23f',
+                { smooth: false, sides: 24 },
+              )
+                .rotateZ((-side * PI) / 2)
+                .translate(side * 70, 26, 0),
+              box([9, 32, 7], '#ff4d5e', 2.5).translate(side * 90, 26, 0),
+            ),
+            'servo',
+            { at: [side * 70, 26, 0], axis: [side * 0.8, 0, 0], phase: side * 0.25 },
+          ),
         ),
-        tube(
-          [
-            [0, 76, 0],
-            [0, 92, 0],
-          ],
-          3.4,
-          '#8a94a8',
+        // Antena de mola, com a lâmpada na ponta.
+        rig(
+          join(
+            tube(
+              Array.from({ length: 25 }, (_, index): Point => [
+                cos(index * 0.79) * 5,
+                75 + index * 0.78,
+                sin(index * 0.79) * 5,
+              ]),
+              1.9,
+              '#c3ccd9',
+              72,
+            ),
+            ball([0, 99, 0], 9, '#ff4d5e', 16),
+          ),
+          'antenna',
+          { at: [0, 75, 0], axis: [0.1, 0, 0.3], length: 20 },
         ),
-        ball([0, 96, 0], 9, '#ff4d5e', 16),
+        // Parafusos dos cantos.
+        ...[-1, 1].flatMap((side) =>
+          [-14, 66].map((y) => ball([side * 61, y, 45], [4, 4, 3], '#dfe8f2', 10)),
+        ),
+        // Chave de corda, que gira sozinha.
+        rig(
+          join(
+            tube(
+              [
+                [48, -62, 0],
+                [70, -62, 0],
+              ],
+              4,
+              '#c3ccd9',
+            ),
+            ...[-1, 1].map((side) => torus(8, 3.4, '#ffd23f').translate(76, -62 + side * 10, 0)),
+          ),
+          'servo',
+          { at: [60, -62, 0], axis: [1.3, 0, 0] },
+        ),
+        // Medidor com ponteiro.
+        disc(13, 5, '#fff6d8', 1.5).translate(-32, -62, 38),
+        torus(13, 2.4, '#c3ccd9').translate(-32, -62, 40),
+        rig(box([2.6, 11, 2], '#ff4d5e', 0.6).translate(-32, -60, 42), 'servo', {
+          at: [-32, -67, 42],
+          axis: [0, 0, 0.7],
+          phase: 0.4,
+        }),
         ...['#ff4d5e', '#ffd23f', '#43c97f'].map((color, index) =>
-          ball([index * 24 - 24, -52, 37], [8, 8, 5], color, 14),
+          ball([index * 19 - 4, -53, 37], [7, 7, 5], color, 14),
         ),
-        box([62, 9, 6], '#22344a', 2).translate(0, -74, 37),
+        ...[0, 1, 2].map((row) => box([46, 3.4, 5], '#22344a', 1).translate(15, -69 - row * 6, 37)),
       ),
   },
   {
@@ -536,27 +627,31 @@ export const PLAYTHINGS: Character[] = [
         7,
       ),
     detail: () =>
-      join(
-        tube(
-          [
-            [0, -54, 0],
-            [18, -68, 0],
-            [-12, -82, 0],
-            [14, -97, 0],
-          ],
-          2.4,
-          '#ffffff',
-          24,
+      rig(
+        join(
+          tube(
+            [
+              [0, -54, 0],
+              [18, -68, 0],
+              [-12, -82, 0],
+              [14, -97, 0],
+            ],
+            2.4,
+            '#ffffff',
+            24,
+          ),
+          ...(
+            [
+              [17, -69, '#4cc9f0'],
+              [-10, -83, '#ffd23f'],
+              [12, -96, '#80ed99'],
+            ] as const
+          ).flatMap(([x, y, color]) =>
+            [-1, 1].map((side) => ball([x + side * 9, y, 2], [9, 6, 4], color, 12)),
+          ),
         ),
-        ...(
-          [
-            [17, -69, '#4cc9f0'],
-            [-10, -83, '#ffd23f'],
-            [12, -96, '#80ed99'],
-          ] as const
-        ).flatMap(([x, y, color]) =>
-          [-1, 1].map((side) => ball([x + side * 9, y, 2], [9, 6, 4], color, 12)),
-        ),
+        'cloth',
+        { at: [0, -54, 0], axis: [0.12, 0, 0.4], length: 44 },
       ),
   },
   {
@@ -632,28 +727,42 @@ export const PLAYTHINGS: Character[] = [
           4,
           '#a8622a',
         ),
-        slab(
-          polygon([
-            [7, 0],
-            [72, 0],
-            [7, 86],
-          ]),
-          9,
-          '#ffd23f',
-          3,
+        rig(
+          join(
+            slab(
+              polygon([
+                [7, 0],
+                [72, 0],
+                [7, 86],
+              ]),
+              9,
+              '#ffd23f',
+              3,
+            ),
+            slab(starShape(12), 6, '#ffffff', 2).translate(28, 24, 6),
+          ),
+          'cloth',
+          { at: [0, 30, 0], axis: [0, 0.26, 0], length: 80 },
         ),
-        slab(
-          polygon([
-            [-7, 8],
-            [-52, 8],
-            [-7, 74],
-          ]),
-          9,
-          '#4cc9f0',
-          3,
+        rig(
+          slab(
+            polygon([
+              [-7, 8],
+              [-52, 8],
+              [-7, 74],
+            ]),
+            9,
+            '#4cc9f0',
+            3,
+          ),
+          'cloth',
+          { at: [0, 30, 0], axis: [0, -0.26, 0], phase: 0.3, length: 80 },
         ),
-        slab(starShape(12), 6, '#ffffff', 2).translate(28, 24, 6),
-        ball([10, 94, 0], [12, 7, 3], '#ff5d8f', 14),
+        rig(ball([10, 94, 0], [12, 7, 3], '#ff5d8f', 14), 'cloth', {
+          at: [0, 94, 0],
+          axis: [0, 0.5, 0.1],
+          length: 22,
+        }),
       ),
   },
   {

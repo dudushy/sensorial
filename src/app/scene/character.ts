@@ -1,4 +1,5 @@
 import { BufferGeometry, CatmullRomCurve3, Color, Shape, Vector2, Vector3 } from 'three';
+import type { Visage } from './faces';
 import { Point, ball, blob, leaf, made, mix, slab, step } from './geometry';
 import { Skin } from './skin';
 import type { Surface } from './surfaces';
@@ -20,6 +21,8 @@ export interface Character {
   /** Variações de cor, em graus de matiz (maçã vermelha, verde, amarela). */
   hues: number[];
   faces: Face[];
+  /** Jeito do rosto. Sem isto, o da tabela de `natures.ts`. */
+  visage?: Visage;
   /** Onde prender o enfeite. */
   clip: [number, number];
   /** Textura da parte que muda de cor. */

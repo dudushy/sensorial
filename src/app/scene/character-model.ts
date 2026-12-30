@@ -8,6 +8,7 @@ import {
   MeshStandardMaterial,
   Object3D,
   Texture,
+  Vector3,
 } from 'three';
 import { Slot, accessoryGeometry, accessorySkin } from './accessories';
 import { sliceDepth } from './depth';
@@ -16,6 +17,8 @@ import { CHARACTERS } from './cast';
 import { Character, Face } from './character';
 import { detailOf, frontRelief } from './geometry';
 import { Look } from './looks';
+import { Motion, STILL, addMotion, motionShadow } from './motion';
+import { feelOf, visageOf } from './natures';
 import { occlusionDirections, occlusionSteps } from './occlusion';
 import { FOLIAGE, SkinGraphics, skinMaterial, trimSkin } from './skin';
 
@@ -137,17 +140,23 @@ function anchorsOf(character: Character, parts: BufferGeometry[]): Record<Slot, 
   const [clipX, clipY] = character.clip;
   const clipDepth = depthAt(clipX, clipY);
   const heightAt = topOf(parts);
+  const { rise = 2, single } = visageOf(character);
   return {
     hat: character.faces.flatMap((face) => {
       // Com mais de um rosto, o chapéu fica perto do dono.
       const highest = character.faces.length > 1 ? face.y + 95 * face.scale : Infinity;
       return hatSeat(face, highest, heightAt, depthAt) ?? [];
     }),
-    eyes: character.faces.map(({ x, y, scale }) => ({
-      position: [x, y + 2 * scale, depthAt(x, y, [parts[0]])],
-      rotation: upright,
-      scale,
-    })),
+    // De lado só aparece um olho, e os óculos ficariam no vazio.
+    eyes: character.faces
+      .filter(() => !single)
+      .map(({ x, y, scale }): Anchor => ({
+        position: [x, y + rise * scale, depthAt(x, y + rise * scale, [parts[0]])],
+        rotation: upright,
+        scale,
+      }))
+      // Olho na ponta de haste não tem onde apoiar os óculos.
+      .filter(({ position }) => position[2] > -Infinity),
     clip:
       clipDepth > 0
         ? [{ position: [clipX, clipY, clipDepth], rotation: [-0.35, 0.35, -0.45], scale: 1 }]
@@ -251,6 +260,12 @@ export class CharacterModel {
   readonly pivot = new Object3D();
   private readonly texture: Texture;
   private readonly materials: Material[] = [];
+  private readonly motion: Motion;
+  /** Sombra das malhas que se deformam. */
+  private readonly shadow?: Material;
+  /** Enfeites, que acompanham o corpo sem se deformar. */
+  private readonly worn: { mesh: Mesh; anchor: Anchor }[] = [];
+  private readonly at = new Vector3();
 
   constructor(look: Look, graphics: SkinGraphics) {
     const character = CHARACTERS[look.species];
@@ -259,15 +274,21 @@ export class CharacterModel {
     this.pivot.position.y = 100;
 
     const { hueShift: hue, brightness, dew, markings } = look;
+    const feel = feelOf(character);
+    this.motion = new Motion(feel);
+    const motion = this.motion.uniforms;
+    const { wet } = feel;
+    if (!graphics.economy) this.materials.push((this.shadow = motionShadow(motion)));
     this.add(
       parts.body,
-      skinMaterial(character.skin, { hue, brightness, dew, graphics, markings }),
+      skinMaterial(character.skin, { hue, brightness, dew, wet, motion, graphics, markings }),
       0,
     );
     if (parts.detail) {
       this.add(
         parts.detail,
         skinMaterial(character.clean || character.trim ? trimSkin(character.trim) : FOLIAGE, {
+          motion,
           graphics,
           markings,
         }),
@@ -288,6 +309,14 @@ export class CharacterModel {
     const faceMaterial = graphics.economy
       ? new MeshBasicMaterial({ ...decal, toneMapped: false })
       : new MeshStandardMaterial({ ...decal, roughness: 0.25 });
+    if (look.face.visage.eyes === 'screen' && faceMaterial instanceof MeshStandardMaterial) {
+      // Tela acesa: brilha até no escuro.
+      faceMaterial.emissive.set('#ffffff');
+      faceMaterial.emissiveMap = this.texture;
+    }
+    // O rosto é um adesivo sobre a pele, e se deforma junto com ela.
+    faceMaterial.onBeforeCompile = (shader) => addMotion(shader, motion);
+    faceMaterial.customProgramCacheKey = () => 'face';
     for (const face of parts.faces) this.add(face, faceMaterial, 2).castShadow = false;
 
     for (const slot of Object.keys(look.outfit) as Slot[]) {
@@ -295,17 +324,50 @@ export class CharacterModel {
       const anchors = parts.anchors[slot];
       if (!piece || !anchors.length) continue;
       const material = skinMaterial(accessorySkin(piece.kind), { hue: piece.hue, graphics });
-      for (const { position, rotation, scale } of anchors) {
+      for (const anchor of anchors) {
         const mesh = this.add(accessoryGeometry(piece.kind), material, 3);
-        mesh.position.set(...position);
-        mesh.rotation.set(...rotation);
-        mesh.scale.setScalar(scale);
+        mesh.customDepthMaterial = undefined;
+        mesh.scale.setScalar(anchor.scale);
+        this.worn.push({ mesh, anchor });
       }
       // O conjunto continua cabendo no lugar que era só do corpo.
       if (slot === 'hat') this.pivot.scale.setScalar(HAT_FIT);
     }
 
+    this.dress();
     this.root.traverse((object) => (object.frustumCulled = false));
+  }
+
+  /** Quanto o corpo achata e estica nos passos: metal quase nada, gelatina muito. */
+  get squash(): number {
+    return this.motion.feel.squash;
+  }
+
+  /** Balança a carne e as partes soltas. Depois de `root` e `pivot` estarem no lugar. `unit` é a
+   * escala do personagem, sem os achatamentos do passo. */
+  move(seconds: number, beat: number, vigor: number, unit: number, calm: boolean): void {
+    const { root, pivot, motion, at } = this;
+    at.copy(root.position).divideScalar(unit);
+    motion.update(seconds, beat, vigor, at, pivot.quaternion, calm);
+    this.dress();
+  }
+
+  /** Leva os enfeites para onde a carne foi. */
+  private dress(): void {
+    const { x: leanX, z: leanZ, w: wring } = this.motion.uniforms.uSoft.value;
+    for (const {
+      mesh,
+      anchor: { position, rotation },
+    } of this.worn) {
+      const height = position[1] / 100;
+      const slope = Math.max(0, height * 0.5 + 0.5);
+      this.motion.carry(mesh.position.set(...position));
+      mesh.rotation.set(
+        rotation[0] + leanZ * slope,
+        rotation[1] + wring * height,
+        rotation[2] - leanX * slope,
+      );
+    }
   }
 
   express(expression: Expression): void {
@@ -330,6 +392,7 @@ export class CharacterModel {
     const mesh = new Mesh(geometry, material);
     mesh.renderOrder = order;
     sliceDepth(mesh, () => this.root.renderOrder + 1);
+    mesh.customDepthMaterial = this.shadow;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     return mesh;

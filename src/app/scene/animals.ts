@@ -1,10 +1,12 @@
 import { BufferGeometry, Color, Vector3 } from 'three';
 import { Character, around, polygon, shaded } from './character';
+import type { Visage } from './faces';
 import {
   Paint,
   Point,
   ball,
   blob,
+  box,
   disc,
   join,
   lathe,
@@ -18,6 +20,7 @@ import {
   torus,
   tube,
 } from './geometry';
+import { rig, swivel } from './limbs';
 import type { Skin } from './skin';
 
 const { PI, abs, atan2, cos, exp, floor, hypot, max, min, sin } = Math;
@@ -107,6 +110,132 @@ const headOf = (
     30,
   );
 
+/** Olhos de quem tem o focinho na própria malha. */
+const NATURAL: Visage = {
+  eyes: 'natural',
+  mouth: 'none',
+  colors: ['#8a4a1c', '#a8641f', '#6b3a1a'],
+  gap: 25,
+  rise: 13,
+};
+const FELINE: Visage = {
+  ...NATURAL,
+  eyes: 'slit',
+  colors: ['#b8d93a', '#ffc233', '#5fc9b8'],
+};
+const BEADY: Visage = { eyes: 'beady', mouth: 'none', gap: 27, rise: 13, blush: true };
+
+const MOUTH = '#7d1238';
+const TONGUE = '#ff6f8f';
+
+/** Língua para fora, com o vinco no meio, que balança com o corpo. */
+const tongue = ([x, y, z]: Point, width: number, length: number, paint = TONGUE): BufferGeometry =>
+  rig(
+    made(
+      'wax',
+      blob(
+        ({ x: a, y: b, z: c }) => [
+          x + a * width * (1 - 0.18 * b),
+          y + (b - 0.86) * length * 0.54,
+          z + c * 3.4 + (1 - b) * 3 - 1.8 * exp(-((a / 0.22) ** 2)) * max(0, c),
+        ],
+        ({ x: a }) => mix('#d9466b', paint, step(0.6, 2.4, abs(a - x))),
+        12,
+      ),
+    ),
+    'tongue',
+    { at: [x, y, z], axis: [0.2, 0, 0.3], length },
+  );
+
+/** Boca aberta, com a língua dentro. */
+const gape = ([x, y, z]: Point, [width, height]: [number, number]): BufferGeometry =>
+  join(
+    made('wax', ball([x, y, z], [width, height, 6], MOUTH, 16)),
+    made(
+      'wax',
+      ball([x, y - height * 0.45, z + 2.4], [width * 0.62, height * 0.4, 4.6], TONGUE, 12),
+    ),
+  );
+
+interface Snout {
+  coat: Paint;
+  nose?: string;
+  noseSize?: Point;
+  /** Meio do focinho e onde ele sai da cabeça. */
+  y?: number;
+  z?: number;
+  long?: number;
+  wide?: number;
+  tall?: number;
+  jaw?: Paint;
+  /** Língua para fora. */
+  lick?: boolean;
+}
+
+/** Focinho de verdade: bochechas, trufa, boca aberta, queixo que se mexe e língua. */
+const snout = ({
+  coat,
+  nose = DARK,
+  noseSize = [9, 6.5, 6],
+  y = 4,
+  z = 46,
+  long = 20,
+  wide = 18,
+  tall = 13,
+  jaw = coat,
+  lick = false,
+}: Snout): BufferGeometry => {
+  const front = z + long;
+  return join(
+    blob(
+      ({ x, y: up, z: out }) => [
+        x * wide * (1.2 - 0.25 * out),
+        y + 3 + up * tall * (1.1 - 0.15 * out),
+        z - 6 + out * long,
+      ],
+      coat,
+      18,
+    ),
+    ...both((side) =>
+      ball([side * wide * 0.5, y - 1, front - 9], [wide * 0.68, tall * 0.82, 13], coat, 18),
+    ),
+    made('wax', ball([0, y + tall * 0.74, front + 1], noseSize, nose, 16)),
+    // Boca e queixo com os cantos para cima: é o que faz o focinho sorrir.
+    made(
+      'wax',
+      blob(
+        ({ x, y: up, z: out }) => [
+          x * wide * 0.92,
+          y - tall * 1.02 + up * tall * 0.5 + x * x * tall * 0.62,
+          front - 12 + out * 12 - x * x * 5,
+        ],
+        MOUTH,
+        16,
+      ),
+    ),
+    rig(
+      blob(
+        ({ x, y: up, z: out }) => [
+          x * wide * 0.82,
+          y - tall * 1.5 + up * tall * 0.46 + x * x * tall * 0.55,
+          front - 17 + out * 15 - x * x * 4,
+        ],
+        jaw,
+        16,
+      ),
+      'jaw',
+      {
+        at: [0, y - tall, z - 14],
+        axis: [0.09, 0, 0],
+      },
+    ),
+    ...(lick ? [tongue([0, y - tall * 0.9, front - 1], wide * 0.44, 27)] : []),
+  );
+};
+
+const nostrils = (x: number, y: number, z: number, color: string, size: Point = [3, 4, 2.4]) =>
+  both((side) => made('wax', ball([side * x, y, z], size, color, 10)));
+
 interface Critter {
   name: string;
   family?: string;
@@ -116,10 +245,11 @@ interface Critter {
   /** Pintura da cabeça, quando muda. */
   head?: Paint;
   belly: string;
-  nose?: string;
-  noseSize?: Point;
   muzzle?: number;
   size?: Point;
+  visage?: Visage;
+  /** Focinho de cor fixa. O da cor do pelo vai em `parts`. */
+  snout?: Snout;
   /** Partes da cor do pelo: orelhas e rabo. */
   parts?: () => BufferGeometry[];
   /** Partes de cor fixa. */
@@ -135,10 +265,10 @@ const critter = ({
   coat,
   head = coat,
   belly,
-  nose = DARK,
-  noseSize = [7, 5, 5],
-  muzzle = 12,
+  muzzle = 6,
   size = [70, 57, 56],
+  visage = NATURAL,
+  snout: nose,
   parts = () => [],
   extras = () => [],
 }: Critter): Character => ({
@@ -146,6 +276,7 @@ const critter = ({
   family,
   hues,
   faces: [{ x: 0, y: 24, scale: 0.86 }],
+  visage,
   clip: [42, 62],
   skin,
   trim: skin.surface,
@@ -158,46 +289,92 @@ const critter = ({
       ...parts(),
     ),
   detail: () =>
-    join(
-      ball([0, -54, 12], [34, 33, 36], belly, 24),
-      made('wax', ball([0, 17, size[2] + muzzle * 0.8 - 1], noseSize, nose, 14)),
-      ...extras(),
-    ),
+    join(ball([0, -54, 12], [34, 33, 36], belly, 24), ...(nose ? [snout(nose)] : []), ...extras()),
 });
 
+/** Orelha que se mexe, presa pela base. */
+const ear = (
+  geometry: BufferGeometry,
+  at: Point,
+  side: number,
+  swing = 0.16,
+  length = 46,
+): BufferGeometry =>
+  rig(geometry, 'ear', { at, axis: [swing * 0.7, 0, side * swing], phase: side * 0.13, length });
+
 const roundEar = (x: number, y: number, radius: number, paint: Paint, z = -4) =>
-  both((side) => ball([side * x, y, z], [radius, radius, radius * 0.55], paint, 20));
+  both((side) =>
+    ear(
+      ball([side * x, y, z], [radius, radius, radius * 0.55], paint, 20),
+      [side * (x - 16), y - 18, 0],
+      side,
+      0.13,
+    ),
+  );
 const pointyEar = (paint: (along: number) => Color, size: Point = [38, 23, 14], y = 58, z = 0) =>
-  both((side) => spike([side * 40, y, z], [side * 0.3, 1, 0], ...size, paint));
+  both((side) =>
+    ear(spike([side * 40, y, z], [side * 0.3, 1, 0], ...size, paint), [side * 38, 54, 0], side),
+  );
+/** Orelha caída, solta como um pano. */
+const floppyEar = (side: number, size: Point, tilt: number, [x, y, z]: Point, paint: Paint) =>
+  ear(
+    ball([0, -size[1] * 0.8, 0], size, paint, 22)
+      .rotateZ(side * tilt)
+      .translate(side * x, y, z),
+    [side * x, y, z],
+    side,
+    0.2,
+    size[1] * 1.5,
+  );
 /** Bigodes. */
 const whiskers = (color = '#ffffff') =>
   both((side) =>
-    join(
-      ...[-1, 0, 1].map((row) =>
-        tube(
-          [
-            [side * 44, 12 + row * 5, 46],
-            [side * 84, 14 + row * 12, 40],
-          ],
-          0.9,
-          color,
-          3,
+    rig(
+      join(
+        ...[-1, 0, 1].map((row) =>
+          tube(
+            [
+              [side * 20, 5 + row * 3, 60],
+              [side * 48, 8 + row * 8, 62],
+              [side * 80, 6 + row * 13, 52],
+            ],
+            0.9,
+            color,
+            6,
+          ),
         ),
       ),
+      'antenna',
+      { at: [side * 20, 5, 60], axis: [0, side * 0.08, 0.05], length: 60 },
     ),
   );
-const tail = (paint: Paint, radius = 9): BufferGeometry =>
-  tube(
-    [
-      [30, -80, -30],
-      [70, -70, -34],
-      [84, -38, -30],
-      [74, -12, -28],
-    ],
-    radius,
-    paint,
-    20,
+/** Rabo que não para. */
+const tail = (paint: Paint, radius = 9, swing = 0.34): BufferGeometry =>
+  rig(
+    tube(
+      [
+        [30, -80, -26],
+        [66, -76, -28],
+        [86, -46, -22],
+        [80, -12, -18],
+      ],
+      radius,
+      paint,
+      24,
+    ),
+    'tail',
+    { at: [34, -78, -26], axis: [0.1, swing, swing], length: 92 },
   );
+const collar = (color: string, thickness = 5) =>
+  made(
+    'leather',
+    torus(41, thickness, color)
+      .rotateX(PI / 2)
+      .translate(0, -24, 2),
+  );
+/** Medalha ou guizo, pendurado na coleira. */
+const tag = (geometry: BufferGeometry): BufferGeometry =>
+  rig(geometry, 'antenna', { at: [0, -22, 44], axis: [0, 0, 0.3], length: 20 });
 
 const MAMMALS: Character[] = [
   critter({
@@ -205,27 +382,39 @@ const MAMMALS: Character[] = [
     coat: '#8a5230',
     head: ({ x, y, z }) => {
       // Máscara clara em forma de coração, em volta dos olhos e da boca.
-      const eyes = hypot((abs(x) - 22) / 29, (y - 32) / 25);
-      const mouth = hypot(x / 44, (y - 4) / 25);
+      const eyes = hypot((abs(x) - 22) / 27, (y - 36) / 24);
+      const mouth = hypot(x / 40, (y - 4) / 26);
       return mix('#ffd9ae', '#8a5230', z > 0 ? step(0.92, 1.05, min(eyes, mouth)) : 1);
     },
     belly: '#ffd9ae',
-    nose: '#5f3520',
-    parts: () => [...roundEar(72, 26, 22, '#8a5230'), tail('#8a5230', 7)],
+    visage: { ...NATURAL, gap: 22, size: 0.88, brow: '#5f3520' },
+    snout: {
+      coat: '#ffd9ae',
+      nose: '#8a5230',
+      noseSize: [7, 3.6, 3],
+      long: 14,
+      wide: 26,
+      tall: 14,
+    },
+    parts: () => [...roundEar(72, 26, 22, '#8a5230'), tail('#8a5230', 7, 0.5)],
     extras: () => [
       ...roundEar(73, 26, 14, '#ffc79a', 5),
       // A banana de lanche.
-      made(
-        'wax',
-        tube(
-          [
-            [-58, -34, 36],
-            [-48, -58, 48],
-            [-26, -68, 54],
-          ],
-          9,
-          '#ffd92e',
+      rig(
+        made(
+          'wax',
+          tube(
+            [
+              [-58, -34, 36],
+              [-48, -58, 48],
+              [-26, -68, 54],
+            ],
+            9,
+            '#ffd92e',
+          ),
         ),
+        'fin',
+        { at: [-40, -62, 44], axis: [0, 0, 0.22] },
       ),
     ],
   }),
@@ -233,25 +422,45 @@ const MAMMALS: Character[] = [
     name: 'leão',
     hues: [0, -8],
     coat: '#f2b04a',
-    head: masked('#f2b04a', '#ffe6b8', [0, 6], [32, 20]),
     belly: '#ffe6b8',
-    nose: '#7a3a24',
-    noseSize: [10, 6, 6],
     size: [62, 54, 54],
+    visage: { ...NATURAL, colors: ['#c98a1c', '#a86a14'], gap: 23 },
+    snout: {
+      coat: '#ffe6b8',
+      nose: '#7a3a24',
+      noseSize: [11, 7, 6],
+      long: 20,
+      wide: 21,
+      lick: true,
+    },
     parts: () => [tail('#f2b04a', 6)],
     extras: () => [
       // Juba em duas voltas, atrás do rosto.
-      ...around(17, (angle) =>
-        ball(
-          [cos(angle) * 62, 24 + sin(angle) * 56, -6],
-          [21, 21, 20],
-          ({ y }) => mix('#a8501c', '#d97a2a', (y + 40) / 130),
-          14,
+      ...around(17, (angle, index) =>
+        rig(
+          ball(
+            [cos(angle) * 62, 24 + sin(angle) * 56, -6],
+            [21, 21, 20],
+            ({ y }) => mix('#a8501c', '#d97a2a', (y + 40) / 130),
+            14,
+          ),
+          'ear',
+          {
+            at: [cos(angle) * 30, 24 + sin(angle) * 28, -10],
+            axis: [0.05, 0, 0.1],
+            phase: index / 17,
+            length: 44,
+          },
         ),
       ),
       ball([0, 24, -24], [70, 64, 34], '#a8501c', 24),
-      ball([72, -8, -28], [14, 18, 13], '#a8501c', 14),
+      rig(ball([81, -6, -18], [14, 19, 13], '#a8501c', 14), 'tail', {
+        at: [34, -78, -26],
+        axis: [0.1, 0.34, 0.34],
+        length: 92,
+      }),
       ...roundEar(44, 74, 14, '#f2b04a', 12),
+      ...whiskers(),
     ],
   }),
   critter({
@@ -259,10 +468,11 @@ const MAMMALS: Character[] = [
     hues: [0, 190, -20],
     skin: { ...FUR, streaks: { frequency: 7, strength: 0.4, color: '#7d6a62' } },
     coat: '#b8a398',
-    head: masked('#b8a398', '#fff3e6', [0, 6], [30, 19]),
+    head: masked('#b8a398', '#fff3e6', [0, 4], [28, 18]),
     belly: '#fff3e6',
-    nose: '#ff8fa3',
-    parts: () => [...pointyEar(plain('#b8a398')), tail('#b8a398')],
+    visage: FELINE,
+    snout: { coat: '#fff3e6', nose: '#ff8fa3', noseSize: [6, 4, 4], long: 11, wide: 15, tall: 9 },
+    parts: () => [...pointyEar(plain('#b8a398')), tail('#b8a398', 9, 0.5)],
     extras: () => [
       ...pointyEar(plain('#ffc4d0'), [25, 13, 8], 60, 7),
       ...whiskers(),
@@ -272,7 +482,7 @@ const MAMMALS: Character[] = [
           .rotateX(PI / 2)
           .translate(0, -24, 2),
       ),
-      ball([0, -29, 45], 7, '#ffc93c', 14),
+      tag(ball([0, -29, 45], 7, '#ffc93c', 14)),
     ],
   }),
   critter({
@@ -280,37 +490,28 @@ const MAMMALS: Character[] = [
     family: 'gato',
     coat: '#3a3442',
     belly: '#4d4658',
-    nose: '#ff8fa3',
-    parts: () => [...pointyEar(plain('#3a3442')), tail('#3a3442')],
+    visage: { ...FELINE, colors: ['#ffd23f', '#a8e04a'] },
+    snout: { coat: '#4d4658', nose: '#ff8fa3', noseSize: [6, 4, 4], long: 11, wide: 15, tall: 9 },
+    parts: () => [...pointyEar(plain('#3a3442')), tail('#3a3442', 9, 0.5)],
     extras: () => [
       ...pointyEar(plain('#a8647c'), [25, 13, 8], 60, 7),
       ...whiskers(),
-      ball([0, -26, 44], [7, 7, 6], '#ffc93c', 14),
+      tag(ball([0, -26, 44], [7, 7, 6], '#ffc93c', 14)),
     ],
   }),
   critter({
     name: 'cachorro',
     hues: [0, -12, 14],
     coat: '#d99a5b',
-    head: masked('#d99a5b', '#fff1dd', [0, 14], [21, 46]),
+    head: masked('#d99a5b', '#fff1dd', [0, 22], [13, 46]),
     belly: '#fff1dd',
-    noseSize: [10, 7, 6],
-    muzzle: 17,
-    parts: () => [tail('#d99a5b', 8)],
+    visage: { ...NATURAL, brow: '#8a5230' },
+    snout: { coat: '#fff1dd', noseSize: [11, 8, 7], long: 26, wide: 18, tall: 14, lick: true },
+    parts: () => [tail('#d99a5b', 8, 0.6)],
     extras: () => [
-      // Orelhas caídas.
-      ...both((side) =>
-        ball([0, 0, 0], [17, 42, 11], '#8a5230', 20)
-          .rotateZ(side * 0.32)
-          .translate(side * 70, 26, 4),
-      ),
-      made(
-        'leather',
-        torus(41, 5, '#3f7fe0')
-          .rotateX(PI / 2)
-          .translate(0, -24, 2),
-      ),
-      ball([0, -31, 45], [8, 8, 3], '#ffc93c', 14),
+      ...both((side) => floppyEar(side, [18, 40, 9], 0.34, [58, 58, 4], '#8a5230')),
+      collar('#3f7fe0'),
+      tag(ball([0, -33, 46], [8, 8, 3], '#ffc93c', 14)),
     ],
   }),
   critter({
@@ -318,26 +519,16 @@ const MAMMALS: Character[] = [
     family: 'cachorro',
     coat: spotted('#fbf9f6', DARK, 26, 0.42),
     head: (point) =>
-      hypot(point.x, point.y - 20) < 46 && point.z > 0
+      hypot(point.x, point.y - 22) < 44 && point.z > 0
         ? new Color('#fbf9f6')
         : spotted('#fbf9f6', DARK, 26, 0.42)(point),
     belly: '#ffffff',
-    noseSize: [10, 7, 6],
-    muzzle: 17,
-    parts: () => [tail('#fbf9f6', 6)],
+    snout: { coat: '#fbf9f6', noseSize: [11, 8, 7], long: 27, wide: 17, tall: 14, lick: true },
+    parts: () => [tail('#fbf9f6', 6, 0.6)],
     extras: () => [
-      ...both((side) =>
-        ball([0, 0, 0], [16, 36, 11], DARK, 20)
-          .rotateZ(side * 0.42)
-          .translate(side * 70, 34, 2),
-      ),
-      made(
-        'leather',
-        torus(41, 5, '#e8323f')
-          .rotateX(PI / 2)
-          .translate(0, -24, 2),
-      ),
-      ball([0, -31, 45], [8, 8, 3], '#ffc93c', 14),
+      ...both((side) => floppyEar(side, [17, 36, 9], 0.5, [54, 62, 2], DARK)),
+      collar('#e8323f'),
+      tag(ball([0, -33, 46], [8, 8, 3], '#ffc93c', 14)),
     ],
   }),
   critter({
@@ -346,12 +537,18 @@ const MAMMALS: Character[] = [
     coat: striped('#ff9a3a', '#3a2420', 4.4),
     head: masked(striped('#ff9a3a', '#3a2420', 4.4), '#fff6ea', [0, 4], [32, 18]),
     belly: '#fff6ea',
-    nose: '#e87a7f',
+    visage: { ...NATURAL, colors: ['#d9a81c', '#8fb83a'], brow: '#fff6ea' },
+    snout: { coat: '#fff6ea', nose: '#e87a7f', noseSize: [10, 6, 6], long: 18, wide: 21 },
     parts: () => [
       ...roundEar(48, 72, 20, '#ff9a3a'),
       tail(({ x, y }) => mix('#ff9a3a', '#3a2420', step(0.2, 0.4, sin((x - y) * 0.17)))),
     ],
-    extras: () => [...roundEar(48, 71, 12, '#fff6ea', 4), ...whiskers()],
+    extras: () => [
+      ...roundEar(48, 71, 12, '#fff6ea', 4),
+      ...whiskers(),
+      // Presas, para dentro da boca.
+      ...both((side) => spike([side * 7, -4, 58], [0, -1, 0], 8, 2.8, 2.8, plain('#ffffff'))),
+    ],
   }),
   critter({
     name: 'elefante',
@@ -359,26 +556,46 @@ const MAMMALS: Character[] = [
     skin: HIDE,
     coat: '#9fb0c8',
     belly: '#c3cfe0',
-    muzzle: 6,
-    noseSize: [4, 4, 4],
-    nose: '#9fb0c8',
-    parts: () => both((side) => ball([side * 74, 34, -10], [32, 40, 8], '#9fb0c8', 26)),
-    extras: () => [
-      ...both((side) => ball([side * 75, 33, -4], [22, 30, 6], '#ffb9c8', 22)),
-      // Tromba que desce e se enrola na ponta.
-      tube(
-        [
-          [0, 14, 52],
-          [0, -6, 70],
-          [2, -30, 74],
-          [14, -48, 74],
-          [30, -44, 74],
-        ],
-        12,
-        ({ y }) => mix('#8797b0', '#a9b9d0', step(-0.4, 0.4, sin(y * 0.8))),
-        36,
+    visage: { ...NATURAL, size: 0.82, gap: 30, rise: 12 },
+    parts: () =>
+      both((side) =>
+        ear(
+          ball([side * 78, 32, -8], [32, 42, 7], '#9fb0c8', 26),
+          [side * 52, 36, -4],
+          side,
+          0,
+          56,
+        ),
       ),
-      ...both((side) => spike([side * 24, -4, 50], [side * 0.2, -0.7, 0.8], 24, 6, 6, plain(CLAW))),
+    extras: () => [
+      ...both((side) =>
+        rig(ball([side * 79, 31, -2], [22, 31, 5], '#ffb9c8', 22), 'ear', {
+          at: [side * 52, 36, -4],
+          axis: [0, 0, 0],
+          phase: side * 0.13,
+          length: 56,
+        }),
+      ),
+      gape([0, -14, 47], [13, 7]),
+      // Tromba que desce, se enrola na ponta e não para.
+      rig(
+        tube(
+          [
+            [0, 18, 48],
+            [0, 2, 70],
+            [2, -22, 78],
+            [14, -44, 80],
+            [32, -42, 80],
+            [36, -28, 80],
+          ],
+          12,
+          ({ y }) => mix('#8797b0', '#a9b9d0', step(-0.4, 0.4, sin(y * 0.8))),
+          40,
+        ),
+        'tentacle',
+        { at: [0, 14, 52], axis: [0.22, 0, 0.42], length: 74 },
+      ),
+      ...both((side) => spike([side * 24, -6, 48], [side * 0.2, -0.6, 0.8], 26, 6, 6, plain(CLAW))),
     ],
   }),
   critter({
@@ -388,27 +605,35 @@ const MAMMALS: Character[] = [
       mix(
         '#2f2b36',
         '#fdfcfa',
-        z > 0 ? step(0.9, 1.06, hypot((abs(x) - 25 - (y - 26) * -0.2) / 17, (y - 25) / 21)) : 1,
+        z > 0 ? step(0.9, 1.06, hypot((abs(x) - 25 - (y - 32) * -0.25) / 17, (y - 31) / 21)) : 1,
       ),
     belly: '#fdfcfa',
+    visage: { ...NATURAL, size: 0.74, gap: 27, rise: 11 },
+    snout: { coat: '#fdfcfa', noseSize: [9, 6, 5], long: 12, wide: 19, tall: 12 },
     parts: () => roundEar(50, 74, 21, '#2f2b36'),
     extras: () => [
       // Broto de bambu.
-      made(
-        'leaf',
-        tube(
-          [
-            [-52, -72, 40],
-            [-40, -36, 52],
-            [-30, -6, 60],
-          ],
-          4.5,
-          ({ y }) => mix('#4fae3a', '#a7dd6a', step(0.7, 0.9, sin(y * 0.3))),
-          20,
+      rig(
+        join(
+          made(
+            'leaf',
+            tube(
+              [
+                [-52, -72, 40],
+                [-40, -36, 52],
+                [-30, -6, 64],
+              ],
+              4.5,
+              ({ y }) => mix('#4fae3a', '#a7dd6a', step(0.7, 0.9, sin(y * 0.3))),
+              20,
+            ),
+          ),
+          leaf([-34, -18, 58], 2.6, 0.5, 30),
+          leaf([-38, -30, 54], 3.4, 0.2, 28),
         ),
+        'fin',
+        { at: [-50, -66, 42], axis: [0.08, 0, 0.12], length: 70 },
       ),
-      leaf([-34, -18, 58], 2.6, 0.5, 30),
-      leaf([-38, -30, 54], 3.4, 0.2, 28),
     ],
   }),
   critter({
@@ -420,15 +645,27 @@ const MAMMALS: Character[] = [
       return mix('#f27a2e', '#fff6ea', z > -10 ? step(6, -6, y - 12 - abs(x) * 0.28) : 0);
     },
     belly: '#fff6ea',
-    muzzle: 18,
+    visage: { ...FELINE, colors: ['#e89a1c', '#c9801a'] },
+    snout: {
+      coat: ({ y }) => mix('#fff6ea', '#f27a2e', step(4, 9, y)),
+      jaw: '#fff6ea',
+      noseSize: [7, 5.5, 5],
+      long: 32,
+      wide: 13,
+      tall: 11,
+    },
     parts: () =>
       pointyEar((along) => mix('#f27a2e', '#3a2420', step(0.45, 0.6, along)), [46, 23, 14]),
     extras: () => [
       ...pointyEar(plain('#fff0e0'), [26, 12, 8], 60, 7),
       // Rabo peludo de ponta branca.
-      ball([0, 0, 0], [20, 44, 20], ({ y }) => mix('#f27a2e', '#fff6ea', step(16, 24, y)), 24)
-        .rotateZ(-0.5)
-        .translate(66, -44, -26),
+      rig(
+        ball([0, 0, 0], [20, 44, 20], ({ y }) => mix('#f27a2e', '#fff6ea', step(16, 24, y)), 24)
+          .rotateZ(-0.5)
+          .translate(66, -44, -26),
+        'tail',
+        { at: [44, -80, -26], axis: [0.08, 0.3, 0.42], length: 84 },
+      ),
     ],
   }),
   critter({
@@ -437,19 +674,25 @@ const MAMMALS: Character[] = [
     skin: { ...HIDE, fuzz: 0.2 },
     coat: '#ffa9bc',
     belly: '#ffc9d5',
-    nose: '#ff829c',
-    noseSize: [15, 10, 8],
+    visage: BEADY,
     parts: () => pointyEar(plain('#ff96ad'), [30, 20, 10], 60, 8),
     extras: () => [
-      ...both((side) => ball([side * 5, 17, 72], [2.4, 4, 2], '#b84a66', 10)),
-      tube(
-        Array.from({ length: 16 }, (_, index): Point => {
-          const turn = index * 0.75;
-          return [50 + index * 1.7, -56 + sin(turn) * 9, -30 + cos(turn) * 9];
-        }),
-        3.4,
-        '#ff829c',
-        44,
+      // Focinho de tomada: um disco com dois furos.
+      disc(17, 26, '#ff829c', 5).scale(1, 0.78, 1).translate(0, 12, 56),
+      ...nostrils(6, 12, 69, '#b84a66', [2.8, 4.6, 2]),
+      gape([0, -9, 50], [12, 7]),
+      rig(
+        tube(
+          Array.from({ length: 16 }, (_, index): Point => {
+            const turn = index * 0.75;
+            return [50 + index * 1.7, -56 + sin(turn) * 9, -30 + cos(turn) * 9];
+          }),
+          3.4,
+          '#ff829c',
+          44,
+        ),
+        'tail',
+        { at: [46, -56, -30], axis: [0, 0.4, 0.5], length: 30 },
       ),
     ],
   }),
@@ -457,43 +700,61 @@ const MAMMALS: Character[] = [
     name: 'coala',
     coat: '#a7adba',
     belly: '#f1f2f6',
-    noseSize: [10, 15, 8],
-    muzzle: 6,
+    visage: { ...BEADY, gap: 30 },
     parts: () => roundEar(66, 56, 29, '#a7adba'),
     extras: () => [
       ...roundEar(66, 55, 19, '#ffdbe4', 6),
-      leaf([26, -40, 44], -0.6, 0.9, 40),
-      leaf([28, -42, 44], -0.1, 0.4, 36),
+      made('wax', ball([0, 16, 58], [11, 17, 10], '#3a3440', 20)),
+      gape([0, -9, 50], [10, 6]),
+      rig(join(leaf([26, -40, 44], -0.6, 0.9, 40), leaf([28, -42, 44], -0.1, 0.4, 36)), 'cloth', {
+        at: [27, -41, 44],
+        axis: [0.05, 0, 0.16],
+        length: 40,
+      }),
     ],
   }),
   critter({
     name: 'vaquinha',
     coat: spotted('#fdfbf7', '#3a3138', 44, 0.45),
-    head: masked(spotted('#fdfbf7', '#3a3138', 44, 0.45), '#ffc2c8', [0, 2], [40, 20]),
     belly: '#fdfbf7',
-    nose: '#ffc2c8',
-    noseSize: [4, 3, 3],
-    muzzle: 15,
-    parts: () => both((side) => ball([side * 74, 44, 0], [22, 12, 9], '#fdfbf7', 18)),
+    visage: { ...NATURAL, gap: 27 },
+    snout: {
+      coat: '#ffc2c8',
+      nose: '#ffc2c8',
+      noseSize: [10, 5, 3],
+      long: 18,
+      wide: 27,
+      tall: 15,
+      lick: true,
+    },
+    parts: () =>
+      both((side) =>
+        ear(
+          ball([side * 76, 44, 0], [24, 12, 9], '#fdfbf7', 18),
+          [side * 56, 46, 0],
+          side,
+          0.26,
+          34,
+        ),
+      ),
     extras: () => [
       ...both((side) => spike([side * 30, 70, 0], [side * 0.45, 1, 0], 27, 9, 9, plain(CLAW))),
-      ...both((side) => ball([side * 10, 6, 71], [3, 4, 2], '#b86a78', 10)),
-      made(
-        'leather',
-        torus(41, 4, '#8a5230')
-          .rotateX(PI / 2)
-          .translate(0, -24, 2),
+      ...nostrils(11, 9, 67, '#b86a78', [3.4, 4.4, 2.4]),
+      collar('#8a5230', 4),
+      rig(
+        lathe(
+          [
+            [0, -46],
+            [12, -46],
+            [8, -30],
+            [0, -28],
+          ],
+          '#f0b429',
+          { smooth: false, sides: 20 },
+        ).translate(0, 0, 46),
+        'antenna',
+        { at: [0, -28, 46], axis: [0, 0, 0.3] },
       ),
-      lathe(
-        [
-          [0, -46],
-          [12, -46],
-          [8, -30],
-          [0, -28],
-        ],
-        '#f0b429',
-        { smooth: false, sides: 20 },
-      ).translate(0, 0, 46),
     ],
   }),
   critter({
@@ -501,16 +762,23 @@ const MAMMALS: Character[] = [
     hues: [0, 60],
     skin: HIDE,
     coat: '#a58cc0',
-    head: ({ y }) => mix('#c9a6cf', '#a58cc0', step(-10, 22, y)),
     belly: '#d9c2e0',
-    nose: '#a58cc0',
-    noseSize: [3, 2, 2],
-    muzzle: 22,
     size: [70, 56, 54],
+    visage: { ...BEADY, rise: 21, gap: 30 },
     parts: () => roundEar(44, 76, 13, '#a58cc0'),
+    snout: {
+      coat: '#c9a6cf',
+      nose: '#c9a6cf',
+      noseSize: [4, 3, 2],
+      y: 6,
+      long: 22,
+      wide: 33,
+      tall: 17,
+    },
     extras: () => [
-      ...both((side) => ball([side * 14, 14, 72], [4, 3, 3], '#6f5a88', 10)),
-      ...both((side) => ball([side * 17, -9, 70], [5, 7, 4], CLAW, 12)),
+      ...nostrils(14, 19, 66, '#6f5a88', [4.4, 3.4, 3]),
+      // Dois dentões embaixo, dentro da boca.
+      ...both((side) => ball([side * 12, -10, 66], [4.6, 6, 4], CLAW, 12)),
     ],
   }),
   critter({
@@ -518,10 +786,17 @@ const MAMMALS: Character[] = [
     hues: [0, -6],
     coat: ({ y }) => mix('#8a5a34', '#b8804c', (y + 90) / 170),
     belly: '#c99a68',
-    noseSize: [15, 8, 6],
-    nose: '#5a3822',
-    muzzle: 24,
     size: [62, 52, 56],
+    visage: { ...BEADY, rise: 17, gap: 30, blush: false, size: 0.82 },
+    snout: {
+      coat: '#b8804c',
+      nose: '#5a3822',
+      noseSize: [15, 7, 6],
+      y: 8,
+      long: 27,
+      wide: 23,
+      tall: 17,
+    },
     parts: () => roundEar(44, 66, 12, '#8a5a34'),
     // Toda capivara equilibra uma laranja na cabeça.
     extras: () => [
@@ -532,26 +807,43 @@ const MAMMALS: Character[] = [
   critter({
     name: 'zebra',
     coat: striped('#fdfbf7', '#2f2b36', 3.6),
-    head: masked(striped('#fdfbf7', '#2f2b36', 3.6), '#8f8792', [0, 0], [34, 17]),
     belly: '#fdfbf7',
-    nose: '#6d6670',
-    noseSize: [3, 2, 2],
-    muzzle: 17,
-    parts: () =>
-      both((side) =>
-        ball([0, 0, 0], [11, 24, 8], '#fdfbf7', 18)
-          .rotateZ(side * -0.3)
-          .translate(side * 48, 78, -4),
+    visage: { ...NATURAL, gap: 28 },
+    snout: {
+      coat: ({ z }) => mix('#fdfbf7', '#6d6670', step(48, 60, z)),
+      jaw: '#6d6670',
+      nose: '#6d6670',
+      noseSize: [6, 3, 2],
+      long: 29,
+      wide: 20,
+      tall: 15,
+    },
+    parts: () => [
+      ...both((side) =>
+        ear(
+          ball([0, 0, 0], [11, 24, 8], '#fdfbf7', 18)
+            .rotateZ(side * -0.3)
+            .translate(side * 48, 78, -4),
+          [side * 42, 60, -4],
+          side,
+          0.2,
+        ),
       ),
+      tail(({ y }) => mix('#fdfbf7', '#2f2b36', step(-40, -30, y)), 5),
+    ],
     extras: () => [
-      ...both((side) => ball([side * 10, 8, 70], [3, 4, 2], '#3a3540', 10)),
+      ...nostrils(9, 10, 74, '#2f2b36', [3, 4, 2.6]),
       // Crina.
       ...[-3, -2, -1, 0, 1, 2, 3].map((index) =>
-        ball(
-          [0, 82 - abs(index) * 2, index * 9 - 8],
-          [7, 15, 8],
-          index % 2 ? '#fdfbf7' : '#2f2b36',
-          12,
+        rig(
+          ball(
+            [0, 82 - abs(index) * 2, index * 9 - 8],
+            [7, 15, 8],
+            index % 2 ? '#fdfbf7' : '#2f2b36',
+            12,
+          ),
+          'ear',
+          { at: [0, 66, index * 9 - 8], axis: [0, 0, 0.2], phase: index * 0.08, length: 32 },
         ),
       ),
     ],
@@ -560,27 +852,42 @@ const MAMMALS: Character[] = [
     name: 'unicórnio',
     hues: [0],
     coat: '#fff6fb',
-    head: masked('#fff6fb', '#ffd3e4', [0, 0], [34, 17]),
     belly: '#ffffff',
-    nose: '#ffd3e4',
-    noseSize: [3, 2, 2],
-    muzzle: 15,
+    visage: { ...NATURAL, colors: ['#8a5fe0', '#3f9fe0', '#e05fae'], gap: 28, blush: true },
+    snout: {
+      coat: ({ z }) => mix('#fff6fb', '#ffd3e4', step(46, 60, z)),
+      jaw: '#ffd3e4',
+      nose: '#ffd3e4',
+      noseSize: [6, 3, 2],
+      long: 27,
+      wide: 19,
+      tall: 15,
+    },
     parts: () => pointyEar(plain('#fff6fb'), [28, 13, 9], 62),
     extras: () => [
+      ...nostrils(8, 10, 72, '#e89ab8', [2.8, 3.6, 2.4]),
       spike([0, 72, 14], [0, 1, 0.12], 38, 10, 10, (along) =>
         mix('#ffc93c', '#fff3bf', step(-0.2, 0.2, sin(along * 34))),
       ),
       // Crina de arco-íris, caída para o lado.
       ...['#ff7a9c', '#ffb35c', '#ffe066', '#7fe0a0', '#7cc4ff', '#c79bff'].map((color, index) =>
-        ball(
-          [-34 - index * 7, 74 - index * index * 2.2 - index * 6, -14 + (index % 2) * 6],
-          [17, 15, 16],
-          color,
-          16,
+        rig(
+          ball(
+            [-34 - index * 7, 74 - index * index * 2.2 - index * 6, -14 + (index % 2) * 6],
+            [17, 15, 16],
+            color,
+            16,
+          ),
+          'cloth',
+          { at: [-24, 74, -14], axis: [0.04, 0, 0.16], length: 110 },
         ),
       ),
       ...['#7cc4ff', '#ff7a9c', '#ffe066'].map((color, index) =>
-        ball([56 + index * 9, -66 + index * 17, -28], [15, 14, 12], color, 14),
+        rig(ball([56 + index * 9, -66 + index * 17, -28], [15, 14, 12], color, 14), 'tail', {
+          at: [42, -72, -26],
+          axis: [0.05, 0.25, 0.35],
+          length: 60,
+        }),
       ),
     ],
   }),
@@ -588,17 +895,34 @@ const MAMMALS: Character[] = [
     name: 'ovelha',
     hues: [0],
     faces: [{ x: 0, y: 20, scale: 0.76 }],
+    visage: { ...NATURAL, size: 0.85, gap: 26, blush: true },
     clip: [40, 66],
     skin: { ...FUR, surface: 'velvet' },
     trim: 'plush',
     clean: true,
     body: () =>
       join(
-        headOf([0, 18, 14], [54, 48, 48], '#ffe3cf', { muzzle: 9 }),
+        headOf([0, 18, 14], [54, 48, 48], '#ffe3cf', { muzzle: 6 }),
+        snout({
+          coat: '#ffe3cf',
+          nose: '#e87a8a',
+          noseSize: [6, 4, 3],
+          y: 2,
+          z: 52,
+          long: 13,
+          wide: 16,
+          tall: 11,
+        }),
         ...both((side) =>
-          ball([0, 0, 0], [24, 10, 8], '#ffe3cf', 18)
-            .rotateZ(side * -0.3)
-            .translate(side * 66, 26, 4),
+          ear(
+            ball([0, 0, 0], [24, 10, 8], '#ffe3cf', 18)
+              .rotateZ(side * -0.3)
+              .translate(side * 66, 26, 4),
+            [side * 46, 32, 4],
+            side,
+            0.26,
+            36,
+          ),
         ),
         ...both((side) => ball([side * 24, -88, 18], [15, 11, 16], '#ffe3cf', 14)),
       ),
@@ -616,7 +940,8 @@ const MAMMALS: Character[] = [
   {
     name: 'girafa',
     hues: [0, -8],
-    faces: [{ x: 0, y: 42, scale: 0.64 }],
+    faces: [{ x: 0, y: 46, scale: 0.62 }],
+    visage: { ...NATURAL, gap: 29, rise: 11 },
     clip: [30, 66],
     skin: FUR,
     trim: 'fur',
@@ -627,9 +952,7 @@ const MAMMALS: Character[] = [
       return {
         body: () =>
           join(
-            headOf([0, 42, 6], [46, 38, 40], masked('#ffc765', '#fff0d2', [0, 28], [28, 17]), {
-              muzzle: 15,
-            }),
+            headOf([0, 46, 6], [44, 36, 38], plain('#ffc765'), { muzzle: 5 }),
             lathe(
               [
                 [0, -98],
@@ -645,18 +968,37 @@ const MAMMALS: Character[] = [
               { sides: 72 },
             ),
             ...both((side) =>
-              ball([0, 0, 0], [19, 9, 7], '#ffc765', 16)
-                .rotateZ(side * 0.35)
-                .translate(side * 52, 60, 0),
+              ear(
+                ball([0, 0, 0], [19, 9, 7], '#ffc765', 16)
+                  .rotateZ(side * 0.35)
+                  .translate(side * 52, 62, 0),
+                [side * 36, 58, 0],
+                side,
+                0.3,
+                30,
+              ),
             ),
           ),
         detail: () =>
           join(
+            snout({
+              coat: '#fff0d2',
+              nose: '#fff0d2',
+              noseSize: [5, 3, 2],
+              y: 30,
+              z: 34,
+              long: 26,
+              wide: 17,
+              tall: 12,
+            }),
+            // Língua roxa e comprida, como a de verdade.
+            tongue([0, 19, 58], 6, 32, '#8f7ab8'),
+            ...nostrils(7, 35, 58, '#a8642c', [2.4, 3, 2.4]),
             ...both((side) =>
               join(
                 tube(
                   [
-                    [side * 15, 72, 0],
+                    [side * 15, 74, 0],
                     [side * 18, 91, 0],
                   ],
                   4,
@@ -666,13 +1008,106 @@ const MAMMALS: Character[] = [
                 ball([side * 18, 94, 0], 7, '#7a4222', 12),
               ),
             ),
-            ...both((side) => ball([side * 7, 34, 59], [2.4, 3, 2], '#a8642c', 8)),
             ...both((side) => ball([side * 25, -89, 26], [15, 10, 17], '#e0a04c', 14)),
           ),
       };
     })(),
   },
 ];
+
+interface Jaws {
+  /** Onde as mandíbulas se encontram, no fundo da boca. */
+  hinge: Point;
+  long: number;
+  wide: number;
+  /** Grossura da mandíbula de cima e da de baixo. */
+  thick: [upper: number, lower: number];
+  coat: string;
+  belly: string;
+  /** Abertura, em radianos. */
+  open?: number;
+  teeth: number;
+  toothSize?: number;
+  /** Quanto a ponta estreita. */
+  taper?: number;
+}
+
+/**
+ * Bocarra virada para a frente. Os dentes nascem das gengivas, para dentro da abertura: os de
+ * cima descem, os de baixo sobem, e se encaixam. A mandíbula de baixo abre e fecha.
+ */
+const jaws = ({
+  hinge: [hx, hy, hz],
+  long,
+  wide,
+  thick: [upper, lower],
+  coat,
+  belly,
+  open = 0.34,
+  teeth,
+  toothSize = 8,
+  taper = 0.3,
+}: Jaws): { skin: BufferGeometry; inside: BufferGeometry } => {
+  const outline = (x: number, z: number, inset = 1): [number, number] => [
+    x * wide * (1 - taper * max(0, z)) * inset,
+    z * long * inset,
+  ];
+  /** Metade de cima (1) ou de baixo (-1) de um focinho cortado ao meio. */
+  const shell = (half: number, thickness: number, paint: string) =>
+    blob(
+      ({ x, y, z }) => {
+        const [px, pz] = outline(x, z);
+        return [px, y * half > 0 ? y * thickness : y * 1.5, pz];
+      },
+      paint,
+      16,
+    );
+  const lining = (y: number) =>
+    made(
+      'wax',
+      blob(
+        (point) => {
+          const [px, pz] = outline(point.x, point.z, 0.93);
+          return [px, y + point.y * 1.8, pz];
+        },
+        MOUTH,
+        10,
+      ),
+    );
+  const row = (half: number, count: number) =>
+    Array.from({ length: count }, (_, index) => {
+      const angle = ((index + 0.5) / count - 0.5) * PI * 1.06;
+      const [x, z] = outline(sin(angle), cos(angle), 0.85);
+      return made(
+        'plastic',
+        spike([x, half * 2, z], [0, -half, 0], toothSize, 3.6, 3.6, plain('#fffdf6')),
+      );
+    });
+  const drop = (geometry: BufferGeometry) =>
+    rig(geometry.rotateX(open).translate(hx, hy, hz), 'jaw', {
+      at: [hx, hy, hz],
+      axis: [open * 0.4, 0, 0],
+    });
+  return {
+    skin: join(shell(1, upper, coat).translate(hx, hy, hz), drop(shell(-1, lower, belly))),
+    inside: join(
+      join(lining(-1), ...row(1, teeth)).translate(hx, hy, hz),
+      drop(
+        join(
+          lining(1),
+          ...row(-1, teeth - 1),
+          made('wax', ball([0, 2.6, long * 0.42], [wide * 0.42, 3.4, long * 0.44], TONGUE, 16)),
+        ),
+      ),
+    ),
+  };
+};
+
+/** Quanto os bichos de perfil se viram para a plateia, para a boca aparecer junto com o olho. */
+const THREE_QUARTERS = 0.55;
+/** De perfil: o focinho aponta para a esquerda. */
+const sideways = (geometry: BufferGeometry): BufferGeometry => swivel(geometry, -PI / 2);
+const presented = (geometry: BufferGeometry): BufferGeometry => swivel(geometry, THREE_QUARTERS);
 
 /** Corpo de quem nada, visto de lado: cabeça à esquerda e rabo que sobe à direita. */
 const swimmer = (
@@ -688,9 +1123,10 @@ const swimmer = (
       return [x * length, y * height * slim + lift * step(0.45, 1.05, along) - 8, z * depth * slim];
     },
     paint,
-    34,
+    24,
   );
-/** Nadadeira ou lóbulo do rabo: uma gota deitada que sai de `from`. */
+
+/** Nadadeira em gota: nasce no ponto dado e aponta para `turn`. */
 const fin = (
   [x, y, z]: Point,
   turn: number,
@@ -711,176 +1147,315 @@ const fin = (
     .rotateZ(turn)
     .translate(x, y, z);
 
+/** Cauda que bate: as duas pontas juntas, presas no fim do corpo. */
+const fluke = (at: Point, ...parts: BufferGeometry[]): BufferGeometry =>
+  rig(join(...parts), 'fin', { at, axis: [0, 0.35, 0.3], length: 42 });
+/** Nadadeira do lado, que rema. */
+const paddle = (at: Point, geometry: BufferGeometry, phase = 0): BufferGeometry =>
+  rig(geometry, 'fin', { at, axis: [0.35, 0, 0.3], length: 36, phase });
+
+/** Sorriso em baixo-relevo, que acompanha o corpo. */
+const smile = (points: Point[], color = '#2b2430', radius = 1.8) =>
+  made('wax', tube(points, radius, color, 16));
+
 const twoTone =
   (back: string, belly: string, line = -0.3) =>
   (_: Vector3, { x, y }: Vector3): Color =>
     mix(belly, back, step(line - 0.05, line + 0.05, y + 0.12 * x));
 
+/** Olho de quem aparece de lado. */
+const SIDE_EYE: Visage = { eyes: 'beady', mouth: 'none', single: true, rise: 0, size: 1.1 };
+
+/** Dedo de pinça: grosso na base e curvo, com a ponta voltada para o outro dedo. */
+const pincer = ([x, y, z]: Point, [length, width]: [number, number], out: number, paint: string) =>
+  blob(
+    (point) => {
+      const along = (point.y + 1) / 2;
+      const slim = width * (1.1 - 0.5 * along);
+      return [
+        x + out * (3 + 9 * sin(along * PI) - 13 * along * along) + point.x * slim,
+        y - 4 + along * length,
+        z + point.z * slim,
+      ];
+    },
+    paint,
+    11,
+  );
+
+/** Pata curta de réptil, de perfil: coxa, pé para a frente e garras. */
+const stubbyLeg = ([x, y, z]: Point, paint: string, phase: number): BufferGeometry =>
+  rig(
+    join(
+      ball([x, y, z], [13, 15, 11], paint, 16),
+      ball([x - 7, y - 15, z + 2], [16, 7, 11], paint, 16),
+      ...[-6, 1, 8].map((row) =>
+        made('plastic', ball([x - 21, y - 17, z + row], [5, 3.4, 2.8], CLAW, 8)),
+      ),
+    ),
+    'leg',
+    { at: [x, y + 8, z], axis: [0, 0, 0.2], phase },
+  );
+
 const SEA: Character[] = [
   {
     name: 'baleia',
     hues: [0, 30, -20],
-    faces: [{ x: -26, y: -2, scale: 0.88 }],
-    clip: [-62, 34],
+    faces: [{ x: -22, y: 2, scale: 0.62 }],
+    visage: { ...SIDE_EYE, eyes: 'natural', colors: ['#3a5f9c', '#2f7fb0'], size: 0.9 },
+    clip: [-52, 34],
     skin: WET,
     trim: 'wax',
     clean: true,
     body: () =>
-      join(
-        swimmer([84, 60, 58], 46, (_, { x, y }) => {
-          const back = mix('#2f7fd6', '#5fb0f5', y * 0.5 + 0.5);
-          // Pregas da barriga.
-          const belly = mix('#c9e2f5', '#ffffff', 0.5 + 0.5 * sin(y * 46));
-          return back.lerp(belly, step(-0.24, -0.34, y + 0.1 * x));
-        }),
-        fin([76, 34, 0], 1.15, [46, 26], '#3f90e0'),
-        fin([76, 34, 0], 0.05, [32, 24], '#3f90e0'),
-        fin([4, -38, 44], -0.9, [40, 24], '#2f7fd6', 0.4),
+      presented(
+        join(
+          swimmer([84, 60, 58], 46, (_, { x, y }) => {
+            const back = mix('#2f7fd6', '#5fb0f5', y * 0.5 + 0.5);
+            // Pregas da barriga.
+            const belly = mix('#c9e2f5', '#ffffff', 0.5 + 0.5 * sin(y * 46));
+            return back.lerp(belly, step(-0.24, -0.34, y + 0.1 * x));
+          }),
+          fluke(
+            [76, 34, 0],
+            fin([76, 34, 0], 1.15, [46, 26], '#3f90e0'),
+            fin([76, 34, 0], 0.05, [32, 24], '#3f90e0'),
+          ),
+          paddle([4, -38, 44], fin([4, -38, 44], -0.9, [40, 24], '#2f7fd6', 0.4)),
+        ),
       ),
     detail: () =>
-      join(
-        // Esguicho.
-        ...both((side) =>
-          tube(
-            [
-              [-26, 48, 0],
-              [-26 + side * 4, 72, 0],
-              [-26 + side * 18, 84, 0],
-              [-26 + side * 28, 72, 0],
-            ],
-            5,
-            '#bfeaff',
-            18,
+      presented(
+        join(
+          // Bocão sorridente, que dá a volta na cabeça.
+          smile(
+            Array.from({ length: 17 }, (_, index): Point => {
+              // Da bochecha de lá à de cá, passando pela ponta: os cantos sobem.
+              const angle = (index / 16 - 0.5) * 2.1;
+              const y = -23 + 13 * abs(index / 8 - 1) ** 3;
+              const reach = Math.sqrt(1 - ((y + 8) / 60) ** 2) * 1.005;
+              return [cos(angle) * -84 * reach, y, sin(angle) * 58 * reach];
+            }),
+            '#1f4f8a',
+          ),
+          // Esguicho.
+          rig(
+            join(
+              ...both((side) =>
+                tube(
+                  [
+                    [-26, 48, 0],
+                    [-26 + side * 4, 72, 0],
+                    [-26 + side * 18, 84, 0],
+                    [-26 + side * 28, 72, 0],
+                  ],
+                  5,
+                  '#bfeaff',
+                  18,
+                ),
+              ),
+              ball([-26, 90, 0], [7, 9, 7], '#dff6ff', 12),
+            ),
+            'fin',
+            { at: [-26, 46, 0], axis: [0.1, 0, 0.16], length: 44 },
           ),
         ),
-        ball([-26, 90, 0], [7, 9, 7], '#dff6ff', 12),
       ),
   },
   {
     name: 'orca',
     family: 'baleia',
     hues: [0],
-    faces: [{ x: -28, y: -8, scale: 0.78 }],
-    clip: [-60, 28],
+    faces: [{ x: -40, y: -2, scale: 0.5 }],
+    visage: { ...SIDE_EYE, eyes: 'bird', colors: ['#3a5f9c'], ring: '#e8eefc', size: 0.8 },
+    clip: [-50, 28],
     skin: WET,
     trim: 'wax',
     clean: true,
-    body: () =>
-      join(
-        swimmer([88, 52, 48], 44, ({ x, y, z }, direction) => {
-          const patch = hypot((x + 20) / 21, (y - 25) / 9);
-          const white = max(step(-0.32, -0.42, direction.y), z > 0 ? step(1.1, 0.9, patch) : 0);
-          return mix('#2a2f3f', '#fbfcff', white);
-        }),
-        fin([80, 32, 0], 1.15, [44, 24], '#2a2f3f'),
-        fin([80, 32, 0], 0, [28, 22], '#2a2f3f'),
-        spike([14, 34, 0], [0.35, 1, 0], 56, 17, 7, plain('#2a2f3f')),
-        fin([2, -36, 38], -0.9, [38, 24], '#2a2f3f', 0.4),
-      ),
-    detail: () => null,
+    ...(() => {
+      const mouth = () =>
+        jaws({
+          hinge: [0, -14, 42],
+          long: 55,
+          wide: 31,
+          thick: [8, 11],
+          coat: '#2a2f3f',
+          belly: '#fbfcff',
+          open: 0.36,
+          teeth: 13,
+          toothSize: 7,
+        });
+      return {
+        body: () =>
+          presented(
+            join(
+              swimmer([88, 52, 48], 44, ({ x, y, z }, direction) => {
+                const patch = hypot((x + 26) / 19, (y - 20) / 8);
+                const white = max(
+                  step(-0.32, -0.42, direction.y),
+                  z > 0 ? step(1.1, 0.9, patch) : 0,
+                );
+                return mix('#2a2f3f', '#fbfcff', white);
+              }),
+              sideways(mouth().skin),
+              fluke(
+                [80, 32, 0],
+                fin([80, 32, 0], 1.15, [44, 24], '#2a2f3f'),
+                fin([80, 32, 0], 0, [28, 22], '#2a2f3f'),
+              ),
+              spike([14, 34, 0], [0.35, 1, 0], 56, 17, 7, plain('#2a2f3f')),
+              paddle([2, -36, 38], fin([2, -36, 38], -0.9, [38, 24], '#2a2f3f', 0.4)),
+            ),
+          ),
+        detail: () => presented(sideways(mouth().inside)),
+      };
+    })(),
   },
   {
     name: 'tubarão',
     hues: [0, -30, 30],
-    faces: [{ x: -34, y: -4, scale: 0.76 }],
-    clip: [-58, 30],
+    faces: [{ x: -40, y: 8, scale: 0.52 }],
+    visage: { ...SIDE_EYE, brow: '#46617f' },
+    clip: [-50, 30],
     skin: { ...WET, surface: 'velvet', roughness: 0.4 },
     trim: 'wax',
     clean: true,
-    body: () =>
-      join(
-        blob(
-          ({ x, y, z }) => {
-            const along = (x + 1) / 2;
-            const slim = 1 - 0.86 * step(0.42, 1, along);
-            // Focinho pontudo.
-            const nose = 1 - 0.35 * step(0.2, 0, along);
-            return [
-              x * 90 - 4,
-              y * 48 * slim * nose + 22 * step(0.5, 1.05, along) - 6 + 10 * step(0.2, 0, along),
-              z * 46 * slim * nose,
-            ];
-          },
-          twoTone('#6f8fb0', '#f4f8fc', -0.26),
-          34,
-        ),
-        fin([76, 14, 0], 1.0, [58, 26], '#6f8fb0'),
-        fin([76, 14, 0], -0.8, [36, 22], '#6f8fb0'),
-        spike([6, 28, 0], [0.4, 1, 0], 54, 23, 7, plain('#5f7fa0')),
-        fin([4, -34, 34], -0.75, [46, 24], '#5f7fa0', 0.4),
-      ),
-    detail: () =>
-      join(
-        // Guelras.
-        ...[0, 1, 2].map((index) =>
-          tube(
-            [
-              [10 + index * 9, 16 - index * 2, 39 - index * 3.6],
-              [7 + index * 9, 2, 42 - index * 3.8],
-              [10 + index * 9, -12 + index * 2, 38 - index * 3.6],
-            ],
-            1.5,
-            '#46617f',
-            6,
+    ...(() => {
+      const mouth = () =>
+        jaws({
+          hinge: [0, -14, 34],
+          long: 46,
+          wide: 30,
+          thick: [9, 13],
+          coat: '#6f8fb0',
+          belly: '#f4f8fc',
+          open: 0.42,
+          teeth: 13,
+          toothSize: 8.5,
+        });
+      return {
+        body: () =>
+          presented(
+            join(
+              blob(
+                ({ x, y, z }) => {
+                  const along = (x + 1) / 2;
+                  const slim = 1 - 0.86 * step(0.42, 1, along);
+                  // Focinho pontudo, que passa por cima da boca.
+                  const nose = 1 - 0.35 * step(0.2, 0, along);
+                  const chin = y < 0 ? 1 - 0.75 * step(0.42, 0.25, along) : 1;
+                  return [
+                    x * 90 - 4,
+                    y * 48 * slim * nose * chin +
+                      22 * step(0.5, 1.05, along) -
+                      6 +
+                      8 * step(0.2, 0, along),
+                    z * 46 * slim * nose,
+                  ];
+                },
+                twoTone('#6f8fb0', '#f4f8fc', -0.26),
+                28,
+              ),
+              sideways(mouth().skin),
+              fluke(
+                [76, 14, 0],
+                fin([76, 14, 0], 1.0, [58, 26], '#6f8fb0'),
+                fin([76, 14, 0], -0.8, [36, 22], '#6f8fb0'),
+              ),
+              spike([6, 28, 0], [0.4, 1, 0], 54, 23, 7, plain('#5f7fa0')),
+              paddle([4, -34, 34], fin([4, -34, 34], -0.75, [46, 24], '#5f7fa0', 0.4)),
+            ),
           ),
-        ),
-        // Dentinhos.
-        ...[-2, -1, 0, 1, 2].map((index) =>
-          spike(
-            [-34 + index * 9, -29 + abs(index) * 2.4, 37 - abs(index) * 1.4],
-            [0, -1, 0.1],
-            8,
-            4,
-            3,
-            plain('#ffffff'),
+        detail: () =>
+          presented(
+            join(
+              sideways(mouth().inside),
+              // Guelras.
+              ...[0, 1, 2].map((index) =>
+                tube(
+                  [
+                    [10 + index * 9, 16 - index * 2, 39 - index * 3.6],
+                    [7 + index * 9, 2, 42 - index * 3.8],
+                    [10 + index * 9, -12 + index * 2, 38 - index * 3.6],
+                  ],
+                  1.5,
+                  '#46617f',
+                  6,
+                ),
+              ),
+            ),
           ),
-        ),
-      ),
+      };
+    })(),
   },
   {
     name: 'golfinho',
     hues: [0, 25, 60],
-    faces: [{ x: -28, y: 0, scale: 0.72 }],
-    clip: [-44, 32],
+    faces: [{ x: -30, y: 2, scale: 0.5 }],
+    visage: { ...SIDE_EYE, blush: true },
+    clip: [-34, 32],
     skin: WET,
     trim: 'wax',
     clean: true,
-    body: () => {
+    ...(() => {
       const back = '#5fa8d9';
-      return join(
-        swimmer([76, 46, 44], 34, twoTone(back, '#eef8ff', -0.3)).translate(6, 0, 0),
-        // Bico.
-        blob(
-          ({ x, y, z }) => [x * 26 - 74, y * 10 - 16, z * 13],
-          (_, { y }) => mix('#eef8ff', back, step(-0.2, 0, y)),
-          14,
-        ),
-        fin([74, 18, 0], 1.1, [42, 22], back),
-        fin([74, 18, 0], -0.25, [30, 20], back),
-        spike([10, 26, 0], [0.7, 1, 0], 42, 18, 7, plain('#4a94c8')),
-        fin([-2, -30, 32], -0.8, [38, 20], '#4a94c8', 0.4),
-      );
-    },
-    detail: () =>
-      join(
-        // Bola de praia equilibrada no bico.
-        ball(
-          [-78, 16, 0],
-          20,
-          ({ x, z }) =>
-            new Color(
-              ['#ff4d5e', '#ffffff', '#ffd23f', '#ffffff'][
-                floor((atan2(x + 78, z) / PI + 1) * 3.99) % 4
-              ],
+      const mouth = () =>
+        jaws({
+          hinge: [0, -13, 52],
+          long: 44,
+          wide: 13,
+          thick: [9, 7],
+          coat: back,
+          belly: '#eef8ff',
+          open: 0.24,
+          teeth: 12,
+          toothSize: 3.4,
+          taper: 0.35,
+        });
+      return {
+        body: () =>
+          presented(
+            join(
+              swimmer([72, 46, 44], 34, twoTone(back, '#eef8ff', -0.3)).translate(8, 0, 0),
+              sideways(mouth().skin),
+              fluke(
+                [74, 18, 0],
+                fin([74, 18, 0], 1.1, [42, 22], back),
+                fin([74, 18, 0], -0.25, [30, 20], back),
+              ),
+              spike([10, 26, 0], [0.7, 1, 0], 42, 18, 7, plain('#4a94c8')),
+              paddle([-2, -30, 32], fin([-2, -30, 32], -0.8, [38, 20], '#4a94c8', 0.4)),
             ),
-          26,
-        ),
-      ),
+          ),
+        detail: () =>
+          presented(
+            join(
+              sideways(mouth().inside),
+              // Bola de praia equilibrada no bico.
+              rig(
+                ball(
+                  [-84, 14, 0],
+                  19,
+                  ({ x, z }) =>
+                    new Color(
+                      ['#ff4d5e', '#ffffff', '#ffd23f', '#ffffff'][
+                        floor((atan2(x + 84, z) / PI + 1) * 3.99) % 4
+                      ],
+                    ),
+                  26,
+                ),
+                'fin',
+                { at: [-84, -4, 0], axis: [0.14, 0, 0.14] },
+              ),
+            ),
+          ),
+      };
+    })(),
   },
   {
     name: 'polvo',
     hues: [0, 60, 130, -60],
-    faces: [{ x: 0, y: 18, scale: 0.94 }],
+    faces: [{ x: 0, y: 22, scale: 0.86 }],
+    visage: { eyes: 'natural', colors: ['#ffc93c', '#ff9f3c'], gap: 26, blush: true },
     clip: [38, 62],
     skin: {
       ...WET,
@@ -889,88 +1464,130 @@ const SEA: Character[] = [
     },
     trim: 'wax',
     clean: true,
-    body: () =>
-      join(
-        blob(
-          ({ x, y, z }) => {
-            const neck = 1 - 0.22 * step(-0.2, -0.9, y);
-            return [x * 70 * neck, y * 62 + 34, z * 62 * neck];
-          },
-          shaded('#c2387a', '#f25a9c', '#ff8fbd'),
-          30,
-        ),
-        // Oito tentáculos de ponta enrolada.
-        ...around(8, (angle) => {
-          const [x, z] = [cos(angle + 0.4), sin(angle + 0.4)];
-          return tube(
-            [
-              [x * 34, -8, z * 34],
-              [x * 50, -48, z * 48],
-              [x * 74, -76, z * 66],
-              [x * 92, -70, z * 80],
-              [x * 88, -52, z * 78],
-            ],
-            13,
-            '#e64a8e',
-            22,
-          );
-        }),
-      ),
-    detail: () =>
-      join(
-        ...around(8, (angle) => {
-          const [x, z] = [cos(angle + 0.4), sin(angle + 0.4)];
-          return join(
-            ...[0, 1, 2].map((index) =>
-              ball(
-                [x * (46 + index * 10), -44 - index * 14, z * (46 + index * 9) + 11],
-                [4, 4, 3],
-                '#ffd3e4',
-                8,
-              ),
+    ...(() => {
+      const arm = (geometry: BufferGeometry, angle: number, index: number) => {
+        const [x, z] = [cos(angle + 0.4), sin(angle + 0.4)];
+        return rig(geometry, 'tentacle', {
+          at: [x * 34, -8, z * 34],
+          // Sobe e desce, e se torce um pouco.
+          axis: [z * -0.4, 0.18, x * 0.4],
+          phase: index * 0.37,
+          length: 96,
+        });
+      };
+      return {
+        body: () =>
+          join(
+            blob(
+              ({ x, y, z }) => {
+                const neck = 1 - 0.22 * step(-0.2, -0.9, y);
+                return [x * 70 * neck, y * 62 + 34, z * 62 * neck];
+              },
+              shaded('#c2387a', '#f25a9c', '#ff8fbd'),
+              30,
             ),
-          );
-        }),
-      ),
+            // Oito tentáculos de ponta enrolada.
+            ...around(8, (angle, index) => {
+              const [x, z] = [cos(angle + 0.4), sin(angle + 0.4)];
+              return arm(
+                tube(
+                  [
+                    [x * 34, -8, z * 34],
+                    [x * 50, -48, z * 48],
+                    [x * 74, -76, z * 66],
+                    [x * 92, -70, z * 80],
+                    [x * 88, -52, z * 78],
+                  ],
+                  13,
+                  '#e64a8e',
+                  24,
+                ),
+                angle,
+                index,
+              );
+            }),
+          ),
+        detail: () =>
+          join(
+            ...around(8, (angle, index) => {
+              const [x, z] = [cos(angle + 0.4), sin(angle + 0.4)];
+              return arm(
+                join(
+                  ...[0, 1, 2].map((ring) =>
+                    ball(
+                      [x * (46 + ring * 10), -44 - ring * 14, z * (46 + ring * 9) + 11],
+                      [4, 4, 3],
+                      '#ffd3e4',
+                      8,
+                    ),
+                  ),
+                ),
+                angle,
+                index,
+              );
+            }),
+          ),
+      };
+    })(),
   },
   {
     name: 'peixe-palhaço',
     hues: [0, 180, 40],
-    faces: [{ x: -26, y: 0, scale: 0.72 }],
-    clip: [-24, 44],
+    faces: [{ x: -30, y: 8, scale: 0.56 }],
+    visage: { ...SIDE_EYE, eyes: 'bird', colors: ['#ffb02e'], ring: '#fffaf0' },
+    clip: [-20, 44],
     skin: { ...SCALES, roughness: 0.24 },
     trim: 'velvet',
     clean: true,
     body: () =>
-      join(
-        blob(
-          ({ x, y, z }) => {
-            const slim = 1 - 0.6 * step(0.1, 1, x);
-            return [x * 78 - 8, y * 58 * slim, z * 40 * slim];
-          },
-          ({ x, y }) => {
-            const bend = x + (y * y) / 260;
-            const band = min(abs(bend - 16) / 11, abs(bend - 54) / 6);
-            const dark = step(1.5, 1.35, band) * step(0.9, 1.05, band);
-            return mix('#ffffff', '#ff7a1f', step(0.9, 1.05, band)).lerp(new Color(DARK), dark);
-          },
-          40,
+      presented(
+        join(
+          blob(
+            ({ x, y, z }) => {
+              const slim = 1 - 0.6 * step(0.1, 1, x);
+              return [x * 78 - 8, y * 58 * slim, z * 40 * slim];
+            },
+            ({ x, y }) => {
+              const bend = x + (y * y) / 260;
+              const band = min(abs(bend + 4) / 10, abs(bend - 38) / 7);
+              const dark = step(1.5, 1.35, band) * step(0.9, 1.05, band);
+              return mix('#ffffff', '#ff7a1f', step(0.9, 1.05, band)).lerp(new Color(DARK), dark);
+            },
+            40,
+          ),
+          fluke([60, 0, 0], ...both((side) => fin([62, 0, 0], side * 0.55, [44, 34], '#ff8f2e'))),
         ),
-        ...both((side) => fin([62, 0, 0], side * 0.55, [44, 34], '#ff8f2e')),
       ),
     detail: () =>
-      join(
-        ...[-18, 2, 22].map((x, index) =>
-          ball([x, 54 - index * 5, 0], [15, 20 - index * 3, 5], '#ff8f2e', 14),
+      presented(
+        join(
+          ...[-18, 2, 22].map((x, index) =>
+            rig(ball([x, 54 - index * 5, 0], [15, 20 - index * 3, 5], '#ff8f2e', 14), 'fin', {
+              at: [x, 42 - index * 5, 0],
+              axis: [0.3, 0, 0],
+              phase: index * 0.2,
+              length: 30,
+            }),
+          ),
+          paddle([4, -44, 0], ball([4, -50, 0], [22, 14, 5], '#ff8f2e', 14), 0.3),
+          paddle([14, -12, 34], fin([14, -12, 34], -0.35, [32, 26], '#ffa64d', 0.2)),
+          // Lábios de peixe, na ponta, falando sozinhos.
+          rig(
+            join(
+              made('wax', ball([-84, -4, 0], [7, 11, 13], '#ff9d4a', 18)),
+              made('wax', ball([-90, -4, 0], [3, 5, 7], MOUTH, 12)),
+            ),
+            'jaw',
+            { at: [-76, 2, 0], axis: [0, 0, 0.16] },
+          ),
         ),
-        ball([4, -50, 0], [22, 14, 5], '#ff8f2e', 14),
-        fin([14, -12, 34], -0.35, [32, 26], '#ffa64d', 0.2),
       ),
   },
   {
     name: 'baiacu',
     hues: [0, 120, 40],
-    faces: [{ x: 0, y: -2, scale: 0.94 }],
+    faces: [{ x: 0, y: 4, scale: 0.94 }],
+    visage: { eyes: 'bird', mouth: 'none', colors: ['#7fd9c0', '#ffd23f'], gap: 36, rise: 14 },
     clip: [40, 50],
     skin: { ...SCALES, spots: { cell: 17, radius: 4, strength: 0.5, color: '#a8701c' } },
     trim: 'velvet',
@@ -991,15 +1608,37 @@ const SEA: Character[] = [
               mix('#ffdb80', '#fff8e6', along),
             ),
           ),
-        ...both((side) => ball([side * 84, -4, 4], [18, 15, 5], '#ffab3d', 16)),
-        ball([0, 82, -14], [17, 13, 5], '#ffab3d', 14),
+        // Beicinho com dois dentes dentro.
+        made('wax', torus(11, 5, '#ff9d6a').scale(1.2, 0.85, 1).translate(0, -8, 67)),
+        made('wax', ball([0, -8, 64], [11, 7, 5], MOUTH, 14)),
+        ...both((side) => box([7, 7, 4], '#fffdf6', 1.4).translate(side * 3.8, -4.5, 69)),
+        ...both((side) =>
+          rig(ball([side * 86, -4, 4], [19, 16, 5], '#ffab3d', 16), 'buzz', {
+            at: [side * 70, -4, 4],
+            axis: [0, side * 0.5, 0.1],
+          }),
+        ),
+        rig(ball([0, 82, -14], [17, 13, 5], '#ffab3d', 14), 'fin', {
+          at: [0, 70, -14],
+          axis: [0.3, 0, 0.1],
+        }),
       ),
   },
   {
     name: 'caranguejo',
     hues: [0, 24, 200],
-    faces: [{ x: 0, y: -10, scale: 0.84 }],
-    clip: [44, 26],
+    faces: [{ x: 0, y: 14, scale: 0.8 }],
+    // Olhos nas pontas das hastes; a boca fica no casco.
+    visage: {
+      eyes: 'beady',
+      mouth: 'laugh',
+      gap: 26,
+      rise: 39,
+      mouthDrop: 6,
+      mouthSize: 1.4,
+      size: 1.05,
+    },
+    clip: [44, 16],
     skin: {
       surface: 'rind',
       roughness: 0.3,
@@ -1010,40 +1649,80 @@ const SEA: Character[] = [
     body: () =>
       join(
         blob(
-          ({ x, y, z }) => [x * 74, y * 46 - 14, z * 48],
+          ({ x, y, z }) => [x * 70, y * 42 - 16, z * 48],
           shaded('#ffb08c', '#f2452f', '#ff7a55'),
           30,
         ),
-        // Pinças.
         ...both((side) =>
           join(
             tube(
               [
-                [side * 62, -4, 0],
-                [side * 82, 14, 4],
-                [side * 74, 38, 8],
+                [side * 18, 14, 22],
+                [side * 20, 44, 26],
               ],
-              9,
-              '#e63f2a',
-              12,
+              6,
+              '#f2452f',
+              6,
             ),
-            ball([side * 68, 52, 10], [21, 19, 13], '#f2452f', 20),
-            spike([side * 54, 58, 10], [side * -0.1, 1, 0], 36, 9, 9, plain('#f2452f')),
-            spike([side * 80, 58, 10], [side * -0.25, 1, 0], 32, 11, 10, plain('#f2452f')),
+            ball([side * 21, 46, 26], [15, 16, 15], '#ffd9c0', 20),
           ),
         ),
+        // Pinças: os dois dedos abrem e fecham, e o braço inteiro acena.
         ...both((side) =>
-          join(
-            ...[0, 1, 2].map((index) =>
+          rig(
+            join(
               tube(
                 [
-                  [side * (44 + index * 5), -34, 14 - index * 16],
-                  [side * (68 + index * 7), -46, 16 - index * 18],
-                  [side * (72 + index * 7), -76 + index * 6, 18 - index * 18],
+                  [side * 58, -8, 6],
+                  [side * 82, 6, 14],
+                  [side * 82, 28, 18],
                 ],
-                6,
+                9,
                 '#e63f2a',
-                10,
+                12,
+              ),
+              ball([side * 80, 42, 20], [21, 18, 14], '#f2452f', 20),
+              rig(pincer([side * 67, 50, 20], [44, 10], -side, '#f2452f'), 'claw', {
+                at: [side * 68, 46, 20],
+                axis: [0, 0, side * 0.2],
+                phase: side > 0 ? 0 : 0.5,
+              }),
+              rig(pincer([side * 92, 48, 20], [40, 10.5], side, '#ff6a4a'), 'claw', {
+                at: [side * 91, 46, 20],
+                axis: [0, 0, side * -0.26],
+                phase: side > 0 ? 0 : 0.5,
+              }),
+            ),
+            'fin',
+            {
+              at: [side * 56, -8, 4],
+              axis: [0.22, 0, side * 0.2],
+              phase: side > 0 ? 0.2 : 0.7,
+              length: 40,
+            },
+          ),
+        ),
+        // Oito patas que andam sem sair do lugar, uma sim, outra não.
+        ...both((side) =>
+          join(
+            ...[0, 1, 2, 3].map((index) =>
+              rig(
+                tube(
+                  [
+                    [side * (40 + index * 4), -32, 24 - index * 15],
+                    [side * (66 + index * 7), -38, 28 - index * 18],
+                    [side * (76 + index * 6), -78 + index * 6, 30 - index * 20],
+                  ],
+                  5.4,
+                  '#e63f2a',
+                  12,
+                ),
+                'leg',
+                {
+                  at: [side * (40 + index * 4), -32, 24 - index * 15],
+                  axis: [0.1, side * 0.16, side * 0.2],
+                  phase: (index % 2) * 0.5 + (side > 0 ? 0.25 : 0),
+                },
               ),
             ),
           ),
@@ -1073,89 +1752,105 @@ const plates =
     return mix(dark, light, step(0.03, 0.16, edge) * (0.75 + pick * 0.25));
   };
 
+/** Rabo grosso de réptil, que varre o chão. */
+const heavyTail = (points: Point[], radius: number, paint: Paint): BufferGeometry =>
+  rig(tube(points, radius, paint, 24), 'tail', {
+    at: points[0],
+    axis: [0, 0.34, 0.12],
+    length: 84,
+  });
+
+const REPTILE_EYE: Visage = {
+  eyes: 'slit',
+  mouth: 'none',
+  colors: ['#ffd23f', '#c9e04a', '#ffae2e'],
+};
+
 const REPTILES: Character[] = [
   {
     name: 'crocodilo',
     hues: [0, -14, 20],
-    faces: [{ x: -6, y: 0, scale: 0.64 }],
-    clip: [14, 34],
+    faces: [{ x: -16, y: 30, scale: 0.42 }],
+    visage: { ...REPTILE_EYE, single: true, rise: 0, size: 1.2 },
+    clip: [20, 34],
     skin: SCALES,
     trim: 'scales',
     clean: true,
     ...(() => {
       const thick = profile([
-        [0, 10],
-        [0.06, 13],
-        [0.24, 15],
-        [0.4, 42],
-        [0.6, 42],
-        [0.82, 17],
+        [0, 30],
+        [0.2, 34],
+        [0.45, 38],
+        [0.75, 16],
         [1, 4],
       ]);
       const rise = profile([
-        [0, -12],
-        [0.3, -12],
-        [0.45, 0],
-        [0.7, -6],
+        [0, 0],
+        [0.4, -4],
+        [0.65, -12],
         [1, 34],
       ]);
+      const mouth = () =>
+        jaws({
+          hinge: [0, 0, 18],
+          long: 82,
+          wide: 25,
+          thick: [15, 12],
+          coat: '#7fa83a',
+          belly: '#cfd58a',
+          open: 0.3,
+          teeth: 17,
+          toothSize: 9,
+          taper: 0.42,
+        });
       return {
         body: () =>
-          join(
-            blob(
-              ({ x, y, z }) => {
-                // De um a outro lado sem afinar nas pontas da esfera.
-                const along = (x + 1) / 2;
-                const round = Math.sqrt(max(1e-6, 1 - x * x));
-                const reach = min(1, round / 0.5) / round;
-                return [
-                  x * 98,
-                  y * reach * thick(along) + rise(along),
-                  z * reach * thick(along) * 0.98,
-                ];
-              },
-              (_, { x, y }) => {
-                const round = Math.sqrt(max(1e-6, 1 - x * x));
-                return mix('#f1f0b0', '#7fa83a', step(-0.6, -0.35, y / round));
-              },
-              40,
+          presented(
+            join(
+              blob(
+                ({ x, y, z }) => {
+                  // De um a outro lado sem afinar nas pontas da esfera.
+                  const along = (x + 1) / 2;
+                  const round = Math.sqrt(max(1e-6, 1 - x * x));
+                  const reach = min(1, round / 0.6) / round;
+                  return [
+                    x * 64 + 34,
+                    y * reach * thick(along) + rise(along),
+                    z * reach * thick(along) * 0.98,
+                  ];
+                },
+                (_, { x, y }) => {
+                  const round = Math.sqrt(max(1e-6, 1 - x * x));
+                  return mix('#f1f0b0', '#7fa83a', step(-0.6, -0.35, y / round));
+                },
+                28,
+              ),
+              sideways(mouth().skin),
+              // Olhos saltados e narinas.
+              ...both((side) => ball([-20, 30, side * 19], [14, 14, 12], '#7fa83a', 18)),
+              ...both((side) => ball([-84, 9, side * 6], [6, 6, 5], '#7fa83a', 12)),
             ),
-            // Olhos saltados e narinas.
-            ...both((side) => ball([-18, 38, side * 18], [12, 12, 10], '#7fa83a', 16)),
-            ...both((side) => ball([-90, 0, side * 6], [6, 5, 5], '#7fa83a', 12)),
           ),
         detail: () =>
-          join(
-            // Dentes para fora da boca.
-            ...both((side) =>
-              join(
-                ...[0, 1, 2, 3, 4].map((index) =>
-                  spike(
-                    [-90 + index * 10, -13, side * 13],
-                    [0, index % 2 ? 1 : -1, side * 0.25],
-                    10,
-                    4,
-                    3,
-                    plain('#ffffff'),
-                  ),
-                ),
-              ),
+          presented(
+            join(
+              sideways(mouth().inside),
+              // Crista das costas até o rabo.
+              ...Array.from({ length: 9 }, (_, index) => {
+                const along = 0.3 + index * 0.075;
+                const top = rise(along) + thick(along) - 5;
+                return spike(
+                  [along * 128 - 30, top, 0],
+                  [0.2, 1, 0],
+                  17 - index * 0.7,
+                  9,
+                  5,
+                  plain('#5a7d26'),
+                );
+              }),
+              ...both((side) => stubbyLeg([4, -32, side * 27], '#6b9130', side * 0.25)),
+              ...both((side) => stubbyLeg([52, -32, side * 21], '#6b9130', side * -0.25)),
             ),
-            // Crista das costas até o rabo.
-            ...Array.from({ length: 9 }, (_, index) => {
-              const along = 0.55 + index * 0.05;
-              const top = rise(along) + thick(along) - 5;
-              return spike(
-                [along * 196 - 98, top, 0],
-                [0.2, 1, 0],
-                16 - index * 0.7,
-                9,
-                5,
-                plain('#5a7d26'),
-              );
-            }),
-            ...both((side) => ball([-2, -42, side * 28], [15, 12, 14], '#6b9130', 16)),
-            ...both((side) => ball([40, -36, side * 22], [15, 13, 13], '#6b9130', 16)),
           ),
       };
     })(),
@@ -1164,67 +1859,84 @@ const REPTILES: Character[] = [
     name: 'jacaré',
     family: 'crocodilo',
     hues: [0, 16],
-    faces: [{ x: 0, y: 30, scale: 0.8 }],
-    clip: [36, 62],
+    faces: [{ x: 0, y: 54, scale: 0.72 }],
+    visage: { ...REPTILE_EYE, gap: 39, rise: 16, size: 1.05 },
+    clip: [30, 40],
     skin: SCALES,
     trim: 'scales',
     clean: true,
-    body: () =>
-      join(
-        // Focinho largo e curto, de papo amarelo.
-        headOf([0, 26, 0], [62, 48, 50], ({ y }) => mix('#f2e08a', '#3f7a48', step(-14, -4, y)), {
-          muzzle: 32,
-          wide: 0.6,
-        }),
-        ball([0, -50, 0], [52, 46, 44], '#3f7a48', 30),
-        ...both((side) => ball([side * 30, 72, 6], [16, 15, 14], '#3f7a48', 18)),
-        ...both((side) => ball([side * 28, -88, 20], [18, 11, 19], '#3f7a48', 16)),
-        tube(
-          [
-            [24, -76, -28],
-            [62, -84, -26],
-            [88, -66, -18],
-            [94, -42, -14],
-          ],
-          13,
-          '#3f7a48',
-          20,
-        ),
-      ),
-    detail: () =>
-      join(
-        ball(
-          [0, -50, 12],
-          [35, 36, 36],
-          ({ y }) => mix('#d9c25e', '#f7ecaa', step(-0.2, 0.2, sin(y * 0.5))),
-          28,
-        ),
-        ...[-3, -2, -1, 1, 2, 3].map((index) =>
-          spike(
-            [index * 11, -4 + abs(index) * 1.5, 70 - index * index * 3.4],
-            [0, -1, 0.2],
-            10,
-            4.5,
-            3.5,
-            plain('#ffffff'),
+    ...(() => {
+      // Focinho largo e chato, de frente, com os dentes encaixados na boca.
+      const mouth = () =>
+        jaws({
+          hinge: [0, 12, 20],
+          long: 74,
+          wide: 45,
+          thick: [19, 14],
+          coat: '#3f7a48',
+          belly: '#e3d482',
+          open: 0.36,
+          teeth: 15,
+          toothSize: 10,
+          taper: 0.24,
+        });
+      return {
+        body: () =>
+          join(
+            headOf(
+              [0, 30, -4],
+              [58, 40, 42],
+              ({ y }) => mix('#d9cf7a', '#3f7a48', step(-8, 4, y)),
+              {
+                muzzle: 0,
+              },
+            ),
+            mouth().skin,
+            ball([0, -50, 0], [52, 46, 44], '#3f7a48', 30),
+            // Olhos no alto da cabeça e narinas na ponta do focinho.
+            ...both((side) => ball([side * 28, 66, 14], [18, 18, 17], '#3f7a48', 22)),
+            ...both((side) => ball([side * 13, 28, 84], [9, 7, 8], '#3f7a48', 14)),
+            ...both((side) => ball([side * 28, -88, 20], [18, 11, 19], '#3f7a48', 16)),
+            heavyTail(
+              [
+                [24, -76, -28],
+                [62, -84, -26],
+                [88, -66, -18],
+                [94, -42, -14],
+              ],
+              13,
+              '#3f7a48',
+            ),
           ),
-        ),
-        ...[0, 1, 2].map((index) =>
-          spike(
-            [0, 70 - index * 26, -26 - index * 12],
-            [0, 0.8, -0.6],
-            20,
-            11,
-            7,
-            plain('#2c5a36'),
+        detail: () =>
+          join(
+            mouth().inside,
+            ...nostrils(13, 31, 91, '#1f3f26', [3, 2.4, 2]),
+            ball(
+              [0, -50, 12],
+              [35, 36, 36],
+              ({ y }) => mix('#d9c25e', '#f7ecaa', step(-0.2, 0.2, sin(y * 0.5))),
+              28,
+            ),
+            ...[0, 1, 2].map((index) =>
+              spike(
+                [0, 62 - index * 26, -30 - index * 10],
+                [0, 0.8, -0.6],
+                20,
+                11,
+                7,
+                plain('#2c5a36'),
+              ),
+            ),
           ),
-        ),
-      ),
+      };
+    })(),
   },
   {
     name: 'tartaruga',
     hues: [0, 40, -40],
     faces: [{ x: 0, y: 14, scale: 0.78 }],
+    visage: { eyes: 'natural', mouth: 'smile', colors: ['#5a4a1c', '#7a5a2a'], gap: 24, rise: 10 },
     clip: [30, 46],
     skin: SCALES,
     trim: 'leather',
@@ -1232,13 +1944,25 @@ const REPTILES: Character[] = [
     body: () =>
       join(
         ball([0, 12, 34], [54, 48, 44], shaded('#6fae3f', '#94d15a', '#b9ea84'), 32),
-        ...both((side) => ball([side * 62, -62, 14], [21, 20, 20], '#86c24e', 18)),
-        ...both((side) => ball([side * 78, 18, 4], [17, 16, 16], '#86c24e', 16)),
+        ...both((side) =>
+          rig(ball([side * 62, -62, 14], [21, 20, 20], '#86c24e', 18), 'leg', {
+            at: [side * 48, -50, 6],
+            axis: [0.14, 0, 0.14],
+            phase: side * 0.25,
+          }),
+        ),
+        ...both((side) =>
+          rig(ball([side * 80, 16, 8], [19, 16, 16], '#86c24e', 16), 'fin', {
+            at: [side * 62, 14, 4],
+            axis: [0.2, 0, side * 0.3],
+          }),
+        ),
       ),
     detail: () =>
       join(
         blob(({ x, y, z }) => [x * 86, y * 82 - 6, z * 50 - 18], plates('#5a3a1c', '#b8803f'), 34),
         torus(82, 9, '#d9a962').scale(1, 0.95, 1).translate(0, -6, -10),
+        ...nostrils(4, 12, 78, '#4f7a2a', [1.8, 2.2, 1.6]),
       ),
   },
   {
@@ -1246,6 +1970,7 @@ const REPTILES: Character[] = [
     family: 'tartaruga',
     hues: [0, -30],
     faces: [{ x: 0, y: 30, scale: 0.7 }],
+    visage: { eyes: 'beady', mouth: 'smile', gap: 27, rise: 6, size: 1.15 },
     clip: [26, 58],
     skin: SCALES,
     trim: 'rind',
@@ -1253,16 +1978,24 @@ const REPTILES: Character[] = [
     body: () =>
       join(
         ball([0, 30, 34], [48, 42, 40], plates('#d9f0c4', '#4fae9a', 17), 34),
-        // Nadadeiras compridas, abertas como asas.
+        // Nadadeiras compridas, que remam como asas.
         ...both((side) =>
-          ball([0, 0, 0], [46, 16, 7], plates('#d9f0c4', '#4fae9a', 15), 26)
-            .rotateZ(side * -0.5)
-            .translate(side * 62, -4, 10),
+          rig(
+            ball([0, 0, 0], [46, 16, 7], plates('#d9f0c4', '#4fae9a', 15), 26)
+              .rotateZ(side * -0.5)
+              .translate(side * 62, -4, 10),
+            'wing',
+            { at: [side * 28, 14, 8], axis: [0.16, side * 0.3, side * 0.36], length: 70 },
+          ),
         ),
         ...both((side) =>
-          ball([0, 0, 0], [24, 13, 7], '#4fae9a', 18)
-            .rotateZ(side * 0.8)
-            .translate(side * 40, -82, 0),
+          paddle(
+            [side * 26, -66, 0],
+            ball([0, 0, 0], [24, 13, 7], '#4fae9a', 18)
+              .rotateZ(side * 0.8)
+              .translate(side * 40, -82, 0),
+            side * 0.25,
+          ),
         ),
       ),
     detail: () =>
@@ -1277,8 +2010,20 @@ const REPTILES: Character[] = [
   {
     name: 'sapo',
     hues: [0, 60, 150, -70],
-    faces: [{ x: 0, y: 10, scale: 0.98 }],
-    clip: [54, 30],
+    faces: [{ x: 0, y: 32, scale: 0.94 }],
+    // Olhos no alto, boca de ponta a ponta.
+    visage: {
+      eyes: 'bird',
+      mouth: 'smile',
+      colors: ['#e8a81c', '#d9802a'],
+      ring: '#2f6a2c',
+      gap: 42,
+      rise: 24,
+      mouthDrop: 10,
+      mouthSize: 2.2,
+      blush: true,
+    },
+    clip: [54, 24],
     skin: {
       ...WET,
       roughness: 0.22,
@@ -1294,12 +2039,17 @@ const REPTILES: Character[] = [
           32,
         ),
         ball([0, -50, 0], [60, 34, 48], '#66c94a', 28),
-        ...both((side) => ball([side * 40, 50, 14], [23, 22, 20], '#66c94a', 22)),
+        ...both((side) => ball([side * 40, 52, 18], [23, 23, 22], '#66c94a', 24)),
         ...both((side) => ball([side * 62, -66, 14], [24, 20, 26], '#5abf40', 18)),
       ),
     detail: () =>
       join(
-        ball([0, -48, 12], [42, 28, 40], '#eaf7b0', 24),
+        // Papo que enche e esvazia.
+        rig(ball([0, -44, 14], [42, 28, 42], '#eaf7b0', 24), 'jaw', {
+          at: [0, -44, -20],
+          axis: [0.1, 0, 0],
+        }),
+        ...nostrils(7, 14, 65, '#2f8a3a', [2.2, 2.6, 1.8]),
         // Vitória-régia.
         lathe(
           [
@@ -1328,57 +2078,93 @@ const REPTILES: Character[] = [
   {
     name: 'dinossauro',
     hues: [0, 70, 150, -50],
-    faces: [{ x: 0, y: 32, scale: 0.86 }],
+    faces: [{ x: 0, y: 40, scale: 0.8 }],
+    visage: { ...REPTILE_EYE, gap: 36, rise: 14 },
     clip: [40, 62],
     skin: SCALES,
     trim: 'scales',
     clean: true,
-    body: () =>
-      join(
-        headOf([0, 30, 0], [62, 52, 54], shaded('#3f9f78', '#5fc796', '#8fe6bb'), {
-          muzzle: 18,
-          wide: 0.55,
-        }),
-        ball([0, -48, 0], [56, 48, 46], shaded('#3f9f78', '#5fc796', '#5fc796'), 30),
-        ...both((side) => ball([side * 30, -87, 20], [19, 12, 20], '#4fb588', 16)),
-        tube(
-          [
-            [26, -72, -26],
-            [62, -82, -22],
-            [90, -74, -10],
-            [98, -58, -4],
-          ],
-          14,
-          '#4fb588',
-          20,
-        ),
-      ),
-    detail: () =>
-      join(
-        ball(
-          [0, -48, 13],
-          [38, 37, 37],
-          ({ y }) => mix('#ffe39a', '#fff5cf', step(-0.2, 0.2, sin(y * 0.45))),
-          28,
-        ),
-        // Placas das costas, à vista em volta da cabeça.
-        ...[-2, -1, 0, 1, 2].map((index) =>
-          spike(
-            [index * 23, 70 - index * index * 6, -8],
-            [index * 0.32, 1, -0.1],
-            28 - abs(index) * 3,
-            14,
-            6,
-            (along) => mix('#ff8f3d', '#ffd05c', along),
+    ...(() => {
+      const mouth = () =>
+        jaws({
+          hinge: [0, 14, 18],
+          long: 62,
+          wide: 37,
+          thick: [22, 14],
+          coat: '#5fc796',
+          belly: '#4fb588',
+          open: 0.32,
+          teeth: 13,
+          toothSize: 8,
+          taper: 0.2,
+        });
+      return {
+        body: () =>
+          join(
+            headOf([0, 38, -2], [58, 46, 46], shaded('#3f9f78', '#5fc796', '#8fe6bb'), {
+              muzzle: 0,
+            }),
+            mouth().skin,
+            ball([0, -48, 0], [56, 48, 46], shaded('#3f9f78', '#5fc796', '#5fc796'), 30),
+            ...both((side) => ball([side * 30, -87, 20], [19, 12, 20], '#4fb588', 16)),
+            // Bracinhos curtos de tiranossauro.
+            ...both((side) =>
+              rig(
+                tube(
+                  [
+                    [side * 40, -30, 30],
+                    [side * 44, -40, 48],
+                    [side * 36, -48, 56],
+                  ],
+                  7,
+                  '#4fb588',
+                  10,
+                ),
+                'fin',
+                { at: [side * 40, -30, 30], axis: [0.4, 0, 0.1], phase: side * 0.25 },
+              ),
+            ),
+            heavyTail(
+              [
+                [26, -72, -26],
+                [62, -82, -22],
+                [90, -74, -10],
+                [98, -58, -4],
+              ],
+              14,
+              '#4fb588',
+            ),
           ),
-        ),
-        ...both((side) => ball([side * 9, 26, 66], [2.6, 3.4, 2], '#2c7a5a', 8)),
-      ),
+        detail: () =>
+          join(
+            mouth().inside,
+            ball(
+              [0, -48, 13],
+              [38, 37, 37],
+              ({ y }) => mix('#ffe39a', '#fff5cf', step(-0.2, 0.2, sin(y * 0.45))),
+              28,
+            ),
+            // Placas das costas, à vista em volta da cabeça.
+            ...[-2, -1, 0, 1, 2].map((index) =>
+              spike(
+                [index * 23, 74 - index * index * 6, -10],
+                [index * 0.32, 1, -0.1],
+                26 - abs(index) * 3,
+                14,
+                6,
+                (along) => mix('#ff8f3d', '#ffd05c', along),
+              ),
+            ),
+            ...nostrils(11, 30, 73, '#2c7a5a', [3, 3.4, 2.6]),
+          ),
+      };
+    })(),
   },
   {
     name: 'cobra',
     hues: [0, 60, 150, -70],
-    faces: [{ x: 0, y: 34, scale: 0.78 }],
+    faces: [{ x: 0, y: 38, scale: 0.76 }],
+    visage: { ...REPTILE_EYE, mouth: 'smile', mouthDrop: 4, mouthSize: 1.3, gap: 32, rise: 10 },
     clip: [34, 60],
     skin: SCALES,
     trim: 'scales',
@@ -1408,53 +2194,155 @@ const REPTILES: Character[] = [
     },
     detail: () =>
       join(
+        // Língua bifurcada, que entra e sai do repouso o tempo todo.
+        rig(
+          made(
+            'wax',
+            join(
+              tube(
+                [
+                  [0, 16, 58],
+                  [0, 12, 72],
+                  [0, 4, 82],
+                ],
+                2.6,
+                '#d92b4a',
+                8,
+              ),
+              ...both((side) =>
+                tube(
+                  [
+                    [0, 4, 82],
+                    [side * 4, -3, 86],
+                    [side * 9, -8, 87],
+                  ],
+                  1.9,
+                  '#d92b4a',
+                  6,
+                ),
+              ),
+            ),
+          ),
+          'fin',
+          { at: [0, 16, 58], axis: [0.34, 0.2, 0], length: 30 },
+        ),
         // Miolo da rosca e ponta do rabo.
         ball([0, -46, 0], [44, 44, 44], '#c9502a', 20),
-        tube(
-          [
-            [58, -66, 34],
-            [82, -60, 40],
-            [92, -44, 34],
-          ],
-          8,
-          '#e8562e',
+        rig(
+          join(
+            tube(
+              [
+                [58, -66, 34],
+                [82, -60, 40],
+                [92, -44, 34],
+              ],
+              8,
+              '#e8562e',
+            ),
+            // Chocalho.
+            ...[0, 1, 2].map((index) =>
+              ball(
+                [93 - index, -38 + index * 9, 33 - index],
+                [8 - index, 5, 8 - index],
+                '#d9b06a',
+                12,
+              ),
+            ),
+          ),
+          'buzz',
+          { at: [66, -64, 36], axis: [0.05, 0, 0.14], length: 48 },
         ),
-        // Chocalho.
-        ...[0, 1, 2].map((index) =>
-          ball([93 - index, -38 + index * 9, 33 - index], [8 - index, 5, 8 - index], '#d9b06a', 12),
-        ),
-        ...both((side) => ball([side * 8, 30, 64], [2.2, 2.8, 2], '#a8501c', 8)),
+        ...nostrils(8, 32, 64, '#a8501c', [2.2, 2.8, 2]),
       ),
   },
 ];
 
-/** Bico em gota, saindo do rosto. */
-const beak = (at: Point, [width, height, length]: Point, paint: string) =>
-  made(
-    'wax',
-    blob(
-      ({ x, y, z }) => {
-        const taper = 1 - 0.75 * max(0, z);
-        return [
-          at[0] + x * width * taper,
-          at[1] + y * height * taper,
-          at[2] + max(-0.4, z) * length,
-        ];
-      },
-      paint,
-      10,
-    ),
+/** Bico: a metade de cima passa por cima da de baixo, que abre para cantar. */
+const beak = (
+  [x, y, z]: Point,
+  [width, height, length]: Point,
+  paint: string,
+  {
+    /** Quanto a ponta desce, como a do papagaio. */
+    hook = 0,
+    under = paint,
+  } = {},
+): BufferGeometry => {
+  const half = (up: number, thickness: number, long: number, color: string) =>
+    made(
+      'wax',
+      blob(
+        (point) => {
+          const out = max(-0.4, point.z);
+          const taper = 1 - 0.72 * max(0, point.z);
+          const bend = max(0, out) ** 2 * hook;
+          const side = point.y * up > 0 ? thickness : thickness * 0.24;
+          return [x + point.x * width * taper, y + point.y * side * taper - bend, z + out * long];
+        },
+        color,
+        12,
+      ),
+    );
+  return join(
+    half(1, height, length, paint),
+    rig(half(-1, height * 0.6, length * 0.74, under).translate(0, -1.4, 0), 'jaw', {
+      at: [x, y, z - 6],
+      axis: [0.16, 0, 0],
+    }),
   );
+};
 const birdFeet = (y: number, x = 22) =>
   both((side) =>
-    made(
-      'leather',
-      join(
-        ...[-1, 0, 1].map((toe) =>
-          ball([side * x + toe * 8, y, 30 - abs(toe) * 4], [6, 5, 13], '#ff9a2e', 10),
+    rig(
+      made(
+        'leather',
+        join(
+          ...[-1, 0, 1].map((toe) =>
+            ball([side * x + toe * 8, y, 30 - abs(toe) * 4], [6, 5, 13], '#ff9a2e', 10),
+          ),
         ),
       ),
+      'leg',
+      { at: [side * x, y + 6, 14], axis: [0.18, 0, 0], phase: side * 0.25 },
     ),
+  );
+
+/** Asa presa no ombro, já um pouco aberta, com três camadas de penas. */
+const birdWing = (
+  side: number,
+  [x, y, z]: Point,
+  [length, width]: [number, number],
+  [shoulder, middle, tip]: [string, string, string],
+  { spread: open = 0.62, flap = 0.5, thick = 9 } = {},
+): BufferGeometry =>
+  rig(
+    join(
+      ...[
+        { paint: tip, reach: 1, wide: 0.74, back: -5 },
+        { paint: middle, reach: 0.74, wide: 0.88, back: -1 },
+        { paint: shoulder, reach: 0.46, wide: 0.8, back: 3 },
+      ].map(({ paint, reach, wide, back }) =>
+        blob(
+          ({ x: a, y: b, z: c }) => {
+            // Pontas das penas recortadas na borda de baixo.
+            const down = (1 - b) / 2;
+            const comb = 1 + 0.07 * sin(a * 9) * step(0.5, 1, down);
+            return [
+              a * width * wide * (1 - 0.3 * down),
+              -down * length * reach * comb + 6,
+              c * thick * (1 - 0.4 * down) + back,
+            ];
+          },
+          paint,
+          11,
+        ),
+      ),
+    )
+      .rotateY(side * 0.35)
+      .rotateZ(side * open)
+      .translate(side * x, y, z),
+    'wing',
+    { at: [side * x, y, z], axis: [0.1, 0, side * flap], length: length * 0.62 },
   );
 
 const BIRDS: Character[] = [
@@ -1462,6 +2350,7 @@ const BIRDS: Character[] = [
     name: 'pinguim',
     hues: [0, 200, -30],
     faces: [{ x: 0, y: 26, scale: 0.86 }],
+    visage: { eyes: 'beady', mouth: 'none', gap: 24, rise: 12, size: 1.1, blush: true },
     clip: [40, 60],
     skin: FEATHERS,
     trim: 'feather',
@@ -1482,29 +2371,46 @@ const BIRDS: Character[] = [
           40,
         ),
         ...both((side) =>
-          ball([0, 0, 0], [11, 42, 20], '#2f3f66', 20)
-            .rotateZ(side * 0.34)
-            .translate(side * 74, -22, 0),
+          rig(
+            ball([0, 0, 0], [10, 42, 20], '#2f3f66', 20)
+              .rotateZ(side * 0.5)
+              .translate(side * 80, -18, 0),
+            'wing',
+            { at: [side * 60, 18, 0], axis: [0, 0, side * 0.42], length: 40 },
+          ),
         ),
       ),
     detail: () =>
       join(
-        beak([0, 20, 54], [11, 6, 20], '#ffa62e'),
+        beak([0, 22, 55], [12, 7, 24], '#ffa62e', { under: '#e8801c' }),
         ...birdFeet(-90),
         made(
           'fabric',
           torus(66, 9, '#e8323f')
             .rotateX(PI / 2)
             .scale(1, 1, 0.88)
-            .translate(0, -8, 0),
+            .translate(0, -10, 0),
         ),
-        made('fabric', ball([26, -30, 56], [10, 24, 7], '#e8323f', 14).rotateZ(0.04)),
+        rig(
+          made('fabric', ball([26, -32, 58], [10, 24, 6], '#e8323f', 16).rotateZ(0.04)),
+          'cloth',
+          { at: [26, -12, 58], axis: [0.1, 0, 0.2], length: 42 },
+        ),
       ),
   },
   {
     name: 'coruja',
     hues: [0, -14, 180],
     faces: [{ x: 0, y: 22, scale: 0.94 }],
+    visage: {
+      eyes: 'bird',
+      mouth: 'none',
+      colors: ['#ffc21c', '#ff9f1c'],
+      ring: '#5f3f26',
+      gap: 26,
+      rise: 5,
+      size: 1.3,
+    },
     clip: [34, 60],
     skin: FEATHERS,
     trim: 'feather',
@@ -1525,16 +2431,22 @@ const BIRDS: Character[] = [
           40,
         ),
         ...both((side) =>
-          spike([side * 40, 60, 0], [side * 0.5, 1, 0], 38, 17, 13, plain('#8a5f3c')),
+          ear(
+            spike([side * 40, 60, 0], [side * 0.5, 1, 0], 38, 17, 13, plain('#8a5f3c')),
+            [side * 38, 56, 0],
+            side,
+            0.2,
+          ),
         ),
       ),
     detail: () =>
       join(
-        beak([0, 14, 56], [8, 10, 17], '#ffb52e'),
+        beak([0, 14, 57], [8, 9, 17], '#ffb52e', { hook: 9 }),
         ...both((side) =>
-          ball([0, 0, 0], [14, 44, 30], ({ y }) => mix('#5f3f26', '#8a5f3c', (y + 40) / 80), 24)
-            .rotateZ(side * 0.16)
-            .translate(side * 72, -20, -4),
+          birdWing(side, [58, 14, 2], [72, 30], ['#8a5f3c', '#a87a4e', '#5f3f26'], {
+            spread: 0.42,
+            flap: 0.4,
+          }),
         ),
         ...birdFeet(-88),
         // Galho.
@@ -1554,6 +2466,7 @@ const BIRDS: Character[] = [
     name: 'pintinho',
     hues: [0, -10],
     faces: [{ x: 0, y: 10, scale: 0.98 }],
+    visage: { eyes: 'beady', mouth: 'none', gap: 27, rise: 13, size: 1.1, blush: true },
     clip: [42, 50],
     skin: { ...FUR, surface: 'plush' },
     trim: 'plush',
@@ -1562,19 +2475,29 @@ const BIRDS: Character[] = [
       join(
         ball([0, 2, 0], [76, 72, 68], shaded('#f5b81c', '#ffe04d', '#fff08a'), 34),
         ...both((side) =>
-          ball([0, 0, 0], [15, 28, 22], '#ffd02e', 18)
-            .rotateZ(side * 0.5)
-            .translate(side * 76, -10, 0),
+          rig(
+            ball([0, 0, 0], [13, 28, 22], '#ffd02e', 18)
+              .rotateZ(side * 0.8)
+              .translate(side * 84, -4, 0),
+            'buzz',
+            { at: [side * 66, 12, 0], axis: [0, 0, side * 0.32] },
+          ),
         ),
         ...[-1, 0, 1].map((index) =>
-          ball([0, 0, 0], [6, 17, 6], '#ffe04d', 12)
-            .rotateZ(index * -0.55)
-            .translate(index * 9, 82, 0),
+          ear(
+            ball([0, 0, 0], [6, 17, 6], '#ffe04d', 12)
+              .rotateZ(index * -0.55)
+              .translate(index * 9, 82, 0),
+            [index * 5, 70, 0],
+            index,
+            0.25,
+            28,
+          ),
         ),
       ),
     detail: () =>
       join(
-        beak([0, 4, 62], [12, 7, 18], '#ff9a2e'),
+        beak([0, 6, 63], [13, 8, 20], '#ff9a2e', { under: '#f07f1c' }),
         ...birdFeet(-74, 26),
         // Casca do ovo de onde saiu.
         made(
@@ -1594,89 +2517,119 @@ const BIRDS: Character[] = [
   {
     name: 'tucano',
     hues: [0, 40],
-    faces: [{ x: -18, y: 32, scale: 0.72 }],
-    clip: [-34, 66],
+    faces: [{ x: 0, y: 44, scale: 0.8 }],
+    visage: {
+      eyes: 'bird',
+      mouth: 'none',
+      colors: ['#2f8fe0', '#2fb8a8'],
+      ring: '#ff9a2e',
+      gap: 34,
+      rise: 12,
+      size: 0.95,
+    },
+    clip: [38, 70],
     skin: FEATHERS,
     trim: 'feather',
     clean: true,
     body: () =>
-      join(
-        blob(
-          ({ x, y, z }) => {
-            const slim = 1 - 0.2 * step(0, 0.9, y);
-            return [x * 56 * slim - 16, y * 86 - 2, z * 52 * slim];
-          },
-          ({ x, y, z }) => {
-            const bib = hypot((x + 18) / 46, (y - 26) / 42);
-            return z > 0
-              ? mix(y > 4 ? '#ffffff' : '#ffd84d', '#26283a', step(0.92, 1.02, bib))
-              : new Color('#26283a');
-          },
-          40,
-        ),
-        spike([14, -52, -20], [0.75, -0.6, 0], 62, 17, 9, plain('#26283a')),
+      blob(
+        ({ x, y, z }) => {
+          const slim = 1 - 0.14 * step(0, 0.9, y);
+          return [x * 62 * slim, y * 84 + 4, z * 54 * slim];
+        },
+        ({ x, y, z }) => {
+          const bib = hypot(x / 52, (y - 26) / 44);
+          return z > 0
+            ? mix(y > -2 ? '#fffdf6' : '#ffd84d', '#26283a', step(0.92, 1.02, bib))
+            : new Color('#26283a');
+        },
+        35,
       ),
-    detail: () =>
-      join(
-        // Bicão colorido, para o lado.
+    detail: () => {
+      /** Bicão que sai do meio do rosto, avança para a frente e desce na ponta. */
+      const half = (up: number) =>
         made(
           'wax',
           blob(
             ({ x, y, z }) => {
-              const along = (x + 1) / 2;
-              const slim = 1 - 0.55 * along * along;
-              return [22 + along * 76, 32 + y * 21 * slim - along * along * 24, z * 15 * slim];
+              const along = (z + 1) / 2;
+              const slim = 1 - 0.5 * along ** 2.2;
+              const thick = (y * up > 0 ? (up > 0 ? 21 : 9) : 2) * slim;
+              return [
+                x * 18 * slim,
+                34 + y * thick - along ** 2 * 30,
+                34 + along * (up > 0 ? 72 : 64),
+              ];
             },
-            ({ x, y }) =>
-              x > 80
-                ? new Color(DARK)
-                : mix('#ff7a1f', '#ffd23f', step(-6, 12, y - 30 + (x - 22) * 0.2)),
-            22,
+            ({ y }, { z, y: height }) => {
+              const along = (z + 1) / 2;
+              if (along > 0.86) return new Color('#2b2430');
+              if (along < 0.2) return new Color('#3a3440');
+              return up < 0
+                ? new Color('#ff7a1f')
+                : mix('#ff8a1f', '#ffd93a', step(-0.1, 0.5, height + (y - 34) * 0.004));
+            },
+            17,
           ),
+        );
+      return join(
+        half(1),
+        rig(half(-1), 'jaw', { at: [0, 34, 40], axis: [0.1, 0, 0] }),
+        ...both((side) =>
+          birdWing(side, [50, 6, 0], [70, 27], ['#33364d', '#26283a', '#1b1d2c'], { flap: 0.55 }),
         ),
-        ball([0, 0, 0], [16, 44, 12], '#33364d', 22).rotateZ(-0.25).translate(24, -20, 34),
-        ...birdFeet(-88, 18).map((foot) => foot.translate(-16, 0, 0)),
-      ),
+        ...both((side) => ball([side * 8, -78, -18], [8, 24, 5], '#e8323f', 14)),
+        ...birdFeet(-80, 18),
+      );
+    },
   },
   {
     name: 'arara',
     hues: [0, 200, 90],
     faces: [{ x: 0, y: 40, scale: 0.78 }],
+    visage: {
+      eyes: 'bird',
+      mouth: 'none',
+      colors: ['#ffd23f', '#e8f0c8'],
+      ring: '#ffffff',
+      gap: 30,
+      rise: 7,
+      size: 0.86,
+    },
     clip: [32, 70],
     skin: FEATHERS,
     trim: 'feather',
     clean: true,
     body: () =>
-      join(
-        blob(
-          ({ x, y, z }) => {
-            const slim = 1 - 0.34 * step(0.1, -1, y);
-            return [x * 62 * slim, y * 80 + 14, z * 56 * slim];
-          },
-          ({ x, y, z }) => {
-            const mask = hypot((abs(x) - 21) / 25, (y - 41) / 24);
-            return mix('#fff6ec', '#ee2f3a', z > 0 ? step(0.9, 1.04, mask) : 1);
-          },
-          40,
-        ),
+      blob(
+        ({ x, y, z }) => {
+          const slim = 1 - 0.34 * step(0.1, -1, y);
+          return [x * 62 * slim, y * 80 + 14, z * 56 * slim];
+        },
+        ({ x, y, z }) => {
+          // Pele branca do rosto, com as linhas de penas de cada arara.
+          const mask = hypot((abs(x) - 26) / 23, (y - 41) / 25);
+          const lines = y < 38 && abs(x) > 14 ? step(0.72, 0.9, sin(y * 1.05)) * 0.7 : 0;
+          return mix('#fff6ec', '#ee2f3a', z > 0 ? max(lines, step(0.9, 1.04, mask)) : 1);
+        },
+        38,
       ),
     detail: () =>
       join(
-        beak([0, 32, 50], [13, 14, 24], '#3a3440'),
-        // Asas em três cores.
+        beak([0, 38, 50], [15, 17, 30], '#f5ead8', { hook: 26, under: '#3a3440' }),
         ...both((side) =>
-          ball(
-            [0, 0, 0],
-            [14, 54, 28],
-            ({ y }) =>
-              y > 14 ? new Color('#ee2f3a') : mix('#2f7fe0', '#ffd23f', step(-10, -4, y)),
-            30,
-          )
-            .rotateZ(side * 0.2)
-            .translate(side * 62, -10, -6),
+          birdWing(side, [50, 18, -4], [86, 31], ['#ee2f3a', '#ffd23f', '#2f7fe0'], {
+            spread: 0.72,
+            flap: 0.6,
+          }),
         ),
+        // Cauda comprida.
         ...['#2f7fe0', '#ee2f3a', '#2f7fe0'].map((color, index) =>
-          ball([(index - 1) * 11, -72, -14 - abs(index - 1) * 4], [8, 30, 6], color, 16),
+          rig(
+            ball([(index - 1) * 11, -72, -14 - abs(index - 1) * 4], [8, 30, 6], color, 16),
+            'cloth',
+            { at: [(index - 1) * 6, -46, -14], axis: [0.1, 0, 0.12], length: 56, phase: index / 9 },
+          ),
         ),
         ...birdFeet(-62, 18),
       ),
@@ -1685,23 +2638,31 @@ const BIRDS: Character[] = [
 
 /** Asa transparente não combina com malha opaca: clarinha e fina resolve. */
 const wing = (side: number, y: number, size: Point, turn: number) =>
-  ball([0, 0, 0], size, '#e6f6ff', 18)
-    .rotateZ(side * turn)
-    .translate(side * 44, y, -26);
+  rig(
+    ball([0, 0, 0], size, '#e6f6ff', 18)
+      .rotateZ(side * turn)
+      .translate(side * 54, y, -26),
+    'buzz',
+    { at: [side * 24, y - 6, -26], axis: [0, side * 0.55, side * 0.24] },
+  );
 const antennae = (x: number, y: number, z: number) =>
   both((side) =>
-    join(
-      tube(
-        [
-          [side * x, y, z],
-          [side * (x + 6), y + 18, z],
-          [side * (x + 16), y + 26, z],
-        ],
-        2.4,
-        DARK,
-        8,
+    rig(
+      join(
+        tube(
+          [
+            [side * x, y, z],
+            [side * (x + 6), y + 18, z],
+            [side * (x + 16), y + 26, z],
+          ],
+          2.4,
+          DARK,
+          8,
+        ),
+        ball([side * (x + 17), y + 27, z], 6, DARK, 12),
       ),
-      ball([side * (x + 17), y + 27, z], 6, DARK, 12),
+      'antenna',
+      { at: [side * x, y, z], axis: [0.24, 0, 0.22], phase: side * 0.12, length: 34 },
     ),
   );
 
@@ -1710,6 +2671,7 @@ const TINY: Character[] = [
     name: 'abelha',
     hues: [0, -12],
     faces: [{ x: 0, y: 12, scale: 0.9 }],
+    visage: { eyes: 'beady', mouth: 'smile', gap: 30, rise: 6, size: 1.35, blush: true },
     clip: [40, 44],
     skin: { ...FUR, surface: 'plush' },
     trim: 'wax',
@@ -1729,12 +2691,37 @@ const TINY: Character[] = [
         ...both((side) => wing(side, 26, [40, 15, 5], 0.1)),
         ...antennae(20, 62, 10),
         spike([0, -70, 0], [0, -1, 0], 22, 9, 9, plain('#3a2a24')),
+        // Seis patinhas penduradas.
+        ...both((side) =>
+          join(
+            ...[0, 1, 2].map((index) =>
+              rig(
+                tube(
+                  [
+                    [side * (16 + index * 14), -58 + index * 5, 40 - index * 12],
+                    [side * (20 + index * 17), -76 + index * 5, 48 - index * 13],
+                  ],
+                  3.4,
+                  '#3a2a24',
+                  5,
+                ),
+                'leg',
+                {
+                  at: [side * (16 + index * 14), -58 + index * 5, 40 - index * 12],
+                  axis: [0.3, 0, 0.2],
+                  phase: index * 0.3 + (side > 0 ? 0.5 : 0),
+                },
+              ),
+            ),
+          ),
+        ),
       ),
   },
   {
     name: 'joaninha',
     hues: [0, 40, 200],
     faces: [{ x: 0, y: 34, scale: 0.72 }],
+    visage: { eyes: 'beady', mouth: 'smile', gap: 28, rise: 7, size: 1.35, blush: true },
     clip: [34, 56],
     skin: { surface: 'plastic', roughness: 0.12 },
     trim: 'wax',
@@ -1765,7 +2752,15 @@ const TINY: Character[] = [
         ...both((side) =>
           join(
             ...[0, 1, 2].map((index) =>
-              ball([side * (76 - index * 14), -46 - index * 20, 10], [11, 8, 9], DARK, 12),
+              rig(
+                ball([side * (78 - index * 14), -46 - index * 20, 10], [12, 7, 9], DARK, 12),
+                'leg',
+                {
+                  at: [side * (64 - index * 14), -42 - index * 18, 6],
+                  axis: [0, side * 0.2, side * 0.3],
+                  phase: (index % 2) * 0.5 + (side > 0 ? 0.25 : 0),
+                },
+              ),
             ),
           ),
         ),
@@ -1774,8 +2769,10 @@ const TINY: Character[] = [
   {
     name: 'caracol',
     hues: [0, 60, 150, -60],
-    faces: [{ x: -40, y: -8, scale: 0.62 }],
-    clip: [-58, 18],
+    faces: [{ x: -40, y: 25, scale: 0.6 }],
+    // Olhos nas pontas das hastes.
+    visage: { eyes: 'beady', mouth: 'smile', gap: 40, rise: 44, mouthDrop: 36, blush: false },
+    clip: [-40, 26],
     skin: { ...WET, surface: 'velvet', roughness: 0.3 },
     trim: 'rind',
     clean: true,
@@ -1788,38 +2785,42 @@ const TINY: Character[] = [
           tube(
             [
               [-40 + side * 16, 20, 10],
-              [-42 + side * 24, 48, 10],
+              [-40 + side * 24, 48, 12],
             ],
             4.5,
             '#ffd9a0',
             5,
           ),
         ),
-        ...both((side) => ball([-42 + side * 24, 52, 10], 8, '#ffd9a0', 14)),
+        ...both((side) => ball([-40 + side * 24, 52, 12], 11, '#ffd9a0', 16)),
       ),
     detail: () =>
-      join(
-        // Concha: a espiral fica pintada nos dois lados.
-        blob(
-          ({ x, y, z }) => [x * 58 + 34, y * 58 + 6, z * 36 - 6],
-          ({ x, y }) => {
-            const [dx, dy] = [x - 34, y - 6];
-            const spiral = sin(hypot(dx, dy) * 0.34 - atan2(dy, dx));
-            return mix('#8a3f5f', '#ff9ac0', step(-0.5, 0.2, spiral));
-          },
-          40,
+      rig(
+        join(
+          // Concha: a espiral fica pintada nos dois lados, e ela balança nas costas.
+          blob(
+            ({ x, y, z }) => [x * 58 + 34, y * 58 + 6, z * 36 - 6],
+            ({ x, y }) => {
+              const [dx, dy] = [x - 34, y - 6];
+              const spiral = sin(hypot(dx, dy) * 0.34 - atan2(dy, dx));
+              return mix('#8a3f5f', '#ff9ac0', step(-0.5, 0.2, spiral));
+            },
+            40,
+          ),
+          disc(9, 14, '#ffd0e0', 4).translate(34, 6, 24),
+          slab(
+            polygon([
+              [-8, 0],
+              [8, 0],
+              [0, 12],
+            ]),
+            4,
+            '#ffd23f',
+            1,
+          ).translate(34, 64, -6),
         ),
-        disc(9, 14, '#ffd0e0', 4).translate(34, 6, 24),
-        slab(
-          polygon([
-            [-8, 0],
-            [8, 0],
-            [0, 12],
-          ]),
-          4,
-          '#ffd23f',
-          1,
-        ).translate(34, 64, -6),
+        'sway',
+        { at: [30, -50, -6], axis: [0.05, 0, 0.1] },
       ),
   },
 ];
