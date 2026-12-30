@@ -12,6 +12,9 @@ export interface Pose {
   dy: number;
   /** Inclinação para os lados, em radianos. */
   angle: number;
+  /** Inclinação para a frente e para os lados do rosto, em radianos. */
+  tiltX: number;
+  tiltY: number;
   /** Volta completa, no eixo sorteado para o passo. */
   turn: number;
   scaleX: number;
@@ -151,17 +154,85 @@ const MOVES = {
     const bend = plateau(progress, 0.35);
     return { angle: direction * 0.45 * bend * amount, ...squashed(0.07 * bend) };
   },
+  /** Twist: o rosto vai de um lado para o outro. */
+  twist: (progress, _room, _size, { direction, amount }) => {
+    const envelope = sin(PI * progress);
+    return {
+      tiltY: direction * 0.6 * sin(TURN * 2 * progress) * envelope * amount,
+      ...squashed(0.05 * sin(TURN * 4 * progress) * envelope),
+    };
+  },
+  /** Diz que sim com o corpo todo. */
+  nod: (progress, _room, _size, { amount }) => ({
+    tiltX: 0.4 * sin(TURN * 2 * progress) * sin(PI * progress) * amount,
+  }),
+  /** Pulo de estrela: cresce e se abre no alto. */
+  starJump: (progress, room, _size, { direction, amount }) => {
+    const { height, squash } = jump(progress, 0.16);
+    const body = squash
+      ? squashed(squash * 0.12)
+      : { scaleX: 1 + 0.07 * height, scaleY: 1 + 0.07 * height };
+    return { dy: -room.up * height * amount, angle: direction * 0.3 * height, ...body };
+  },
+  /** Sobe em espiral girando e desce. */
+  swirl: (progress, room, _size, { direction, amount }) => ({
+    dx: direction * room.x * 0.8 * sin(TURN * 2 * progress) * sin(PI * progress),
+    dy: -room.up * plateau(progress, 0.45) * amount,
+    turn: direction * TURN * smooth(progress),
+  }),
+  /** Passinhos na ponta dos pés para o lado e de volta. */
+  tiptoe: (progress, room, size, { direction, amount }) => {
+    const envelope = sin(PI * progress);
+    return {
+      dx: direction * room.x * envelope ** 2,
+      dy: -min(room.up, size * 0.12) * sin(PI * 6 * progress) ** 2 * envelope * amount,
+      angle: direction * 0.14 * sin(PI * 6 * progress) * envelope,
+    };
+  },
+  /** Bate como um coração. */
+  heartbeat: (progress, _room, _size, { amount }) => {
+    const beat = sin(TURN * 2 * progress) ** 2 * (0.6 + 0.4 * sin(TURN * 4 * progress));
+    const scale = 1 + 0.08 * beat * amount;
+    return { scaleX: scale, scaleY: scale };
+  },
+  /** Pião perdendo o equilíbrio: o corpo desenha um círculo. */
+  spinningTop: (progress, _room, _size, { direction, amount }) => {
+    const envelope = 0.32 * sin(PI * progress) * amount;
+    return {
+      angle: direction * envelope * sin(TURN * 2 * progress),
+      tiltX: envelope * cos(TURN * 2 * progress),
+    };
+  },
+  /** Vai e volta em arco, como em um balanço de parque. */
+  swing: (progress, room, _size, { direction, amount }) => {
+    const arc = sin(TURN * progress) * smooth(progress * 5) * smooth((1 - progress) * 5);
+    return {
+      dx: direction * room.x * arc,
+      dy: -min(room.up, room.x) * 0.5 * arc ** 2 * amount,
+      angle: direction * 0.38 * arc,
+    };
+  },
 } satisfies Record<string, MoveFunction>;
 
 export type MoveKind = keyof typeof MOVES;
 export const MOVE_KINDS = Object.keys(MOVES) as MoveKind[];
 
-/** Giros de 360 graus são a atração principal: saem com mais frequência. */
-const FAVORITES: MoveKind[] = ['somersault', 'travelingSomersault', 'loop', 'spin', 'roll'];
+/** Passos no lugar, para quem está ouvindo a pergunta dos outros. */
+export const RESTING: MoveKind[] = ['sway', 'nod', 'twist', 'heartbeat', 'tiptoe'];
 
-export function randomMove(random: Random): Move {
+/** Giros de 360 graus são a atração principal: saem com mais frequência. */
+export const FAVORITES: MoveKind[] = [
+  'swirl',
+  'somersault',
+  'travelingSomersault',
+  'loop',
+  'spin',
+  'roll',
+];
+
+export function randomMove(random: Random, kinds?: readonly MoveKind[]): Move {
   return {
-    kind: random.pick(random.chance(0.62) ? FAVORITES : MOVE_KINDS),
+    kind: random.pick(kinds ?? (random.chance(0.55) ? FAVORITES : MOVE_KINDS)),
     direction: random.chance(0.5) ? 1 : -1,
     // Com mais frequência no eixo em que o rosto fica sempre à vista.
     axis: random.pick(['z', 'z', 'x', 'x', 'y'] as const),
@@ -175,6 +246,8 @@ export function poseOf(move: Move, progress: number, room: Room, size: number): 
     dx: 0,
     dy: 0,
     angle: 0,
+    tiltX: 0,
+    tiltY: 0,
     turn: 0,
     scaleX: 1,
     scaleY: 1,

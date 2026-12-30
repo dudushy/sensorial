@@ -151,7 +151,7 @@ export class SceneRenderer {
   private draw(): void {
     const seconds = this.clock.seconds;
     const beat = this.timeline.beatAt(seconds);
-    this.ambience.update(seconds, this.timeline.sceneAt(beat).index, this.width, this.height);
+    this.ambience.update(seconds, this.width, this.height, this.reducedMotion.matches);
 
     const gone = new Set(this.models.keys());
     this.choreographer.stageAt(beat).forEach((fruit, order) => {
@@ -192,6 +192,8 @@ export class SceneRenderer {
     // Balanço leve o tempo todo, para o volume aparecer mesmo com a fruta parada.
     const rotation = { x: 0.09 * Math.sin(time * 0.6), y: 0.24 * Math.sin(time * 0.45), z: 0 };
     if (!calm) {
+      rotation.x += pose.tiltX;
+      rotation.y += pose.tiltY;
       rotation.z -= pose.angle;
       rotation[fruit.axis] += fruit.axis === 'z' ? -pose.turn : pose.turn;
     }

@@ -1,7 +1,9 @@
-import { Box3, Vector3 } from 'three';
+import { Box3, Group, Vector3, WebGLRenderer } from 'three';
 import { ACCESSORIES, accessoryGeometry } from './accessories';
-import { speciesParts } from './fruit-model';
+import { Random } from '../show/random';
+import { FruitModel, speciesParts } from './fruit-model';
 import { FRUITS } from './fruits';
+import { createLook } from './looks';
 
 describe('malhas das frutas', () => {
   it.each(FRUITS.map((fruit, index) => [fruit.name, index] as const))(
@@ -37,5 +39,24 @@ describe('malhas das frutas', () => {
     geometry.computeBoundingBox();
     expect(geometry.getAttribute('color').count).toBe(geometry.getAttribute('position').count);
     expect(geometry.boundingBox?.getSize(new Vector3()).z).toBeGreaterThan(5);
+  });
+
+  it('cada fruta é desenhada inteira antes da próxima', () => {
+    // O jsdom não tem canvas 2D, e aqui só interessa a árvore de objetos.
+    const context = new Proxy({}, { get: () => () => ({ addColorStop: () => undefined }) });
+    const getContext = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue(context as never);
+    vi.stubGlobal('Path2D', function () {
+      return context;
+    });
+    const model = new FruitModel(createLook(Random.seeded(1), 0), {} as WebGLRenderer);
+    getContext.mockRestore();
+    vi.unstubAllGlobals();
+
+    // O three.js usa a ordem do grupo mais próximo: só pode haver um, o da raiz.
+    const groups: Group[] = [];
+    model.root.traverse((object) => object instanceof Group && groups.push(object));
+    expect(groups).toEqual([model.root]);
   });
 });

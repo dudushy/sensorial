@@ -5,6 +5,7 @@ import {
   Material,
   Mesh,
   MeshStandardMaterial,
+  Object3D,
   Texture,
   WebGLRenderer,
 } from 'three';
@@ -13,6 +14,7 @@ import { EXPRESSIONS, Expression, FACE_REACH, createFaceTexture } from './faces'
 import { FRUITS, Face, Fruit } from './fruits';
 import { frontRelief } from './geometry';
 import { FruitLook } from './looks';
+import { FOLIAGE, PLAIN, skinMaterial } from './skin';
 
 const FACE_CELLS = 28;
 /** Distância entre o rosto e a casca, para os dois não disputarem o mesmo pixel. */
@@ -84,46 +86,13 @@ function faceGeometry(body: BufferGeometry, face: Face): BufferGeometry {
   return geometry;
 }
 
-/** Material com a cor dos vértices e giro de matiz por fruta, sem refazer a malha. */
-function tintedMaterial(hueDegrees: number, brightness: number): MeshStandardMaterial {
-  const material = new MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.32,
-    metalness: 0,
-    // Na fila de transparentes, cada fruta é desenhada inteira antes da próxima.
-    transparent: true,
-  });
-  material.color.setScalar(brightness);
-  if (!hueDegrees) return material;
-
-  const hue = { value: (hueDegrees * Math.PI) / 180 };
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms['uHue'] = hue;
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uHue;')
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-        {
-          // Rotação em torno do eixo dos cinzas (fórmula de Rodrigues).
-          vec3 gray = vec3(0.57735);
-          vec3 tint = diffuseColor.rgb;
-          tint = tint * cos(uHue) + cross(gray, tint) * sin(uHue)
-            + gray * dot(gray, tint) * (1.0 - cos(uHue));
-          diffuseColor.rgb = clamp(tint, 0.0, 1.0);
-        }`,
-      );
-  };
-  material.customProgramCacheKey = () => 'hue';
-  return material;
-}
-
-const detailMaterial = tintedMaterial(0, 1);
+const foliageMaterial = skinMaterial(FOLIAGE);
 
 /** Uma fruta pronta para dançar. `root` fica no chão; `pivot`, no centro dos giros. */
 export class FruitModel {
   readonly root = new Group();
-  readonly pivot = new Group();
+  /** Não é um `Group`: um grupo aqui dentro anularia a ordem de desenho de `root`. */
+  readonly pivot = new Object3D();
   private readonly texture: Texture;
   private readonly materials: Material[] = [];
 
@@ -133,10 +102,11 @@ export class FruitModel {
     this.root.add(this.pivot);
     this.pivot.position.y = 100;
 
-    const body = this.add(parts.body, tintedMaterial(look.hueShift || 0.01, look.brightness), 0);
+    const { hueShift: hue, brightness, dew } = look;
+    const body = this.add(parts.body, skinMaterial(fruit.skin, { hue, brightness, dew }), 0);
     // Fruta que passa na frente de outra não pode atravessar a malha dela.
     body.onBeforeRender = () => renderer.clearDepth();
-    if (parts.detail) this.pivot.add(this.mesh(parts.detail, detailMaterial, 1));
+    if (parts.detail) this.pivot.add(this.mesh(parts.detail, foliageMaterial, 1));
 
     this.texture = createFaceTexture(look.face);
     const faceMaterial = new MeshStandardMaterial({
@@ -152,7 +122,7 @@ export class FruitModel {
 
     if (look.accessory) {
       const geometry = accessoryGeometry(look.accessory);
-      const material = tintedMaterial(look.accessoryHue || 0.01, 1);
+      const material = skinMaterial(PLAIN, { hue: look.accessoryHue });
       if (look.accessory === 'glasses') {
         for (const { x, y, z, scale } of parts.glasses) {
           const glasses = this.add(geometry, material, 3);

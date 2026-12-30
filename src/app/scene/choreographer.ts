@@ -10,7 +10,7 @@ import {
 } from './formations';
 import { FruitLook, createLook } from './looks';
 import { FRUITS } from './fruits';
-import { Move, Pose, poseOf, randomMove, smooth } from './moves';
+import { FAVORITES, Move, Pose, RESTING, poseOf, randomMove, smooth } from './moves';
 
 /** Quanto dura a caminhada de uma formação para a outra. */
 export const TRANSITION_BEATS = 16;
@@ -18,8 +18,32 @@ export const TRANSITION_BEATS = 16;
 const DANCE_PHRASES = [5, 9] as const;
 
 /** Como as frutas combinam os passos entre si. */
-type Ensemble = 'unison' | 'mirror' | 'canon' | 'alternate' | 'free';
-const ENSEMBLES: Ensemble[] = ['unison', 'mirror', 'canon', 'alternate', 'free'];
+const ENSEMBLES = [
+  /** Todas iguais. */
+  'unison',
+  /** A metade direita espelha a esquerda. */
+  'mirror',
+  /** Vizinhas em sentidos opostos. */
+  'partners',
+  /** Uma começa depois da outra, na ordem da fila. */
+  'canon',
+  /** Onda que atravessa a tela. */
+  'ripple',
+  /** Onda que se abre do centro para fora. */
+  'bloom',
+  /** Dois grupos, cada um com os próprios passos. */
+  'alternate',
+  /** Um grupo dança enquanto o outro balança e espera a vez. */
+  'callAndResponse',
+  /** Cada uma por si. */
+  'free',
+] as const;
+type Ensemble = (typeof ENSEMBLES)[number];
+
+/** Ordem dos passos na coreografia: o refrão volta, e o público reconhece. */
+const ROUTINES = ['AABB', 'ABAB', 'ABAC', 'AABA', 'ABCB', 'AABC', 'ABBA'];
+/** Quanto a onda demora para atravessar o grupo, em batidas. */
+const WAVE_BEATS = 6;
 
 interface Dance {
   formation: Formation;
@@ -30,7 +54,10 @@ interface Dance {
   endBeat: number;
   ensemble: Ensemble;
   canonStep: number;
-  /** Passos já sorteados por frase, para o grupo dançar junto. */
+  /** Lugares da formação na chegada, para as ondas e os espelhos. */
+  spots: Spot[];
+  routine: string;
+  /** Passos da coreografia, por letra e grupo, sorteados no primeiro uso. */
   steps: Map<string, Move>;
 }
 
@@ -155,9 +182,15 @@ export class Choreographer {
 
   private createDance(startBeat: number): Dance {
     const kind = this.formationBag.draw();
+    const formation = FORMATIONS[kind](this.width, this.height, this.random);
+    const arrival = startBeat + TRANSITION_BEATS;
     return {
       kind,
-      formation: FORMATIONS[kind](this.width, this.height, this.random),
+      formation,
+      spots: Array.from({ length: formation.count }, (_, slot) =>
+        formation.spotAt(slot, arrival, arrival),
+      ),
+      routine: this.random.pick(ROUTINES),
       width: this.width,
       height: this.height,
       startBeat,
@@ -286,6 +319,15 @@ export class Choreographer {
     switch (dance.ensemble) {
       case 'canon':
         return (slot * dance.canonStep) % PHRASE_BEATS;
+      case 'ripple':
+        return Math.min(1, Math.max(0, (dance.spots[slot]?.x ?? 0) / dance.width)) * WAVE_BEATS;
+      case 'bloom': {
+        const { x, y } = dance.spots[slot] ?? { x: 0, y: 0 };
+        const [halfX, halfY] = [dance.width / 2, dance.height / 2];
+        return (
+          Math.min(1, Math.hypot(x - halfX, y - halfY) / Math.hypot(halfX, halfY)) * WAVE_BEATS
+        );
+      }
       case 'alternate':
         return (slot % 2) * (PHRASE_BEATS / 2);
       case 'free':
@@ -296,18 +338,37 @@ export class Choreographer {
   }
 
   private stepFor(dance: Dance, actor: Actor, slot: number, phrase: number): Move {
-    if (dance.ensemble === 'free' || actor.slot === -1) return randomMove(this.random);
+    const { random } = this;
+    const { ensemble, routine } = dance;
+    if (ensemble === 'free' || actor.slot === -1) return randomMove(random);
 
-    const group = dance.ensemble === 'alternate' ? slot % 2 : 0;
-    const key = `${phrase}:${group}`;
+    // Contagem dentro da dança. A última frase é o final: um giro grande, todas juntas.
+    const count = Math.max(0, phrase - Math.round(dance.startBeat / PHRASE_BEATS));
+    const total = Math.round((dance.endBeat - dance.startBeat) / PHRASE_BEATS);
+    const finale = count >= total - 1;
+
+    const divided = ensemble === 'alternate' || ensemble === 'callAndResponse';
+    const group = divided && !finale ? slot % 2 : 0;
+    const waiting = ensemble === 'callAndResponse' && !finale && count % 2 !== group;
+    // Na pergunta e resposta, cada grupo só avança na coreografia quando é a vez dele.
+    const turn = ensemble === 'callAndResponse' ? count >> 1 : count;
+    const letter = finale ? 'finale' : waiting ? 'waiting' : routine[turn % routine.length];
+
+    const key = `${letter}:${letter === 'waiting' ? count : group}`;
     let step = dance.steps.get(key);
     if (!step) {
-      step = randomMove(this.random);
+      step = randomMove(random, finale ? FAVORITES : waiting ? RESTING : undefined);
+      if (finale) step.amount = 1;
       dance.steps.set(key, step);
     }
-    if (dance.ensemble !== 'mirror') return step;
 
-    const onRight = this.spotIn(dance, slot, dance.startBeat, dance.startBeat).x > this.width / 2;
-    return onRight ? { ...step, direction: step.direction === 1 ? -1 : 1 } : step;
+    const onRight = (dance.spots[slot]?.x ?? 0) > dance.width / 2;
+    const reversed = [
+      ensemble === 'mirror' && onRight,
+      ensemble === 'partners' && slot % 2 === 1,
+      // Quem foi para a esquerda volta pela direita na repetição.
+      turn % 2 === 1,
+    ].filter(Boolean).length;
+    return reversed % 2 ? { ...step, direction: step.direction === 1 ? -1 : 1 } : step;
   }
 }

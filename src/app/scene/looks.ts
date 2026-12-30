@@ -8,6 +8,8 @@ export interface FruitLook {
   species: number;
   hueShift: number;
   brightness: number;
+  /** Gotinhas de orvalho na casca, de 0 a 1. */
+  dew: number;
   scale: number;
   stretch: number;
   face: FaceStyle;
@@ -22,6 +24,7 @@ export function createLook(random: Random, species: number): FruitLook {
     species,
     hueShift: random.pick(FRUITS[species].hues) + random.range(-7, 7),
     brightness: random.range(0.92, 1),
+    dew: random.chance(0.28) ? 1 : 0,
     scale: random.range(0.88, 1),
     stretch: random.range(-0.06, 0.06),
     face: {

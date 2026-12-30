@@ -1,0 +1,203 @@
+import { Color, MeshStandardMaterial } from 'three';
+
+/** Pintinhas espalhadas: `cell` é a distância média entre elas, nas unidades da fruta. */
+interface Spots {
+  cell: number;
+  radius: number;
+  strength: number;
+  color: string;
+}
+
+/**
+ * Textura da casca, calculada no shader a partir da posição na fruta. Não há imagem:
+ * o desenho acompanha a malha, não tem emenda e fica nítido em qualquer tamanho.
+ */
+export interface Skin {
+  /** 0 é espelhado, 1 é fosco. */
+  roughness: number;
+  /** Manchas suaves de claro e escuro. */
+  mottle?: { scale: number; strength: number };
+  spots?: Spots;
+  /** Furinhos em baixo-relevo, como os da laranja. */
+  pores?: { cell: number; radius: number; depth: number };
+  /** Riscos do cabinho até a base, como os da maçã. */
+  streaks?: { frequency: number; strength: number; color: string };
+  /** Rede de fios em relevo, como a do melão. */
+  net?: { scale: number; strength: number; color: string };
+  /** Penugem ou pruína: contorno claro e aveludado. */
+  fuzz?: number;
+  /** Polpa à mostra: a casca acaba em `front` e, dali para a frente, há raios. */
+  flesh?: { front: number; frequency: number; strength: number };
+}
+
+export const PLAIN: Skin = { roughness: 0.32 };
+export const FOLIAGE: Skin = { roughness: 0.42, mottle: { scale: 7, strength: 0.16 } };
+
+const VERTEX = `
+varying vec3 vSkin;
+`;
+
+const FRAGMENT = `
+varying vec3 vSkin;
+uniform mat3 normalMatrix;
+uniform float uHue, uFuzz, uDew;
+uniform vec2 uMottle, uStreaks, uNet;
+uniform vec3 uSpots, uPores, uFlesh;
+uniform vec3 uSpotColor, uStreakColor, uNetColor;
+
+float skinHash(vec3 p) {
+  p = fract(p * 0.1031);
+  p += dot(p, p.zyx + 31.32);
+  return fract((p.x + p.y) * p.z);
+}
+
+vec3 skinHash3(vec3 p) {
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.xxy + p.yxx) * p.zyx);
+}
+
+float skinNoise(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  vec2 e = vec2(0.0, 1.0);
+  return mix(
+    mix(mix(skinHash(i), skinHash(i + e.yxx), f.x),
+        mix(skinHash(i + e.xyx), skinHash(i + e.yyx), f.x), f.y),
+    mix(mix(skinHash(i + e.xxy), skinHash(i + e.yxy), f.x),
+        mix(skinHash(i + e.xyy), skinHash(i + e.yyy), f.x), f.y),
+    f.z);
+}
+
+/** Uma bolinha por célula: xyz é a distância ao centro, em raios; w é a máscara. */
+vec4 skinDot(vec3 p, float cell, float radius, float keep) {
+  vec3 q = p / cell;
+  vec3 id = floor(q);
+  vec3 h = skinHash3(id + 11.0);
+  float r = min(0.48, radius / cell * (0.65 + 0.5 * h.x));
+  vec3 d = (q - id - mix(vec3(r), vec3(1.0 - r), h)) / r;
+  return vec4(d, (1.0 - smoothstep(0.55, 1.0, length(d))) * step(skinHash(id + 5.0), keep));
+}
+
+/** Some com o detalhe que ficaria menor que um pixel, para não cintilar. */
+float skinFade(float detail) {
+  return 1.0 - smoothstep(0.3, 0.9, length(fwidth(vSkin)) / detail);
+}
+
+vec3 skinRelief = vec3(0.0);
+float skinGloss = 0.0;
+
+vec3 skinColor(vec3 color) {
+  vec3 p = vSkin;
+  float peel = 1.0 - smoothstep(uFlesh.x - 0.8, uFlesh.x + 0.2, p.z);
+
+  if (uMottle.y > 0.0) {
+    float n = skinNoise(p / uMottle.x) * 0.65 + skinNoise(p / uMottle.x * 2.3 + 9.0) * 0.35;
+    color *= 1.0 + (n - 0.5) * 2.0 * uMottle.y;
+  }
+  if (uStreaks.y > 0.0) {
+    vec2 side = p.xz / (length(p.xz) + 4.0);
+    float n = skinNoise(vec3(side * uStreaks.x, p.y * 0.012 + 3.0));
+    color = mix(color, uStreakColor, smoothstep(0.52, 0.8, n) * uStreaks.y * peel);
+  }
+  if (uFlesh.z > 0.0) {
+    vec2 ray = p.xy / (length(p.xy) + 1.0);
+    float n = skinNoise(vec3(ray * uFlesh.y, length(p.xy) * 0.03));
+    color *= 1.0 + (n - 0.5) * 2.0 * uFlesh.z * (1.0 - peel);
+  }
+  if (uNet.y > 0.0) {
+    float a = abs(skinNoise(p / uNet.x) - 0.5);
+    float b = abs(skinNoise(p / uNet.x * 1.4 + 17.0) - 0.5);
+    float line = 1.0 - smoothstep(0.02, 0.085, min(a, b));
+    color = mix(color, uNetColor, line * uNet.y * skinFade(uNet.x * 0.2));
+  }
+  if (uSpots.z > 0.0) {
+    float mask = skinDot(p, uSpots.x, uSpots.y, 0.75).w;
+    color = mix(color, uSpotColor, mask * uSpots.z * peel * skinFade(uSpots.y));
+  }
+  if (uPores.z > 0.0) {
+    vec4 pore = skinDot(p, uPores.x, uPores.y, 1.0);
+    float strength = pore.w * uPores.z * peel * skinFade(uPores.y);
+    skinRelief -= pore.xyz * strength;
+    color *= 1.0 - 0.16 * strength;
+  }
+  if (uDew > 0.0) {
+    // Gotinhas de orvalho: lentes lisas que clareiam embaixo.
+    vec4 drop = skinDot(p + 40.0, 21.0, 5.5, 0.5);
+    float mask = smoothstep(0.0, 0.5, drop.w) * uDew * peel * skinFade(5.0);
+    skinRelief += drop.xyz * mask * 0.85;
+    skinGloss = mask;
+    color *= 1.0 + mask * (0.22 - 0.3 * drop.y);
+  }
+  // Giro de matiz em torno do eixo dos cinzas (fórmula de Rodrigues).
+  vec3 gray = vec3(0.57735);
+  color = color * cos(uHue) + cross(gray, color) * sin(uHue)
+    + gray * dot(gray, color) * (1.0 - cos(uHue));
+  return clamp(color, 0.0, 1.0);
+}
+`;
+
+/**
+ * Material com a cor dos vértices, a textura da casca e giro de matiz por fruta.
+ * Todas as peças usam o mesmo programa: trocar de fruta não compila shader.
+ */
+export function skinMaterial(
+  skin: Skin,
+  { hue = 0, brightness = 1, dew = 0 } = {},
+): MeshStandardMaterial {
+  const material = new MeshStandardMaterial({
+    vertexColors: true,
+    roughness: skin.roughness,
+    metalness: 0,
+    // Na fila de transparentes, cada fruta é desenhada inteira antes da próxima.
+    transparent: true,
+  });
+  material.color.setScalar(brightness);
+
+  const { mottle, spots, pores, streaks, net, fuzz = 0, flesh } = skin;
+  const uniforms = {
+    uHue: { value: (hue * Math.PI) / 180 },
+    uFuzz: { value: fuzz },
+    uDew: { value: dew },
+    uMottle: { value: [mottle?.scale ?? 1, mottle?.strength ?? 0] },
+    uStreaks: { value: [streaks?.frequency ?? 1, streaks?.strength ?? 0] },
+    uNet: { value: [net?.scale ?? 1, net?.strength ?? 0] },
+    uSpots: { value: [spots?.cell ?? 1, spots?.radius ?? 1, spots?.strength ?? 0] },
+    uPores: { value: [pores?.cell ?? 1, pores?.radius ?? 1, pores?.depth ?? 0] },
+    uFlesh: { value: [flesh?.front ?? 1e4, flesh?.frequency ?? 1, flesh?.strength ?? 0] },
+    uSpotColor: { value: new Color(spots?.color) },
+    uStreakColor: { value: new Color(streaks?.color) },
+    uNetColor: { value: new Color(net?.color) },
+  };
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${VERTEX}`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkin = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${FRAGMENT}`)
+      .replace(
+        '#include <color_fragment>',
+        '#include <color_fragment>\ndiffuseColor.rgb = skinColor(diffuseColor.rgb);',
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.06, skinGloss);',
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        '#include <normal_fragment_maps>\nnormal = normalize(normal + mat3(normalize(normalMatrix[0]), normalize(normalMatrix[1]), normalize(normalMatrix[2])) * skinRelief);',
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        {
+          float rim = 1.0 - abs(dot(normal, normalize(vViewPosition)));
+          totalEmissiveRadiance += mix(diffuseColor.rgb, vec3(1.0), 0.35) * rim * rim * uFuzz;
+        }`,
+      );
+  };
+  material.customProgramCacheKey = () => 'skin';
+  return material;
+}

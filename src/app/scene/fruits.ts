@@ -1,5 +1,6 @@
 import { BufferGeometry, Shape, Vector3 } from 'three';
 import { Point, ball, blob, join, leaf, mix, slab, spike, spread, step, tube } from './geometry';
+import { Skin } from './skin';
 
 /** Onde fica o rosto, visto de frente. `y` cresce para cima. */
 export interface Face {
@@ -19,6 +20,8 @@ export interface Fruit {
   faces: Face[];
   /** Onde prender o enfeite. */
   clip: [number, number];
+  /** Textura da parte que muda de cor. */
+  skin: Skin;
   /** Parte que muda de cor com `hues`. */
   body(): BufferGeometry;
   /** Folhas, cabinhos e sementes, de cor fixa. */
@@ -68,19 +71,34 @@ export const FRUITS: Fruit[] = [
     hues: [0],
     faces: [{ x: 0, y: 6, scale: 0.92 }],
     clip: [36, 50],
+    skin: {
+      roughness: 0.28,
+      mottle: { scale: 24, strength: 0.12 },
+      pores: { cell: 9, radius: 2.6, depth: 0.25 },
+    },
     ...(() => {
+      const seeds = spread(84)
+        // Sem sementes em cima do rosto.
+        .filter(({ x, y, z }) => y < 0.62 && !(z > 0.2 && abs(x) < 0.76 && abs(y) < 0.52));
       const surface = (direction: Vector3): Point => {
         const taper = 1 - 0.42 * max(0, -direction.y) ** 1.3;
-        return [direction.x * 82 * taper, direction.y * 88 - 6, direction.z * 74 * taper];
+        // Cada semente afunda um pouco a polpa em volta.
+        const dent = seeds.reduce(
+          (depth, seed) => max(depth, exp(-direction.distanceToSquared(seed) / 0.009)),
+          0,
+        );
+        const reach = 1 - dent * 0.055;
+        return [
+          direction.x * 82 * taper * reach,
+          direction.y * 88 * reach - 6,
+          direction.z * 74 * taper * reach,
+        ];
       };
       return {
-        body: () => blob(surface, shaded('#d3123f', '#f8304c', '#ff5a62')),
+        body: () => blob(surface, shaded('#d3123f', '#f8304c', '#ff5a62'), 32),
         detail: () =>
           join(
-            ...spread(70)
-              // Sem sementes em cima do rosto.
-              .filter(({ x, y, z }) => y < 0.62 && !(z > 0.2 && abs(x) < 0.72 && abs(y) < 0.5))
-              .map((direction) => ball(surface(direction), [3, 5, 3], '#ffd95a')),
+            ...seeds.map((seed) => ball(surface(seed), [3.8, 6.2, 3.8], '#ffd95a')),
             ...calyx(72, 7, 46, 0.12),
             tube(
               [
@@ -100,12 +118,15 @@ export const FRUITS: Fruit[] = [
     hues: [0, -8],
     faces: [{ x: 0, y: -8, scale: 1.05 }],
     clip: [40, 50],
+    skin: {
+      roughness: 0.36,
+      mottle: { scale: 34, strength: 0.1 },
+      pores: { cell: 6.5, radius: 2.9, depth: 0.6 },
+    },
     body: () =>
       blob(
         (direction) => {
-          // Casca com furinhos rasos.
-          const pores = sin(direction.x * 34) * sin(direction.y * 34) * sin(direction.z * 34);
-          const radius = 84 + pores * 0.9;
+          const radius = 84;
           const dimple = direction.y > 0 ? 10 * exp(-(radial(direction) ** 2) / 0.03) : 0;
           return [
             direction.x * radius,
@@ -134,13 +155,19 @@ export const FRUITS: Fruit[] = [
     hues: [0],
     faces: [{ x: -26, y: -2, scale: 0.66 }],
     clip: [2, 60],
+    skin: {
+      roughness: 0.4,
+      mottle: { scale: 20, strength: 0.07 },
+      spots: { cell: 17, radius: 4.2, strength: 0.7, color: '#7a4a12' },
+    },
     body: () =>
       blob(
         ({ x, y, z }) => {
           // Um charuto dobrado em arco.
           const angle = y * 1.08;
-          const radius = 105 - x * 41;
-          return [80 - radius * cos(angle), radius * sin(angle), z * 38];
+          const ridge = 1 + 0.045 * cos(Math.atan2(z, x) * 5) * (1 - y * y);
+          const radius = 105 - x * 41 * ridge;
+          return [80 - radius * cos(angle), radius * sin(angle), z * 38 * ridge];
         },
         (_, { y }) =>
           abs(y) > 0.955 ? mix('#7a5a1c', '#7a5a1c', 0) : mix('#ffd92e', '#f7bd12', abs(y) ** 3),
@@ -162,6 +189,11 @@ export const FRUITS: Fruit[] = [
     hues: [0, 12],
     faces: [{ x: 0, y: 8, scale: 0.84 }],
     clip: [58, 36],
+    skin: {
+      roughness: 0.34,
+      mottle: { scale: 6, strength: 0.17 },
+      spots: { cell: 13, radius: 2.4, strength: 0.4, color: '#ffb3b3' },
+    },
     ...(() => {
       const lifted = (geometry: BufferGeometry) => geometry.translate(0, 42, 0);
       return {
@@ -169,7 +201,14 @@ export const FRUITS: Fruit[] = [
         detail: () =>
           join(
             lifted(slab(halfRing(84, 74), 54, '#f2ffd9')),
-            lifted(slab(halfRing(97, 82), 58, '#23a845', 5)),
+            lifted(
+              slab(
+                halfRing(97, 82),
+                58,
+                ({ x, y }) => mix('#0f7a34', '#5fd45c', 0.5 + 0.8 * sin(Math.atan2(y, x) * 15)),
+                5,
+              ),
+            ),
             ...[-1, 1].flatMap((side) =>
               [
                 [-58, 32],
@@ -190,6 +229,7 @@ export const FRUITS: Fruit[] = [
     hues: [0, 0, -165],
     faces: [{ x: 0, y: 2, scale: 0.86 }],
     clip: [40, 40],
+    skin: { roughness: 0.24, mottle: { scale: 19, strength: 0.24 }, fuzz: 0.3 },
     body: () => {
       const paint = (position: Vector3) => mix('#6f2bc9', '#a85cf2', (position.y + 80) / 130);
       const ring = (y: number, radius: number, count: number, turn: number) =>
@@ -225,6 +265,12 @@ export const FRUITS: Fruit[] = [
     hues: [0],
     faces: [{ x: 0, y: -28, scale: 0.88 }],
     clip: [40, 18],
+    skin: {
+      roughness: 0.42,
+      mottle: { scale: 9, strength: 0.16 },
+      spots: { cell: 12, radius: 3, strength: 0.6, color: '#8f4a10' },
+      pores: { cell: 7, radius: 2.8, depth: 0.45 },
+    },
     body: () => {
       const bumps = ({ x, y, z }: Vector3) => {
         const angle = Math.atan2(x, z) * 5;
@@ -232,7 +278,7 @@ export const FRUITS: Fruit[] = [
       };
       return blob(
         (direction) => {
-          const radius = 60 + bumps(direction) * 6;
+          const radius = 59 + bumps(direction) * 9;
           return [direction.x * radius, direction.y * 68 - 30, direction.z * radius];
         },
         (_, direction) => mix('#d9820e', '#ffcf3a', bumps(direction) * 1.5),
@@ -255,6 +301,11 @@ export const FRUITS: Fruit[] = [
     hues: [0, 0, 92, 45],
     faces: [{ x: 0, y: -8, scale: 1.05 }],
     clip: [42, 48],
+    skin: {
+      roughness: 0.22,
+      streaks: { frequency: 9, strength: 0.5, color: '#ffc04d' },
+      spots: { cell: 13, radius: 1.9, strength: 0.7, color: '#ffe9b8' },
+    },
     body: () =>
       blob(
         (direction) => {
@@ -288,6 +339,11 @@ export const FRUITS: Fruit[] = [
     hues: [0, -28],
     faces: [{ x: 0, y: -34, scale: 0.98 }],
     clip: [20, 54],
+    skin: {
+      roughness: 0.38,
+      mottle: { scale: 30, strength: 0.1 },
+      spots: { cell: 9, radius: 1.8, strength: 0.6, color: '#6f7d1c' },
+    },
     body: () =>
       blob((direction) => pearShape(80, 76, direction), shaded('#8cc626', '#b9e334', '#d6f268')),
     detail: () =>
@@ -309,6 +365,7 @@ export const FRUITS: Fruit[] = [
     hues: [0, 18],
     faces: [{ x: 0, y: -12, scale: 1.05 }],
     clip: [46, 40],
+    skin: { roughness: 0.6, mottle: { scale: 26, strength: 0.3 }, fuzz: 0.4 },
     body: () =>
       join(
         blob(
@@ -333,6 +390,12 @@ export const FRUITS: Fruit[] = [
     hues: [0],
     faces: [{ x: 0, y: -10, scale: 1.02 }],
     clip: [42, 46],
+    skin: {
+      roughness: 0.8,
+      mottle: { scale: 26, strength: 0.14 },
+      streaks: { frequency: 5, strength: 0.35, color: '#ff5f63' },
+      fuzz: 0.6,
+    },
     body: () =>
       blob(
         (direction) => {
@@ -368,6 +431,11 @@ export const FRUITS: Fruit[] = [
       { x: 47, y: -30, scale: 0.58 },
     ],
     clip: [64, 0],
+    skin: {
+      roughness: 0.12,
+      mottle: { scale: 26, strength: 0.16 },
+      spots: { cell: 13, radius: 1.5, strength: 0.4, color: '#ff9fb0' },
+    },
     body: () => {
       const paint = (position: Vector3) => mix('#a90a3a', '#f22456', (position.y + 84) / 90);
       return join(ball([-47, -40, 0], 45, paint), ball([47, -32, 0], 45, paint));
@@ -400,6 +468,13 @@ export const FRUITS: Fruit[] = [
     hues: [0],
     faces: [{ x: 0, y: -2, scale: 0.84 }],
     clip: [50, 58],
+    skin: {
+      roughness: 0.55,
+      mottle: { scale: 11, strength: 0.1 },
+      spots: { cell: 5.5, radius: 1.7, strength: 0.6, color: '#4f2d10' },
+      fuzz: 0.3,
+      flesh: { front: 23.4, frequency: 13, strength: 0.32 },
+    },
     body: () =>
       blob(
         ({ x, y, z }) => [x * 88, y * 86, min(z * 78, 24)],
@@ -425,6 +500,11 @@ export const FRUITS: Fruit[] = [
     hues: [0, 38],
     faces: [{ x: 0, y: -4, scale: 0.96 }],
     clip: [36, 46],
+    skin: {
+      roughness: 0.34,
+      mottle: { scale: 30, strength: 0.08 },
+      pores: { cell: 7, radius: 3.1, depth: 0.6 },
+    },
     body: () =>
       blob(
         ({ x, y, z }) => {
@@ -451,6 +531,11 @@ export const FRUITS: Fruit[] = [
     hues: [0, -14],
     faces: [{ x: 0, y: -10, scale: 1 }],
     clip: [50, 44],
+    skin: {
+      roughness: 0.32,
+      mottle: { scale: 38, strength: 0.16 },
+      spots: { cell: 11, radius: 1.8, strength: 0.65, color: '#fff0a8' },
+    },
     body: () =>
       blob(
         ({ x, y, z }) => [x * 80 + y * 16, y * 80 - 4 + x * 10, z * 70],
@@ -475,6 +560,12 @@ export const FRUITS: Fruit[] = [
     hues: [0, 40],
     faces: [{ x: 0, y: -8, scale: 1.02 }],
     clip: [40, 50],
+    skin: {
+      roughness: 0.4,
+      mottle: { scale: 30, strength: 0.28 },
+      spots: { cell: 14, radius: 1.6, strength: 0.45, color: '#e7b8f5' },
+      fuzz: 0.35,
+    },
     body: () =>
       blob(
         (direction) => {
@@ -507,6 +598,12 @@ export const FRUITS: Fruit[] = [
     hues: [0],
     faces: [{ x: 0, y: -32, scale: 0.72 }],
     clip: [24, 52],
+    skin: {
+      roughness: 0.42,
+      mottle: { scale: 20, strength: 0.09 },
+      pores: { cell: 7.5, radius: 3.4, depth: 0.8 },
+      flesh: { front: 19.4, frequency: 7, strength: 0.08 },
+    },
     body: () =>
       join(
         blob(
@@ -531,6 +628,11 @@ export const FRUITS: Fruit[] = [
     hues: [0, 65],
     faces: [{ x: 0, y: -8, scale: 0.94 }],
     clip: [44, 46],
+    skin: {
+      roughness: 0.36,
+      mottle: { scale: 22, strength: 0.16 },
+      streaks: { frequency: 8, strength: 0.4, color: '#ff9fd0' },
+    },
     body: () =>
       blob(({ x, y, z }) => [x * 72, y * 80 - 6, z * 70], shaded('#d81b7a', '#fb4aa0', '#ff7cbc')),
     detail: () =>
@@ -549,6 +651,7 @@ export const FRUITS: Fruit[] = [
     hues: [0, -60, -95],
     faces: [{ x: 0, y: -2, scale: 0.88 }],
     clip: [40, 40],
+    skin: { roughness: 0.34, mottle: { scale: 11, strength: 0.16 }, fuzz: 0.4 },
     body: () => {
       const paint = ({ y }: Vector3) => mix('#c0144d', '#ff5583', (y + 80) / 150);
       return join(
@@ -566,6 +669,11 @@ export const FRUITS: Fruit[] = [
     hues: [0, 45],
     faces: [{ x: 0, y: -10, scale: 1.05 }],
     clip: [46, 46],
+    skin: {
+      roughness: 0.6,
+      mottle: { scale: 30, strength: 0.08 },
+      net: { scale: 17, strength: 0.75, color: '#fffbe6' },
+    },
     body: () => {
       const rib = ({ x, z }: Vector3) => cos(Math.atan2(x, z) * 10);
       return blob(
@@ -594,6 +702,12 @@ export const FRUITS: Fruit[] = [
     hues: [0, 70, 25, -18],
     faces: [{ x: 0, y: -2, scale: 0.86 }],
     clip: [56, 56],
+    skin: {
+      roughness: 0.3,
+      mottle: { scale: 7, strength: 0.13 },
+      pores: { cell: 6.5, radius: 2.9, depth: 0.6 },
+      flesh: { front: 21, frequency: 24, strength: 0.24 },
+    },
     body: () => {
       const wedge = new Shape();
       wedge.moveTo(8, 0);

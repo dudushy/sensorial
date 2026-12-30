@@ -22,6 +22,8 @@ describe('passos de dança', () => {
       expect(pose.dy).toBeCloseTo(0);
       expect(Math.sin(pose.angle + pose.turn)).toBeCloseTo(0);
       expect(Math.cos(pose.angle + pose.turn)).toBeCloseTo(1);
+      expect(pose.tiltX).toBeCloseTo(0);
+      expect(pose.tiltY).toBeCloseTo(0);
       expect(pose.scaleX).toBeCloseTo(1);
       expect(pose.scaleY).toBeCloseTo(1);
     }
@@ -40,6 +42,10 @@ describe('passos de dança', () => {
       const degrees =
         (Math.abs(pose.angle + pose.turn - previous.angle - previous.turn) * 180) / Math.PI;
       expect(degrees / (seconds / steps)).toBeLessThan(125);
+      for (const tilt of ['tiltX', 'tiltY'] as const) {
+        const tilted = (Math.abs(pose[tilt] - previous[tilt]) * 180) / Math.PI;
+        expect(tilted / (seconds / steps)).toBeLessThan(125);
+      }
       previous = pose;
     }
   });
@@ -115,6 +121,26 @@ describe('coreografia', () => {
       const old = before.get(fruit.look);
       if (old) expect(Math.hypot(fruit.x - old.x, fruit.y - old.y)).toBeLessThan(10);
     }
+  });
+});
+
+describe('sincronia', () => {
+  it('na maior parte do show, várias frutas fazem o mesmo passo', () => {
+    const random = Random.seeded(11);
+    const show = new Choreographer(random, new Timeline(random), 1920, 1080);
+    let [together, samples] = [0, 0];
+    for (let beat = 0; beat < 3000; beat += 0.5) {
+      const stage = show.stageAt(beat);
+      const groups = new Map<string, number>();
+      for (const { axis, pose, progress } of stage) {
+        const turn = Math.abs(pose.turn).toFixed(2);
+        const key = `${axis}:${progress.toFixed(2)}:${turn}:${Math.abs(pose.angle).toFixed(2)}`;
+        groups.set(key, (groups.get(key) ?? 0) + 1);
+      }
+      if (Math.max(...groups.values()) >= stage.length * 0.4) together++;
+      samples++;
+    }
+    expect(together / samples).toBeGreaterThan(0.45);
   });
 });
 

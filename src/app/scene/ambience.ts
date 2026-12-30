@@ -1,110 +1,314 @@
 import {
-  BoxGeometry,
+  AdditiveBlending,
   BufferGeometry,
+  Color,
+  Euler,
   Group,
-  Mesh,
-  MeshBasicMaterial,
-  SphereGeometry,
-  TorusGeometry,
+  InstancedMesh,
+  Matrix4,
+  MeshStandardMaterial,
+  PlaneGeometry,
+  Quaternion,
+  ShaderMaterial,
+  Vector3,
 } from 'three';
 import { Bag, Random } from '../show/random';
-import { heartShape, starShape } from './accessories';
-import { slab } from './geometry';
+import { smooth } from './moves';
+import { TOYS, TOY_KINDS, ToyKind } from './toys';
 
-type Kind = 'stars' | 'bubbles' | 'petals' | 'hearts' | 'confetti';
-const KINDS: Kind[] = ['stars', 'bubbles', 'petals', 'hearts', 'confetti'];
+/** Objetos ao fundo e na frente das frutas. Em tela de pé cabem menos. */
+const BACK = { landscape: 60, portrait: 36 };
+const FRONT = { landscape: 9, portrait: 5 };
+/** Quanto dura cada clima, em segundos. */
+const WEATHER_SECONDS = [55, 110] as const;
+const LONG_PAUSE_SECONDS = 2;
+const TURN = Math.PI * 2;
 
-const PARTICLES = 26;
-/** Discretas: a atração são as frutas. */
-const MAX_OPACITY = 0.36;
+const RAINBOW = [0, 0.08, 0.15, 0.35, 0.52, 0.62, 0.78, 0.9];
+/** Combinações de cores, em matizes de 0 a 1. O arco-íris sai mais vezes. */
+const PALETTES: number[][] = [
+  RAINBOW,
+  RAINBOW,
+  RAINBOW,
+  [0.86, 0.92, 0.98, 0.78],
+  [0.48, 0.54, 0.6, 0.68],
+  [0.02, 0.07, 0.12, 0.16],
+  [0.25, 0.33, 0.42, 0.16],
+  [0.52, 0.92, 0.15],
+  [0.74, 0.44, 0.1],
+];
+
+/** O que está caindo, subindo e voando em um trecho do show. */
+interface Weather {
+  kinds: ToyKind[];
+  palette: number[];
+  /** Brisa para os lados, em alturas de tela por segundo. */
+  wind: number;
+  until: number;
+}
 
 interface Particle {
-  mesh: Mesh<BufferGeometry, MeshBasicMaterial>;
+  kind: ToyKind;
+  front: boolean;
+  /** Posição de 0 a 1; nos que atravessam a tela, a do meio do caminho. */
   x: number;
   y: number;
   speedX: number;
   speedY: number;
   size: number;
-  spin: number;
+  swing: number;
+  swingSpeed: number;
+  phase: number;
+  tumble: Vector3;
+  color: Color;
   bornAt: number;
   life: number;
 }
 
+const INSTANCE_VERTEX = `
+varying vec3 vTint;
+varying vec3 vNormalView;
+varying vec3 vPosition;
+void main() {
+  vTint = instanceColor;
+  vPosition = position;
+  mat4 toView = modelViewMatrix * instanceMatrix;
+  vNormalView = normalize(mat3(toView) * normal);
+  gl_Position = projectionMatrix * toView * vec4(position, 1.0);
+}`;
+
+/** Bolha de sabão: quase invisível no meio, com borda furta-cor e um brilho. */
+const bubbleMaterial = () =>
+  new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    vertexShader: INSTANCE_VERTEX,
+    fragmentShader: `
+      varying vec3 vTint;
+      varying vec3 vNormalView;
+      void main() {
+        vec3 n = normalize(vNormalView);
+        float rim = pow(1.0 - abs(n.z), 1.7);
+        vec3 rainbow = 0.55 + 0.45 * cos(6.283 * (n.y * 0.6 + n.x * 0.3 + vec3(0.0, 0.33, 0.67)));
+        float shine = smoothstep(0.93, 0.98, dot(n, normalize(vec3(-0.5, 0.6, 0.65))));
+        float glint = smoothstep(0.96, 0.99, dot(n, normalize(vec3(0.5, -0.55, 0.65))));
+        gl_FragColor = vec4(
+          mix(mix(vTint, rainbow, 0.45), vec3(1.0), max(shine, glint * 0.6)),
+          clamp(0.07 + rim * 0.8 + shine * 0.9 + glint * 0.35, 0.0, 1.0));
+        #include <colorspace_fragment>
+      }`,
+  });
+
+/** Luzinha de vaga-lume: miolo claro e halo colorido. */
+const glowMaterial = () =>
+  new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    vertexShader: INSTANCE_VERTEX,
+    fragmentShader: `
+      varying vec3 vTint;
+      varying vec3 vPosition;
+      void main() {
+        float d = length(vPosition.xy);
+        float halo = exp(-d * d * 5.0) * smoothstep(1.0, 0.6, d);
+        float core = exp(-d * d * 60.0);
+        gl_FragColor = vec4(mix(vTint, vec3(1.0), core * 0.8), halo * 0.65 + core * 0.6);
+        #include <colorspace_fragment>
+      }`,
+  });
+
+/** Sólidos na mesma fila de desenho das frutas, para a ordem valer entre eles. */
+const solidMaterial = () =>
+  new MeshStandardMaterial({ vertexColors: true, roughness: 0.38, transparent: true });
+
 /**
- * Partículas ao fundo. Cada uma nasce e some aos poucos; na troca de cena,
- * só as que nascem depois mudam de tipo, então o clima muda sem corte.
+ * Objetos que caem, sobem, voam e piscam em volta das frutas. Os que atravessam a tela
+ * nascem e somem fora dela; os outros crescem e encolhem no lugar. Na troca de clima só
+ * os que nascem depois mudam, então não há corte.
  */
 export class Ambience {
   readonly root = new Group();
-  private readonly shapes: Record<Kind, BufferGeometry> = {
-    stars: slab(starShape(1), 0.5, '#ffffff', 0.1),
-    hearts: slab(heartShape(0.85), 0.6, '#ffffff', 0.15),
-    petals: new SphereGeometry(1, 12, 8).scale(0.55, 1, 0.16),
-    confetti: new BoxGeometry(1.3, 1.3, 0.2),
-    bubbles: new TorusGeometry(1.2, 0.1, 6, 28),
-  };
-  private readonly bag: Bag<Kind>;
+  private readonly layers: Record<'back' | 'front', Map<ToyKind, InstancedMesh>>;
+  private readonly bag: Bag<ToyKind>;
+  private readonly paletteBag: Bag<number[]>;
   private readonly particles: Particle[];
-  private kind: Kind;
-  private hue: number;
-  private sceneIndex = 0;
+  private weather: Weather;
+
+  private readonly matrix = new Matrix4();
+  private readonly position = new Vector3();
+  private readonly rotation = new Quaternion();
+  private readonly euler = new Euler();
+  private readonly scale = new Vector3();
 
   constructor(private readonly random: Random) {
-    this.root.renderOrder = -1;
-    this.bag = new Bag(random, KINDS);
-    this.kind = this.bag.draw();
-    this.hue = random.range(0, 1);
-    this.particles = Array.from({ length: PARTICLES }, () => {
-      const material = new MeshBasicMaterial({ transparent: true, depthTest: false });
-      const mesh = new Mesh(this.shapes[this.kind], material);
-      this.root.add(mesh);
-      const particle = { mesh } as Particle;
-      this.renew(particle, 0);
+    this.bag = new Bag(random, TOY_KINDS);
+    this.paletteBag = new Bag(random, PALETTES);
+    this.weather = this.createWeather(0);
+
+    const materials = { solid: solidMaterial(), bubble: bubbleMaterial(), glow: glowMaterial() };
+    const shapes = TOY_KINDS.map((kind) => {
+      const { build, look = 'solid' } = TOYS[kind];
+      const geometry: BufferGeometry = build ? build() : new PlaneGeometry(2, 2);
+      return { kind, geometry, material: materials[look] };
+    });
+    const createLayer = (order: number, capacity: number) => {
+      const group = new Group();
+      group.renderOrder = order;
+      this.root.add(group);
+      return new Map(
+        shapes.map(({ kind, geometry, material }) => {
+          const mesh = new InstancedMesh(geometry, material, capacity);
+          mesh.name = kind;
+          mesh.frustumCulled = false;
+          mesh.setColorAt(0, new Color());
+          mesh.count = 0;
+          mesh.visible = false;
+          // As frutas já desenhadas não escondem quem passa na frente.
+          if (order > 0) mesh.onBeforeRender = (renderer) => renderer.clearDepth();
+          group.add(mesh);
+          return [kind, mesh] as const;
+        }),
+      );
+    };
+    this.layers = {
+      back: createLayer(-1, BACK.landscape),
+      front: createLayer(1000, FRONT.landscape),
+    };
+
+    this.particles = Array.from({ length: BACK.landscape + FRONT.landscape }, (_, index) => {
+      const particle = this.createParticle(index >= BACK.landscape, 0);
       particle.bornAt = -random.range(0, particle.life);
       return particle;
     });
   }
 
-  update(seconds: number, sceneIndex: number, width: number, height: number): void {
-    if (sceneIndex !== this.sceneIndex) {
-      this.sceneIndex = sceneIndex;
-      this.kind = this.bag.draw();
-      this.hue = this.random.range(0, 1);
-    }
-    const unit = Math.min(width, height);
+  /** Com `calm`, os objetos só deslizam: sem balançar nem rodopiar. */
+  update(seconds: number, width: number, height: number, calm = false): void {
+    if (seconds > this.weather.until) this.weather = this.createWeather(seconds);
+    const shape = width >= height ? 'landscape' : 'portrait';
+    const layers = [...this.layers.back.values(), ...this.layers.front.values()];
+    for (const mesh of layers) mesh.count = 0;
 
-    for (const particle of this.particles) {
-      if (seconds > particle.bornAt + particle.life) this.renew(particle, seconds);
-      const { mesh, x, y, speedX, speedY, size, spin, bornAt, life } = particle;
-      const age = seconds - bornAt;
-      mesh.position.set(
-        (x - 0.5) * width + speedX * age * unit,
-        (y - 0.5) * height + speedY * age * unit,
-        0,
-      );
-      mesh.rotation.set(spin * age, spin * age * 0.7, spin * age * 0.4);
-      mesh.scale.setScalar(size * unit);
-      mesh.material.opacity = MAX_OPACITY * Math.sin((Math.PI * age) / life);
+    for (let index = 0; index < this.particles.length; index++) {
+      const { front, bornAt, life } = this.particles[index];
+      const late = seconds - bornAt - life;
+      if (late > 0) {
+        const renewed = this.createParticle(front, seconds);
+        // O aparelho ficou suspenso: espalha todos, em vez de juntar na borda.
+        if (late > LONG_PAUSE_SECONDS) renewed.bornAt -= this.random.range(0, renewed.life);
+        this.particles[index] = renewed;
+      }
+      const order = front ? index - BACK.landscape : index;
+      if (order >= (front ? FRONT : BACK)[shape]) continue;
+
+      const particle = this.particles[index];
+      const mesh = this.layers[front ? 'front' : 'back'].get(particle.kind) as InstancedMesh;
+      this.place(particle, seconds, width, height, calm);
+      mesh.setMatrixAt(mesh.count, this.matrix);
+      mesh.setColorAt(mesh.count, particle.color);
+      mesh.count++;
+    }
+
+    for (const mesh of layers) {
+      mesh.visible = mesh.count > 0;
+      if (!mesh.visible) continue;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
   }
 
-  private renew(particle: Particle, bornAt: number): void {
-    const { random, kind } = this;
-    const rising = kind === 'bubbles' || kind === 'hearts';
-    const still = kind === 'stars';
-    const speed = still ? 0 : random.range(0.008, 0.022);
-    const hue = kind === 'confetti' ? random.range(0, 1) : this.hue + random.range(-0.07, 0.07);
-    Object.assign(particle, {
-      x: random.range(0, 1),
-      y: random.range(0, 1),
-      speedX: still ? 0 : random.range(-0.005, 0.005),
-      speedY: rising ? speed : -speed,
-      size: random.range(0.006, 0.017),
-      spin: kind === 'bubbles' ? 0 : random.range(-0.4, 0.4),
+  /** Calcula em `matrix` onde o objeto está neste instante. */
+  private place(
+    particle: Particle,
+    seconds: number,
+    width: number,
+    height: number,
+    calm: boolean,
+  ): void {
+    const { motion, flap, upright } = TOYS[particle.kind];
+    const { x, y, speedX, speedY, swing, swingSpeed, phase, tumble, bornAt, life } = particle;
+    const unit = Math.min(width, height);
+    const age = seconds - bornAt;
+    const fromMiddle = age - life / 2;
+    const beat = age * swingSpeed + phase;
+    const sway = calm ? 0 : swing * unit;
+
+    this.position.set(
+      (x - 0.5) * width +
+        speedX * fromMiddle * (motion === 'cross' ? width : unit) +
+        sway * Math.sin(beat),
+      (y - 0.5) * height + speedY * fromMiddle * height + sway * 0.35 * Math.cos(beat * 0.7),
+      0,
+    );
+
+    let size = particle.size * unit;
+    if (motion === 'twinkle' || motion === 'hover') {
+      size *= smooth((age / life) * 5) * smooth((1 - age / life) * 5);
+      if (motion === 'twinkle' && !calm) size *= 0.75 + 0.25 * Math.sin(beat * 1.7);
+    }
+    // Asas batendo: vista de frente, a borboleta fecha e abre.
+    const wings = flap && !calm ? 0.62 + 0.38 * Math.sin(age * flap + phase) : 1;
+    this.scale.set(size * wings, size, size);
+
+    if (upright) {
+      this.euler.set(0, 0, calm ? 0 : -Math.cos(beat) * 0.22);
+    } else {
+      const spin = calm ? 0 : age;
+      this.euler.set(phase + tumble.x * spin, tumble.y * spin, phase * 2 + tumble.z * spin);
+    }
+    this.matrix.compose(this.position, this.rotation.setFromEuler(this.euler), this.scale);
+  }
+
+  private createWeather(seconds: number): Weather {
+    const { random } = this;
+    return {
+      kinds: Array.from({ length: random.int(3, 5) }, () => this.bag.draw()),
+      palette: this.paletteBag.draw(),
+      wind: random.range(-0.012, 0.012),
+      until: seconds + random.range(...WEATHER_SECONDS),
+    };
+  }
+
+  private createParticle(front: boolean, bornAt: number): Particle {
+    const { random, weather } = this;
+    const kind = random.pick(weather.kinds);
+    const { motion, slow = 1, lightness, size: baseSize, flat } = TOYS[kind];
+    const size = baseSize * random.range(0.7, 1.25) * (front ? 1.35 : 1);
+    // Margem para nascer e sumir inteiro fora da tela, já contando o balanço.
+    const travel = 1.12 + size * 5;
+    const crossing = random.range(22, 42) * (front ? 0.8 : 1) * slow;
+    const speed = travel / crossing;
+    const crosses = motion === 'fall' || motion === 'rise' || motion === 'cross';
+    // Peças finas não ficam de perfil, onde sumiriam.
+    const tumble = flat ? 0 : 0.7;
+
+    return {
+      kind,
+      front,
+      x: motion === 'cross' ? 0.5 : random.range(-0.03, 1.03),
+      y: motion === 'fall' || motion === 'rise' ? 0.5 : random.range(0.05, 0.95),
+      speedX:
+        motion === 'cross'
+          ? speed * random.pick([1, -1])
+          : weather.wind + random.range(-0.003, 0.003),
+      speedY: motion === 'fall' ? -speed : motion === 'rise' ? speed : 0,
+      size,
+      swing: random.range(0.012, 0.045),
+      swingSpeed: TURN / random.range(6, 12),
+      phase: flat ? 0 : random.range(0, TURN),
+      tumble: new Vector3(
+        random.range(-tumble, tumble),
+        random.range(-tumble, tumble),
+        random.range(-0.35, 0.35),
+      ),
+      color: new Color().setHSL(
+        (random.pick(weather.palette) + random.range(-0.025, 0.025) + 1) % 1,
+        random.range(0.8, 1),
+        lightness ?? random.range(0.46, 0.58),
+      ),
       bornAt,
-      life: random.range(10, 24),
-    });
-    particle.mesh.geometry = this.shapes[kind];
-    particle.mesh.material.color.setHSL(((hue % 1) + 1) % 1, 0.9, 0.7);
+      life: crosses ? crossing : random.range(9, 20),
+    };
   }
 }

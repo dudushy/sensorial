@@ -83,24 +83,32 @@ export function blob(
   return finish(geometry, paint, directions);
 }
 
-export function ball(center: Point, radius: number | Point, paint: Paint): BufferGeometry {
+export function ball(
+  center: Point,
+  radius: number | Point,
+  paint: Paint,
+  segments = 22,
+): BufferGeometry {
   const scale: Point = typeof radius === 'number' ? [radius, radius, radius] : radius;
-  const geometry = new SphereGeometry(1, 22, 16);
+  const geometry = new SphereGeometry(1, segments, Math.round(segments * 0.72));
   geometry.scale(...scale);
   geometry.translate(...center);
   return finish(geometry, paint);
 }
 
-export function tube(points: Point[], radius: number, paint: Paint): BufferGeometry {
+export function tube(points: Point[], radius: number, paint: Paint, segments = 14): BufferGeometry {
   const curve = new CatmullRomCurve3(points.map((point) => new Vector3(...point)));
-  const geometry = new TubeGeometry(curve, 14, radius, 10, false);
+  const geometry = new TubeGeometry(curve, segments, radius, 10, false);
   // Pontas arredondadas.
   return join(
     finish(geometry, paint),
-    ball(points[0], radius, paint),
-    ball(points[points.length - 1], radius, paint),
+    ball(points[0], radius, paint, 10),
+    ball(points[points.length - 1], radius, paint, 10),
   );
 }
+
+const { exp } = Math;
+const VEIN = new Color('#f2ffc9');
 
 /** Folha gordinha saindo de um ponto: `around` gira em volta do eixo vertical, `up` levanta. */
 export function leaf(
@@ -110,12 +118,15 @@ export function leaf(
   length: number,
   paint: Paint = (position) => mix('#1f9a3c', '#8be04e', (position.y - base[1]) / length + 0.45),
 ): BufferGeometry {
-  const geometry = new SphereGeometry(1, 14, 10);
+  const geometry = new SphereGeometry(1, 24, 12);
   geometry.scale(length / 2, length * 0.07, length * 0.21);
   geometry.translate(length / 2, 0, 0);
   const position = geometry.getAttribute('position');
+  const veins: number[] = [];
   for (let index = 0; index < position.count; index++) {
     const along = position.getX(index) / length;
+    // Nervura clara no meio da folha.
+    veins.push(exp(-((position.getZ(index) / (length * 0.035)) ** 2)));
     // Curva para baixo na ponta e vinco no meio.
     const fold = Math.abs(position.getZ(index)) * 0.35;
     position.setY(index, position.getY(index) + fold - along * along * length * 0.18);
@@ -124,7 +135,11 @@ export function leaf(
   geometry.rotateZ(up);
   geometry.rotateY(around);
   geometry.translate(...base);
-  return finish(geometry, paint);
+  let vertex = 0;
+  return finish(geometry, (point, direction) => {
+    const color = typeof paint === 'string' ? new Color(paint) : paint(point, direction);
+    return color.lerp(VEIN, veins[vertex++] * 0.45);
+  });
 }
 
 /** Cone achatado apontando para `direction`: escamas, coroas e chapéus. */

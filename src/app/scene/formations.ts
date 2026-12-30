@@ -11,6 +11,11 @@ export interface Spot {
   room: Room;
 }
 
+interface Vector {
+  x: number;
+  y: number;
+}
+
 export interface Formation {
   count: number;
   /**
@@ -267,6 +272,238 @@ const solo: FormationFactory = (width, height, random) => {
   return still(spots);
 };
 
-export const FORMATIONS = { rows, curve, ring, parade, drift, scatter, solo };
+/** Menor distância entre duas frutas da lista. */
+const nearest = (points: Vector[]): number => {
+  let distance = Infinity;
+  points.forEach((a, index) => {
+    for (const b of points.slice(index + 1)) {
+      distance = Math.min(distance, Math.hypot(a.x - b.x, a.y - b.y));
+    }
+  });
+  return distance;
+};
+
+/**
+ * Frutas em fila seguindo um desenho fechado. `outline` dá o traço em qualquer escala,
+ * com o centro perto de (0, 0) e `y` para baixo; aqui ele é ajustado à tela.
+ */
+const figure =
+  (outline: (turn: number) => Vector, maxStretch: number, turnable = false): FormationFactory =>
+  (width, height, random) => {
+    const steps = 240;
+    const raw = Array.from({ length: steps }, (_, step) => outline((step / steps) * TURN));
+    const upright = turnable && height > width;
+    const points = upright ? raw.map(({ x, y }) => ({ x: y, y: x })) : raw;
+    const [xs, ys] = [points.map(({ x }) => x), points.map(({ y }) => y)];
+    const [left, top] = [Math.min(...xs), Math.min(...ys)];
+    const [spanX, spanY] = [Math.max(...xs) - left, Math.max(...ys) - top];
+
+    /** Traço ajustado à tela, com a distância percorrida até cada ponto. */
+    const fit = (size: number) => {
+      const scales = [(width - size * 1.24) / spanX, (height - size * 1.24) / spanY];
+      const limit = Math.min(...scales) * maxStretch;
+      const [scaleX, scaleY] = scales.map((scale) => Math.min(scale, limit));
+      const path = points.map(({ x, y }) => ({
+        x: width / 2 + (x - left - spanX / 2) * scaleX,
+        y: height / 2 + (y - top - spanY / 2) * scaleY,
+      }));
+      const lengths = [0];
+      path.forEach((point, index) => {
+        const next = path[(index + 1) % steps];
+        lengths.push(lengths[index] + Math.hypot(next.x - point.x, next.y - point.y));
+      });
+      return (position: number): Vector => {
+        const target = (position - Math.floor(position)) * lengths[steps];
+        let [low, high] = [0, steps];
+        while (high - low > 1) {
+          const middle = (low + high) >> 1;
+          if (lengths[middle] <= target) low = middle;
+          else high = middle;
+        }
+        const ratio = (target - lengths[low]) / (lengths[high] - lengths[low] || 1);
+        const [a, b] = [path[low], path[high % steps]];
+        return { x: a.x + (b.x - a.x) * ratio, y: a.y + (b.y - a.y) * ratio };
+      };
+    };
+
+    const unit = Math.min(width, height);
+    const wanted = random.int(7, 11);
+    let [count, size, at] = [3, unit * 0.12, fit(unit * 0.12)];
+    // Prefere muitas frutas, para o desenho aparecer; só depois, frutas maiores.
+    search: for (let tries = wanted; tries >= 5; tries--) {
+      for (let share = 0.24; share >= 0.15; share -= 0.01) {
+        const path = fit(unit * share);
+        let distance = Infinity;
+        for (let phase = 0; phase < 24; phase++) {
+          const line = Array.from({ length: tries }, (_, slot) =>
+            path((slot + phase / 24) / tries),
+          );
+          distance = Math.min(distance, nearest(line));
+        }
+        if (distance < unit * share * 1.2) continue;
+        [count, size, at] = [tries, unit * share, path];
+        break search;
+      }
+    }
+    const speed = (random.chance(0.5) ? 1 : -1) / random.range(110, 180);
+    const room = { x: size * 0.06, up: size * 0.06 };
+    return {
+      count,
+      spotAt: (slot, beat) => ({ ...at(slot / count + beat * speed), size, room }),
+    };
+  };
+
+const { cos, sin } = Math;
+/** Contorno a partir do raio em cada ângulo, começando no alto. */
+const petals = (radius: (turn: number) => number) => (turn: number) => ({
+  x: sin(turn) * radius(turn),
+  y: -cos(turn) * radius(turn),
+});
+
+const heart = figure(
+  (turn) => ({
+    x: 16 * sin(turn) ** 3,
+    y: -(13 * cos(turn) - 5 * cos(turn * 2) - 2 * cos(turn * 3) - cos(turn * 4)),
+  }),
+  1.45,
+);
+const infinity = figure((turn) => ({ x: 2 * sin(turn), y: sin(turn * 2) }), 1.8, true);
+const star = figure(
+  petals((turn) => 1 + 0.3 * cos(turn * 5)),
+  1.5,
+);
+const clover = figure(
+  petals((turn) => 1 + 0.32 * cos(turn * 4)),
+  1.6,
+);
+
+/** Duas rodas, uma dentro da outra, girando em sentidos opostos. */
+const carousel: FormationFactory = (width, height, random) => {
+  const size = Math.min(width, height) * random.range(0.155, 0.18);
+  const outerX = Math.min(width / 2 - size * 0.62, (height / 2) * random.range(1, 1.7));
+  const outerY = Math.min(height / 2 - size * 0.62, (width / 2) * random.range(1, 1.7));
+  const inner = Math.min(outerX, outerY) - size * 1.25;
+  const speed = (TURN / random.range(80, 150)) * (random.chance(0.5) ? 1 : -1);
+  const outerAt = (angle: number) => ({
+    x: width / 2 + cos(angle) * outerX,
+    y: height / 2 + sin(angle) * outerY,
+  });
+  const innerAt = (angle: number) => ({
+    x: width / 2 + cos(angle) * inner,
+    y: height / 2 + sin(angle) * inner,
+  });
+  const fits = (at: (angle: number) => Vector, count: number) =>
+    Array.from({ length: 24 }, (_, phase) =>
+      nearest(Array.from({ length: count }, (_, slot) => at(((slot + phase / 24) / count) * TURN))),
+    ).every((distance) => distance >= size * 1.18);
+  let outerCount = random.int(7, 9);
+  while (outerCount > 4 && !fits(outerAt, outerCount)) outerCount--;
+  let innerCount = random.int(3, 5);
+  while (innerCount > 2 && !fits(innerAt, innerCount)) innerCount--;
+
+  return {
+    count: outerCount + innerCount,
+    spotAt: (slot, beat) => {
+      const point =
+        slot < outerCount
+          ? outerAt((slot / outerCount) * TURN + beat * speed)
+          : innerAt(((slot - outerCount) / innerCount) * TURN - beat * speed);
+      return { ...point, size, room: { x: size * 0.06, up: size * 0.06 } };
+    },
+  };
+};
+
+/** Catavento: braços de duas frutas girando em volta de uma no centro. */
+const pinwheel: FormationFactory = (width, height, random) => {
+  const arms = random.int(3, 6);
+  const size = Math.min(width, height) * random.range(0.155, 0.175);
+  const stretch = random.range(1, 1.7);
+  const longest = 2 * 1.26 * size;
+  const scaleX = Math.min(stretch, (width / 2 - size * 0.6) / longest);
+  const scaleY = Math.min(stretch, (height / 2 - size * 0.6) / longest);
+  const speed = (TURN / random.range(80, 150)) * (random.chance(0.5) ? 1 : -1);
+  const bend = random.range(-0.35, 0.35);
+  return {
+    count: 1 + arms * 2,
+    spotAt: (slot, beat) => {
+      const room = { x: size * 0.06, up: size * 0.06 };
+      if (!slot) return { x: width / 2, y: height / 2, size, room };
+      const ring = slot > arms ? 2 : 1;
+      const angle = ((slot - 1) / arms) * TURN + (ring - 1) * bend + beat * speed;
+      return {
+        x: width / 2 + cos(angle) * ring * 1.26 * size * scaleX,
+        y: height / 2 + sin(angle) * ring * 1.26 * size * scaleY,
+        size,
+        room,
+      };
+    },
+  };
+};
+
+/** Pares de mãos dadas, um girando em volta do outro, como em uma valsa. */
+const waltz: FormationFactory = (width, height, random) => {
+  const portrait = height > width;
+  const [long, short] = [random.int(2, 4), random.int(1, 2)];
+  const [columns, rowCount] = portrait ? [short, long] : [long, short];
+  const [cellX, cellY] = [width / columns, height / rowCount];
+  const size = Math.min(cellX, cellY) * random.range(0.34, 0.4);
+  const turns = TURN / random.range(28, 44);
+  const checkered = random.chance(0.6);
+  return {
+    count: Math.min(MAX_ACTORS, columns * rowCount * 2),
+    spotAt: (slot, beat) => {
+      const pair = slot >> 1;
+      const [column, row] = [pair % columns, Math.floor(pair / columns)];
+      const direction = checkered && (column + row) % 2 ? -1 : 1;
+      const angle = direction * beat * turns + (slot % 2) * Math.PI + pair * 0.8;
+      return {
+        x: cellX * (column + 0.5) + cos(angle) * size * 0.6,
+        y: cellY * (row + 0.5) + sin(angle) * size * 0.6,
+        size,
+        room: { x: size * 0.05, up: size * 0.05 },
+      };
+    },
+  };
+};
+
+/** Pirâmide de circo: uma em cima, duas no meio, três embaixo. Às vezes, de ponta-cabeça. */
+const pyramid: FormationFactory = (width, height, random) => {
+  const levels = height > width * 1.3 ? 3 : random.int(3, 4);
+  const flipped = random.chance(0.3);
+  const rowHeight = height / levels;
+  const size = Math.min(rowHeight * 0.78, (width / levels) * 0.8);
+  const cell = Math.min(width / levels, size * random.range(1.3, 2.2));
+  const spots: Spot[] = [];
+  for (let row = 0; row < levels; row++) {
+    const members = flipped ? levels - row : row + 1;
+    for (let column = 0; column < members; column++) {
+      spots.push({
+        x: width / 2 + (column - (members - 1) / 2) * cell,
+        y: rowHeight * (row + 1) - size * EDGE,
+        size,
+        room: { x: (cell - size) / 2, up: rowHeight - size * EDGE * 2 },
+      });
+    }
+  }
+  return still(spots);
+};
+
+export const FORMATIONS = {
+  rows,
+  curve,
+  ring,
+  parade,
+  drift,
+  scatter,
+  solo,
+  heart,
+  infinity,
+  star,
+  clover,
+  carousel,
+  pinwheel,
+  waltz,
+  pyramid,
+};
 export type FormationKind = keyof typeof FORMATIONS;
 export const FORMATION_KINDS = Object.keys(FORMATIONS) as FormationKind[];
