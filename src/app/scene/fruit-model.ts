@@ -7,13 +7,16 @@ import {
   MeshStandardMaterial,
   Object3D,
   Texture,
+  Vector3,
   WebGLRenderer,
 } from 'three';
 import { accessoryGeometry } from './accessories';
 import { EXPRESSIONS, Expression, FACE_REACH, createFaceTexture } from './faces';
 import { FRUITS, Face, Fruit } from './fruits';
 import { frontRelief } from './geometry';
+import { growVertices, growthShadowMaterial, growthUniforms, grownPoint } from './growth';
 import { FruitLook } from './looks';
+import { bakeOcclusion } from './occlusion';
 import { FOLIAGE, PLAIN, skinMaterial } from './skin';
 
 const FACE_CELLS = 28;
@@ -43,9 +46,11 @@ function buildSpecies(fruit: Fruit): SpeciesParts {
   const depthAt = (x: number, y: number) =>
     frontRelief(body, { x, y, halfWidth: 4, halfHeight: 4 }, 2)(1, 1);
   const [clipX, clipY] = fruit.clip;
+  const detail = fruit.detail();
+  bakeOcclusion(detail ? [body, detail] : [body]);
   return {
     body,
-    detail: fruit.detail(),
+    detail,
     faces: fruit.faces.map((face) => faceGeometry(body, face)),
     clipDepth: depthAt(clipX, clipY),
     glasses: fruit.faces.map(({ x, y, scale }) => ({ x, y, scale, z: depthAt(x, y) })),
@@ -86,8 +91,6 @@ function faceGeometry(body: BufferGeometry, face: Face): BufferGeometry {
   return geometry;
 }
 
-const foliageMaterial = skinMaterial(FOLIAGE);
-
 /** Uma fruta pronta para dançar. `root` fica no chão; `pivot`, no centro dos giros. */
 export class FruitModel {
   readonly root = new Group();
@@ -96,17 +99,28 @@ export class FruitModel {
   private readonly texture: Texture;
   private readonly materials: Material[] = [];
 
-  constructor(look: FruitLook, renderer: WebGLRenderer) {
+  constructor(look: FruitLook, renderer: WebGLRenderer, clearcoat = false) {
     const fruit = FRUITS[look.species];
     const parts = speciesParts(look.species);
     this.root.add(this.pivot);
     this.pivot.position.y = 100;
 
-    const { hueShift: hue, brightness, dew } = look;
-    const body = this.add(parts.body, skinMaterial(fruit.skin, { hue, brightness, dew }), 0);
+    const { hueShift: hue, brightness, dew, growth } = look;
+    const shape = growthUniforms(growth);
+    const shadow = growthShadowMaterial(shape);
+    this.materials.push(shadow);
+    const body = this.add(
+      parts.body,
+      skinMaterial(fruit.skin, { hue, brightness, dew, clearcoat, growth }),
+      0,
+    );
     // Fruta que passa na frente de outra não pode atravessar a malha dela.
     body.onBeforeRender = () => renderer.clearDepth();
-    if (parts.detail) this.pivot.add(this.mesh(parts.detail, foliageMaterial, 1));
+    body.customDepthMaterial = shadow;
+    if (parts.detail) {
+      const detail = this.add(parts.detail, skinMaterial(FOLIAGE, { clearcoat, growth }), 1);
+      detail.customDepthMaterial = shadow;
+    }
 
     this.texture = createFaceTexture(look.face);
     const faceMaterial = new MeshStandardMaterial({
@@ -118,21 +132,23 @@ export class FruitModel {
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
-    for (const face of parts.faces) this.add(face, faceMaterial, 2);
+    faceMaterial.onBeforeCompile = (shader) => growVertices(shader, shape);
+    faceMaterial.customProgramCacheKey = () => 'face';
+    for (const face of parts.faces) this.add(face, faceMaterial, 2).castShadow = false;
 
     if (look.accessory) {
       const geometry = accessoryGeometry(look.accessory);
-      const material = skinMaterial(PLAIN, { hue: look.accessoryHue });
+      const material = skinMaterial(PLAIN, { hue: look.accessoryHue, clearcoat });
       if (look.accessory === 'glasses') {
         for (const { x, y, z, scale } of parts.glasses) {
           const glasses = this.add(geometry, material, 3);
-          glasses.position.set(x, y + 2 * scale, z);
+          glasses.position.copy(grownPoint(new Vector3(x, y + 2 * scale, z), growth));
           glasses.scale.setScalar(scale);
         }
       } else {
         const accessory = this.add(geometry, material, 3);
         const [x, y] = fruit.clip;
-        accessory.position.set(x, y, parts.clipDepth);
+        accessory.position.copy(grownPoint(new Vector3(x, y, parts.clipDepth), growth));
         accessory.rotation.set(-0.35, 0.35, -0.45);
       }
     }
@@ -160,6 +176,8 @@ export class FruitModel {
   private mesh(geometry: BufferGeometry, material: Material, order: number): Mesh {
     const mesh = new Mesh(geometry, material);
     mesh.renderOrder = order;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
     return mesh;
   }
 }

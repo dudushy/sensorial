@@ -2,6 +2,7 @@ import { Random } from '../show/random';
 import { ACCESSORIES, Accessory } from './accessories';
 import { FaceStyle, MOUTHS } from './faces';
 import { FRUITS } from './fruits';
+import { Growth, createGrowth } from './growth';
 
 /** Aparência única de uma fruta: espécie, cor, rosto, proporção e enfeite. */
 export interface FruitLook {
@@ -12,6 +13,7 @@ export interface FruitLook {
   dew: number;
   scale: number;
   stretch: number;
+  growth: Growth;
   face: FaceStyle;
   accessory: Accessory | null;
   accessoryHue: number;
@@ -22,11 +24,12 @@ export interface FruitLook {
 export function createLook(random: Random, species: number): FruitLook {
   return {
     species,
-    hueShift: random.pick(FRUITS[species].hues) + random.range(-7, 7),
+    hueShift: random.pick(FRUITS[species].hues) + random.range(-10, 10),
     brightness: random.range(0.92, 1),
     dew: random.chance(0.28) ? 1 : 0,
-    scale: random.range(0.88, 1),
-    stretch: random.range(-0.06, 0.06),
+    scale: random.range(0.84, 1),
+    stretch: random.range(-0.08, 0.08),
+    growth: createGrowth(random),
     face: {
       iris: `hsl(${random.range(0, 360)}, 75%, 42%)`,
       eyeScale: random.range(0.88, 1.15),

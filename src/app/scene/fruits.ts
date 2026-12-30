@@ -200,7 +200,8 @@ export const FRUITS: Fruit[] = [
         body: () => lifted(slab(halfRing(76, 0), 52, '#ff4a5f', 4)),
         detail: () =>
           join(
-            lifted(slab(halfRing(84, 74), 54, '#f2ffd9')),
+            // Um pouco abaixo da polpa e da casca: no mesmo plano, as três piscariam.
+            lifted(slab(halfRing(84, 74), 54, '#f2ffd9')).translate(0, -1.6, 0),
             lifted(
               slab(
                 halfRing(97, 82),

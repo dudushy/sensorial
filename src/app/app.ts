@@ -4,6 +4,7 @@ import {
   DestroyRef,
   ElementRef,
   afterNextRender,
+  effect,
   inject,
   signal,
   viewChild,
@@ -11,6 +12,8 @@ import {
 import { IconButtonComponent, IconComponent } from '@shyland-dev/ui';
 import { MusicPlayer } from './music/music-player';
 import { SceneRenderer } from './scene/scene-renderer';
+import { Settings } from './settings/settings';
+import { SettingsPanel } from './settings/settings-panel';
 import { Random } from './show/random';
 import { ShowClock, Timeline } from './show/timeline';
 
@@ -19,7 +22,7 @@ const HIDE_CONTROLS_AFTER_MILLISECONDS = 4000;
 const IGNORED_KEYS = ['Escape', 'Tab', 'Shift', 'Control', 'Alt', 'Meta'];
 
 @Component({
-  imports: [IconButtonComponent, IconComponent],
+  imports: [IconButtonComponent, IconComponent, SettingsPanel],
   selector: 'sf-root',
   styleUrl: './app.scss',
   templateUrl: './app.html',
@@ -36,10 +39,16 @@ const IGNORED_KEYS = ['Escape', 'Tab', 'Shift', 'Control', 'Alt', 'Meta'];
 })
 export class App {
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('scene');
+  private readonly settings = inject(Settings);
   private readonly random = new Random();
   private readonly clock = new ShowClock();
   private readonly timeline = new Timeline(this.random);
-  private readonly music = new MusicPlayer(this.clock, this.timeline, this.random);
+  private readonly music = new MusicPlayer(
+    this.clock,
+    this.timeline,
+    this.random,
+    () => this.scene?.movement ?? 0.4,
+  );
   private scene?: SceneRenderer;
   private hideTimer = 0;
   private wakeLock?: WakeLockSentinel;
@@ -48,6 +57,7 @@ export class App {
   protected readonly started = signal(false);
   protected readonly musicOn = signal(false);
   protected readonly controlsVisible = signal(true);
+  protected readonly settingsOpen = signal(false);
   protected readonly fullscreen = signal(false);
   protected readonly canFullscreen = document.fullscreenEnabled;
 
@@ -58,12 +68,21 @@ export class App {
         this.clock,
         this.timeline,
         this.random,
+        this.settings.current(),
+        () => this.settings.lowerAutomaticQuality(),
       );
       this.scene.start();
       this.music.prepare(() => {
         if (!this.started()) this.setMusic(true);
       });
       void this.keepScreenOn();
+    });
+
+    effect(() => {
+      const preset = this.settings.current();
+      this.clock.speed = preset.speed;
+      this.music.volume = preset.volume;
+      this.scene?.configure(preset);
     });
 
     inject(DestroyRef).onDestroy(() => {
@@ -80,8 +99,9 @@ export class App {
 
   protected wake(event: Event): void {
     this.showControls();
-    // Os botões têm a própria ação.
-    if (event.target instanceof Element && event.target.closest('button')) return;
+    // Os botões e os ajustes têm a própria ação.
+    if (event.target instanceof Element && event.target.closest('button, sf-settings-panel'))
+      return;
     if (this.started()) return;
     if (this.canFullscreen && !this.fullscreen()) void this.enterFullscreen();
     this.setMusic(true);
@@ -89,6 +109,11 @@ export class App {
 
   protected toggleMusic(): void {
     this.setMusic(!this.musicOn());
+  }
+
+  protected toggleSettings(open = !this.settingsOpen()): void {
+    this.settingsOpen.set(open);
+    this.showControls();
   }
 
   protected toggleFullscreen(): void {
@@ -103,7 +128,7 @@ export class App {
   protected showControls(): void {
     this.controlsVisible.set(true);
     clearTimeout(this.hideTimer);
-    if (!this.started()) return;
+    if (!this.started() || this.settingsOpen()) return;
     this.hideTimer = window.setTimeout(
       () => this.controlsVisible.set(false),
       HIDE_CONTROLS_AFTER_MILLISECONDS,

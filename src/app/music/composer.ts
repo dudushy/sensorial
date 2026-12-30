@@ -1,11 +1,12 @@
 import { Bag, Random } from '../show/random';
 import { BEATS_PER_BAR, Timeline } from '../show/timeline';
+import { GENRES, Genre } from './genres';
 
-export const LEADS = ['musicBox', 'flute', 'xylophone', 'kalimba', 'bells', 'ocarina'] as const;
-export const BACKINGS = ['marimba', 'harp', 'softPiano'] as const;
-type Lead = (typeof LEADS)[number];
-type Backing = (typeof BACKINGS)[number];
-export type Instrument = Lead | Backing | 'bass' | 'pad' | 'shaker' | 'woodblock';
+export type Lead =
+  'musicBox' | 'flute' | 'xylophone' | 'kalimba' | 'bells' | 'ocarina' | 'whistle' | 'accordion';
+export type Backing = 'marimba' | 'harp' | 'softPiano' | 'ukulele' | 'accordion';
+export type Percussion = 'shaker' | 'woodblock' | 'drum' | 'clap' | 'triangle';
+export type Instrument = Lead | Backing | Percussion | 'bass' | 'pad';
 
 export interface Note {
   instrument: Instrument;
@@ -24,7 +25,11 @@ const LEAD_VOLUME: Record<Lead, number> = {
   kalimba: 0.26,
   bells: 0.17,
   ocarina: 0.15,
+  whistle: 0.11,
+  accordion: 0.09,
 };
+/** O acordeão sustenta a nota: acompanha mais baixo que os outros. */
+const BACKING_VOLUME: Partial<Record<Backing, number>> = { accordion: 0.035 };
 
 const MAJOR = [0, 2, 4, 5, 7, 9, 11];
 /** Escala de cinco notas: qualquer combinação soa bem, e é a base de muita cantiga. */
@@ -54,72 +59,6 @@ const ENDINGS = [
   [3, 0, 4, 0],
 ];
 
-const RHYTHMS = [
-  [1, 1, 1, 1],
-  [1, 1, 0.5, 0.5, 1],
-  [1.5, 0.5, 1, 1],
-  [2, 1, 1],
-  [1, 1, 2],
-  [0.5, 0.5, 1, 0.5, 0.5, 1],
-  [2, 2],
-  [1.5, 0.5, 2],
-  [1, 0.5, 0.5, 1, 1],
-  [0.5, 0.5, 1, 2],
-  [1, 2, 1],
-  [3, 1],
-];
-
-/** Desenhos do acompanhamento: [batida, voz do acorde]. */
-const PATTERNS: [number, number][][] = [
-  // quebrado nas batidas fracas
-  [
-    [1, 0],
-    [1.5, 1],
-    [3, 0],
-    [3.5, 1],
-  ],
-  // sobe
-  [
-    [0, 0],
-    [1, 1],
-    [2, 2],
-    [3, 1],
-  ],
-  // caixinha de música
-  [
-    [0, 0],
-    [0.5, 1],
-    [1, 2],
-    [1.5, 1],
-    [2, 0],
-    [2.5, 1],
-    [3, 2],
-    [3.5, 1],
-  ],
-  // valsa preguiçosa
-  [
-    [1, 1],
-    [1, 2],
-    [3, 1],
-    [3, 2],
-  ],
-  // desce
-  [
-    [0.5, 2],
-    [1, 1],
-    [1.5, 0],
-    [2.5, 2],
-    [3, 1],
-    [3.5, 0],
-  ],
-  // bem espaçado
-  [
-    [0, 0],
-    [2, 2],
-    [3, 1],
-  ],
-];
-
 const FORMS = ['AABA', 'ABAB', 'AABB', 'ABAC', 'ABA', 'AABC'];
 
 interface Motif {
@@ -127,15 +66,18 @@ interface Motif {
   steps: number[];
 }
 
-/** Sonoridade de uma cena inteira. */
+/** Diferença entre a música e a tela que faz a música dar lugar a outra. */
+const MAX_MISMATCH = 0.3;
+/** Quanto a animação pode mudar de um compasso para o outro. */
+const MAX_CHANGE_PER_BAR = 0.15;
+
+/** Sonoridade de uma música inteira. */
 interface Style {
-  scene: number;
+  genre: Genre;
   leads: Bag<Lead>;
   backing: Backing;
-  /** Onde cai a segunda metade da batida: 0,5 é reto, 0,67 balança. */
   swing: number;
-  percussion: 'none' | 'shaker' | 'woodblock' | 'both';
-  padVolume: number;
+  patterns: Bag<Genre['patterns'][number]>;
 }
 
 interface Section {
@@ -145,9 +87,11 @@ interface Section {
 }
 
 interface Arrangement {
+  section: Section;
   lead: Lead | null;
+  pattern: Genre['patterns'][number];
   harmony: boolean;
-  percussion: boolean;
+  drums: boolean;
   sparkle: boolean;
 }
 
@@ -162,86 +106,115 @@ const pitchOf = (tonic: number, step: number): number =>
 const chordOf = (degree: number): number[] => [0, 2, 4].map((third) => MAJOR[(degree + third) % 7]);
 
 /**
- * Compositor sem fim: inventa uma música atrás da outra (motivo, harmonia, forma,
- * tom e instrumentos) e entrega compasso a compasso.
+ * Compositor sem fim: inventa uma música atrás da outra (estilo, motivo, harmonia,
+ * forma, tom e instrumentos) e entrega compasso a compasso. O movimento da tela escolhe
+ * o estilo e, a cada compasso, quantas camadas tocam.
  */
 export class Composer {
   private readonly progressions: Bag<number[]>;
   private readonly forms: Bag<string>;
   private style: Style;
   private tonic: number;
-  private bars: Note[][] = [];
-  private nextBeat = 0;
+  /** Partes da música atual que ainda não começaram. */
+  private parts: (() => Arrangement)[] = [];
+  private part?: Arrangement;
+  private bar = 0;
   private composedBeat = 0;
+  private scene = 0;
+  private intensity: number;
 
+  /** `movement` diz quanto a tela se mexe agora, de 0 (parada) a 1 (festa). */
   constructor(
     private readonly random: Random,
     private readonly timeline: Timeline,
+    private readonly movement: () => number = () => 0.4,
   ) {
     this.progressions = new Bag(random, PROGRESSIONS);
     this.forms = new Bag(random, FORMS);
     this.tonic = random.int(55, 66);
-    this.style = this.createStyle(0);
+    this.intensity = movement();
+    this.style = this.createStyle();
+  }
+
+  get genre(): string {
+    return this.style.genre.name;
   }
 
   /** Próximo compasso, com as notas em ordem de início. */
   nextBar(): { beat: number; notes: Note[] } {
-    if (!this.bars.length) this.composeSong();
-    const beat = this.nextBeat;
-    this.nextBeat += BEATS_PER_BAR;
-    return { beat, notes: this.bars.shift() ?? [] };
+    const change = this.movement() - this.intensity;
+    this.intensity += Math.max(-MAX_CHANGE_PER_BAR, Math.min(MAX_CHANGE_PER_BAR, change));
+
+    if (!this.part || this.bar >= this.part.section.chords.length) {
+      // Cada parte termina em repouso: bom momento para trocar de música sem corte.
+      const mismatch = Math.abs(this.movement() - this.style.genre.energy);
+      if (!this.parts.length || mismatch > MAX_MISMATCH) this.composeSong();
+      this.part = this.parts.shift()?.() as Arrangement;
+      this.bar = 0;
+    }
+    const beat = this.composedBeat;
+    const notes = this.arrangeBar(this.part, this.bar++, beat);
+    this.composedBeat += BEATS_PER_BAR;
+    return { beat, notes };
   }
 
-  private createStyle(scene: number): Style {
+  /** Sorteia entre os três estilos mais próximos do movimento, sem repetir o anterior. */
+  private createStyle(): Style {
     const { random } = this;
+    const movement = this.movement();
+    const distance = ({ energy }: Genre) => Math.abs(energy - movement);
+    const [first, second, third] = GENRES.filter((genre) => genre !== this.style?.genre).sort(
+      (a, b) => distance(a) - distance(b),
+    );
+    const near = [first, first, second, second, third].filter(
+      (genre) => genre === first || distance(genre) < MAX_MISMATCH,
+    );
+    const genre = random.pick(near);
     return {
-      scene,
-      leads: new Bag(random, random.shuffle(LEADS).slice(0, 3)),
-      backing: random.pick(BACKINGS),
-      swing: random.pick([0.5, 0.5, 0.6, 0.667]),
-      percussion: random.pick(['none', 'shaker', 'shaker', 'woodblock', 'both'] as const),
-      padVolume: random.range(0.02, 0.04),
+      genre,
+      leads: new Bag(random, random.shuffle(genre.leads).slice(0, 3)),
+      backing: random.pick(genre.backings),
+      swing: random.pick(genre.swing),
+      patterns: new Bag(random, genre.patterns),
     };
   }
 
   private composeSong(): void {
     const { random } = this;
-    const scene = this.timeline.sceneAt(this.composedBeat).index;
-    const newScene = scene !== this.style.scene;
-    if (newScene) this.style = this.createStyle(scene);
+    this.style = this.createStyle();
+    const { index } = this.timeline.sceneAt(this.composedBeat);
+    const newScene = index !== this.scene;
+    this.scene = index;
     // Muda para um tom vizinho, sempre na região confortável.
     const shift = random.pick(newScene ? [-3, 3, 4, -4, 5] : [0, 2, -2, 5, -5]);
     this.tonic = 55 + ((((this.tonic + shift - 55) % 12) + 12) % 12);
 
-    const sections = new Map<string, Section>();
-    const patterns = new Bag(random, PATTERNS);
-    const pattern = patterns.draw();
-    const otherPattern = patterns.draw();
-
+    const { style } = this;
+    const pattern = style.patterns.draw();
+    const otherPattern = style.patterns.draw();
     // Introdução só com o acompanhamento: emenda uma música na outra.
     const intro = { chords: random.pick(PROGRESSIONS), melody: [] };
-    const quiet = { lead: null, harmony: false, percussion: false, sparkle: false };
-    this.arrange(intro, pattern, quiet);
+    const quiet = { lead: null, harmony: false, sparkle: false };
+    // A percussão já entra na introdução das animadas, para a energia não cair.
+    const drums = style.genre.energy > 0.55;
+    this.parts = [() => ({ section: intro, pattern, drums, ...quiet })];
 
-    const seen = new Set<string>();
+    const sections = new Map<string, Section>();
     for (const letter of this.forms.draw()) {
-      let section = sections.get(letter);
-      if (!section) {
-        section = this.composeSection(letter === 'A' ? 0 : 1);
+      this.parts.push(() => {
+        const known = sections.get(letter);
+        const section = known ?? this.composeSection(letter === 'A' ? 0 : 1);
+        const first = !sections.size;
         sections.set(letter, section);
-      }
-      const repeated = seen.has(letter);
-      seen.add(letter);
-      this.arrange(
-        repeated ? this.ornament(section) : section,
-        letter === 'A' ? pattern : otherPattern,
-        {
-          lead: this.style.leads.draw(),
-          harmony: repeated && random.chance(0.6),
-          percussion: seen.size > 1 || repeated,
+        return {
+          section: known ? this.ornament(section) : section,
+          pattern: letter === 'A' ? pattern : otherPattern,
+          lead: style.leads.draw(),
+          harmony: !!known && random.chance(0.6),
+          drums: drums || !first,
           sparkle: random.chance(0.35),
-        },
-      );
+        };
+      });
     }
   }
 
@@ -269,7 +242,7 @@ export class Composer {
   }
 
   private createMotif(): Motif {
-    const rhythm = this.random.pick(RHYTHMS);
+    const rhythm = this.random.pick(this.style.genre.rhythms);
     return { rhythm, steps: rhythm.map(() => this.random.pick([-2, -1, -1, 0, 1, 1, 2])) };
   }
 
@@ -313,64 +286,63 @@ export class Composer {
     };
   }
 
-  private arrange(section: Section, pattern: [number, number][], options: Arrangement): void {
-    const { style, tonic, random } = this;
-    const { lead } = options;
+  private arrangeBar(part: Arrangement, bar: number, start: number): Note[] {
+    const { style, tonic, random, intensity } = this;
+    const { genre, backing } = style;
+    const { section, lead } = part;
+    const notes: Note[] = [];
     const swing = (beat: number) => {
       const whole = Math.floor(beat);
       return beat - whole === 0.5 ? whole + style.swing : beat;
     };
+    const add = (
+      instrument: Instrument,
+      offset: number,
+      beats: number,
+      midi: number,
+      volume: number,
+    ) => {
+      const beat = start + swing(offset);
+      notes.push({ instrument, beat, beats, frequency: frequencyOf(midi), volume });
+    };
 
-    section.chords.forEach((degree, bar) => {
-      const start = this.composedBeat;
-      const notes: Note[] = [];
-      const add = (
-        instrument: Instrument,
-        offset: number,
-        beats: number,
-        midi: number,
-        volume: number,
-      ) => {
-        const beat = start + swing(offset);
-        notes.push({ instrument, beat, beats, frequency: frequencyOf(midi), volume });
-      };
-      const [root, third, fifth] = chordOf(degree).map((semitones) => tonic + semitones);
-      const voices = [root, third, fifth].map((midi) => within(midi, 57)).sort((a, b) => a - b);
+    const chord = chordOf(section.chords[bar]).map((semitones) => tonic + semitones);
+    const voices = chord.map((midi) => within(midi, 57)).sort((a, b) => a - b);
 
-      add('bass', 0, 2, within(root, 43), 0.27);
-      if (random.chance(0.75)) add('bass', 2, 1.5, within(random.pick([root, fifth]), 43), 0.2);
-      for (const voice of voices) add('pad', 0, BEATS_PER_BAR, voice, style.padVolume);
-      for (const [offset, voice] of pattern) {
-        const volume = 0.11 * random.range(0.8, 1.1);
-        add(style.backing, offset, 0.5, voices[voice], volume);
-      }
-      if (options.sparkle && bar % 2 === 1) {
-        voices.forEach((voice, index) => add('bells', 2 + index * 0.5, 0.5, voice + 24, 0.03));
-      }
-      if (options.percussion && style.percussion !== 'none') {
-        if (style.percussion !== 'woodblock') {
-          for (let beat = 0; beat < BEATS_PER_BAR; beat++) {
-            add('shaker', beat + 0.5, 0.1, 69, beat % 2 ? 0.022 : 0.014);
-          }
-        }
-        if (style.percussion !== 'shaker') {
-          add('woodblock', 1, 0.1, 79, 0.05);
-          add('woodblock', 3, 0.1, 76, 0.05);
-        }
-      }
-      if (lead) {
-        const barStart = bar * BEATS_PER_BAR;
-        for (const { beat, beats, step } of section.melody) {
-          if (step === null || beat < barStart || beat >= barStart + BEATS_PER_BAR) continue;
-          const volume = LEAD_VOLUME[lead] * random.range(0.9, 1);
-          add(lead, beat - barStart, beats, pitchOf(tonic, step), volume);
-          if (options.harmony && beats >= 1) {
-            add(lead, beat - barStart, beats, pitchOf(tonic, step - 2), volume * 0.4);
-          }
+    for (const [beat, beats, voice, from = 0] of genre.bass) {
+      if (intensity < from) continue;
+      add('bass', beat, beats, within(chord[voice], 43), beat ? 0.2 : 0.26);
+    }
+    for (const voice of voices) add('pad', 0, BEATS_PER_BAR, voice, genre.pad);
+    const strum = BACKING_VOLUME[backing] ?? 0.1;
+    for (const [beat, voice, from = 0] of part.pattern) {
+      if (intensity >= from) add(backing, beat, 0.4, voices[voice], strum * random.range(0.8, 1.1));
+    }
+    if (part.sparkle && bar % 2 === 1) {
+      voices.forEach((voice, index) => add('bells', 2 + index * 0.5, 0.5, voice + 24, 0.03));
+    }
+    if (part.drums) {
+      for (const [instrument, beats, midi, volume, from] of genre.drums) {
+        // Cada camada entra e sai aos poucos, conforme o movimento.
+        const presence = Math.min(1, (intensity - from) / 0.15);
+        if (presence <= 0) continue;
+        for (const beat of beats) {
+          const accent = Number.isInteger(beat) ? 1 : 0.75;
+          add(instrument, beat, 0.1, midi, volume * accent * presence * random.range(0.85, 1));
         }
       }
-      this.bars.push(notes.sort((a, b) => a.beat - b.beat));
-      this.composedBeat += BEATS_PER_BAR;
-    });
+    }
+    if (lead) {
+      const barStart = bar * BEATS_PER_BAR;
+      for (const { beat, beats, step } of section.melody) {
+        if (step === null || beat < barStart || beat >= barStart + BEATS_PER_BAR) continue;
+        const volume = LEAD_VOLUME[lead] * random.range(0.9, 1);
+        add(lead, beat - barStart, beats, pitchOf(tonic, step), volume);
+        if (part.harmony && beats >= 1) {
+          add(lead, beat - barStart, beats, pitchOf(tonic, step - 2), volume * 0.4);
+        }
+      }
+    }
+    return notes.sort((a, b) => a.beat - b.beat);
   }
 }

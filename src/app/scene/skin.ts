@@ -1,4 +1,5 @@
-import { Color, MeshStandardMaterial } from 'three';
+import { Color, MeshPhysicalMaterial, MeshStandardMaterial } from 'three';
+import { Growth, blushColor, growVertices, growthUniforms } from './growth';
 
 /** Pintinhas espalhadas: `cell` é a distância média entre elas, nas unidades da fruta. */
 interface Spots {
@@ -43,7 +44,10 @@ uniform mat3 normalMatrix;
 uniform float uHue, uFuzz, uDew;
 uniform vec2 uMottle, uStreaks, uNet;
 uniform vec3 uSpots, uPores, uFlesh;
-uniform vec3 uSpotColor, uStreakColor, uNetColor;
+uniform vec3 uSpotColor, uStreakColor, uNetColor, uBlushColor;
+/** Deslocamento do desenho e força das marquinhas. */
+uniform vec2 uVary;
+uniform vec4 uBlush;
 
 float skinHash(vec3 p) {
   p = fract(p * 0.1031);
@@ -90,15 +94,16 @@ float skinGloss = 0.0;
 
 vec3 skinColor(vec3 color) {
   vec3 p = vSkin;
+  vec3 s = p + uVary.x;
   float peel = 1.0 - smoothstep(uFlesh.x - 0.8, uFlesh.x + 0.2, p.z);
 
   if (uMottle.y > 0.0) {
-    float n = skinNoise(p / uMottle.x) * 0.65 + skinNoise(p / uMottle.x * 2.3 + 9.0) * 0.35;
+    float n = skinNoise(s / uMottle.x) * 0.65 + skinNoise(s / uMottle.x * 2.3 + 9.0) * 0.35;
     color *= 1.0 + (n - 0.5) * 2.0 * uMottle.y;
   }
   if (uStreaks.y > 0.0) {
     vec2 side = p.xz / (length(p.xz) + 4.0);
-    float n = skinNoise(vec3(side * uStreaks.x, p.y * 0.012 + 3.0));
+    float n = skinNoise(vec3(side * uStreaks.x, p.y * 0.012 + uVary.x));
     color = mix(color, uStreakColor, smoothstep(0.52, 0.8, n) * uStreaks.y * peel);
   }
   if (uFlesh.z > 0.0) {
@@ -107,24 +112,36 @@ vec3 skinColor(vec3 color) {
     color *= 1.0 + (n - 0.5) * 2.0 * uFlesh.z * (1.0 - peel);
   }
   if (uNet.y > 0.0) {
-    float a = abs(skinNoise(p / uNet.x) - 0.5);
-    float b = abs(skinNoise(p / uNet.x * 1.4 + 17.0) - 0.5);
+    float a = abs(skinNoise(s / uNet.x) - 0.5);
+    float b = abs(skinNoise(s / uNet.x * 1.4 + 17.0) - 0.5);
     float line = 1.0 - smoothstep(0.02, 0.085, min(a, b));
     color = mix(color, uNetColor, line * uNet.y * skinFade(uNet.x * 0.2));
   }
   if (uSpots.z > 0.0) {
-    float mask = skinDot(p, uSpots.x, uSpots.y, 0.75).w;
+    float mask = skinDot(s, uSpots.x, uSpots.y, 0.75).w;
     color = mix(color, uSpotColor, mask * uSpots.z * peel * skinFade(uSpots.y));
   }
   if (uPores.z > 0.0) {
-    vec4 pore = skinDot(p, uPores.x, uPores.y, 1.0);
+    vec4 pore = skinDot(s, uPores.x, uPores.y, 1.0);
     float strength = pore.w * uPores.z * peel * skinFade(uPores.y);
     skinRelief -= pore.xyz * strength;
     color *= 1.0 - 0.16 * strength;
   }
+  if (uBlush.w > 0.0) {
+    // Lado que pegou mais sol, com a borda irregular.
+    float side = dot(normalize(p + 0.001), normalize(uBlush.xyz));
+    side += (skinNoise(s / 30.0) - 0.5) * 0.5;
+    color = mix(color, uBlushColor, smoothstep(0.1, 1.1, side) * uBlush.w * peel);
+  }
+  if (uVary.y > 0.0) {
+    // Marquinhas de casca: poucas, tortas e de contorno macio.
+    vec3 bent = s + (vec3(skinNoise(s / 6.0), skinNoise(s / 6.0 + 31.0), 0.5) - 0.5) * 9.0;
+    float mark = skinDot(bent, 38.0, 6.5, 0.4).w;
+    color = mix(color, color * vec3(0.62, 0.46, 0.34), mark * uVary.y * peel);
+  }
   if (uDew > 0.0) {
     // Gotinhas de orvalho: lentes lisas que clareiam embaixo.
-    vec4 drop = skinDot(p + 40.0, 21.0, 5.5, 0.5);
+    vec4 drop = skinDot(s + 40.0, 21.0, 5.5, 0.5);
     float mask = smoothstep(0.0, 0.5, drop.w) * uDew * peel * skinFade(5.0);
     skinRelief += drop.xyz * mask * 0.85;
     skinGloss = mask;
@@ -138,32 +155,59 @@ vec3 skinColor(vec3 color) {
 }
 `;
 
+interface SkinOptions {
+  /** Giro de matiz, em graus. */
+  hue?: number;
+  brightness?: number;
+  dew?: number;
+  /** Verniz com reflexos nítidos do estúdio. */
+  clearcoat?: boolean;
+  growth?: Growth;
+}
+
 /**
  * Material com a cor dos vértices, a textura da casca e giro de matiz por fruta.
  * Todas as peças usam o mesmo programa: trocar de fruta não compila shader.
  */
 export function skinMaterial(
   skin: Skin,
-  { hue = 0, brightness = 1, dew = 0 } = {},
+  { hue = 0, brightness = 1, dew = 0, clearcoat = false, growth }: SkinOptions = {},
 ): MeshStandardMaterial {
-  const material = new MeshStandardMaterial({
+  const base = {
     vertexColors: true,
     roughness: skin.roughness,
     metalness: 0,
     // Na fila de transparentes, cada fruta é desenhada inteira antes da próxima.
     transparent: true,
-  });
+  };
+  const material = clearcoat
+    ? new MeshPhysicalMaterial({
+        ...base,
+        // Casca aveludada quase não tem verniz; nunca zero, para o programa ser o mesmo.
+        clearcoat: skin.fuzz ? 0.03 : Math.max(0.06, 0.95 - skin.roughness * 1.5),
+        clearcoatRoughness: 0.1,
+      })
+    : new MeshStandardMaterial(base);
   material.color.setScalar(brightness);
 
   const { mottle, spots, pores, streaks, net, fuzz = 0, flesh } = skin;
+  const strength = growth?.patternStrength ?? 1;
+  const shape = growthUniforms(growth);
   const uniforms = {
+    uVary: { value: [growth?.patternOffset ?? 0, growth?.blemishes ?? 0] },
+    uBlush: { value: [...(growth?.blush ?? [0, 1, 0]), growth?.blushStrength ?? 0] },
+    uBlushColor: { value: blushColor(growth) },
     uHue: { value: (hue * Math.PI) / 180 },
     uFuzz: { value: fuzz },
     uDew: { value: dew },
-    uMottle: { value: [mottle?.scale ?? 1, mottle?.strength ?? 0] },
-    uStreaks: { value: [streaks?.frequency ?? 1, streaks?.strength ?? 0] },
-    uNet: { value: [net?.scale ?? 1, net?.strength ?? 0] },
-    uSpots: { value: [spots?.cell ?? 1, spots?.radius ?? 1, spots?.strength ?? 0] },
+    uMottle: { value: [mottle?.scale ?? 1, (mottle?.strength ?? 0) * strength] },
+    uStreaks: {
+      value: [streaks?.frequency ?? 1, Math.min(1, (streaks?.strength ?? 0) * strength)],
+    },
+    uNet: { value: [net?.scale ?? 1, Math.min(1, (net?.strength ?? 0) * strength)] },
+    uSpots: {
+      value: [spots?.cell ?? 1, spots?.radius ?? 1, Math.min(1, (spots?.strength ?? 0) * strength)],
+    },
     uPores: { value: [pores?.cell ?? 1, pores?.radius ?? 1, pores?.depth ?? 0] },
     uFlesh: { value: [flesh?.front ?? 1e4, flesh?.frequency ?? 1, flesh?.strength ?? 0] },
     uSpotColor: { value: new Color(spots?.color) },
@@ -172,6 +216,7 @@ export function skinMaterial(
   };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
+    growVertices(shader, shape);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX}`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkin = position;');

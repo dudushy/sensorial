@@ -3,8 +3,10 @@ import { provideShyIcons, provideShyTheme } from '@shyland-dev/ui';
 import {
   iconFullscreen,
   iconFullscreenExit,
+  iconSliders,
   iconVolumeMute,
   iconVolumeUp,
+  iconXLg,
 } from '@shyland-dev/ui/icons';
 
 export const appConfig: ApplicationConfig = {
@@ -12,6 +14,13 @@ export const appConfig: ApplicationConfig = {
     provideBrowserGlobalErrorListeners(),
     // Só escuro: o fundo preto faz parte da proposta do site.
     provideShyTheme({ defaultMode: 'dark', storageKey: 'sensorial-fruits-theme' }),
-    provideShyIcons(iconFullscreen, iconFullscreenExit, iconVolumeMute, iconVolumeUp),
+    provideShyIcons(
+      iconFullscreen,
+      iconFullscreenExit,
+      iconSliders,
+      iconVolumeMute,
+      iconVolumeUp,
+      iconXLg,
+    ),
   ],
 };

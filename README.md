@@ -1,6 +1,6 @@
 # Sensorial Fruits
 
-Um show sem fim de frutas 3D com rosto feliz, que dançam e dão cambalhotas de 360° em câmera lenta em um fundo preto, com música infantil calma. Feito para abrir na TV ou no celular, em tela cheia, e deixar tocando.
+Um show sem fim de frutas 3D com rosto feliz, que dançam e dão cambalhotas de 360° em câmera lenta em um fundo preto, com música infantil que acompanha o movimento. Feito para abrir na TV ou no celular, em tela cheia, e deixar tocando.
 
 **No ar:** https://sensorial.dudushy.dev
 
@@ -18,11 +18,25 @@ Tudo é sorteado e desenhado na hora; não há vídeo, imagem nem arquivo de áu
 - **Frutas** (`fruits.ts`, `faces.ts` e `looks.ts`): 20 espécies em 3D, modeladas em código e desenhadas com WebGL ([three.js](https://threejs.org)), com cor, proporção, rosto e enfeite sorteados. Toda fruta que sai da tela volta como outra.
 - **Textura** (`skin.ts`): poros, pintas, riscos, manchas, penugem, rede do melão e gotas de orvalho, calculados no shader com parâmetros por espécie.
 - **Objetos em volta** (`ambience.ts` e `toys.ts`): 19 tipos, como folhas, bolhas, confete, pétalas, balões, borboletas e luzes, caindo, subindo e voando atrás e na frente das frutas. O clima muda a cada 1 ou 2 minutos, sem corte.
-- **Música** (`src/app/music`): `composer.ts` inventa melodia, harmonia, forma, tom e instrumentos; `synth.ts` toca com Web Audio.
-- **Aparelho lento:** se os quadros demoram, a resolução cai sozinha para manter o movimento fluido.
+- **Irregularidades** (`growth.ts`): cada fruta cresce um pouco torta, com calombos, marquinhas e um lado mais corado pelo sol. Os objetos em volta também variam de forma e de tom.
+- **Palco** (`stage-lights.ts`): holofotes coloridos acendem e apagam devagar em partes da tela, com facho, clarão e reflexos de lente. Atrás há uma parede preta laqueada, que só aparece onde há luz e recebe as sombras e os reflexos das frutas.
+- **Imagem** (`pipeline.ts` e `occlusion.ts`): cena em HDR de 16 bits com bloom, convertida para as cores da tela no final (não é saída HDR para o monitor). A oclusão ambiente é calculada uma vez por espécie e guardada nas cores dos vértices, então não pesa nos quadros.
+- **Música** (`src/app/music`): `composer.ts` inventa melodia, harmonia, forma, tom e instrumentos; `synth.ts` toca com Web Audio. São 9 estilos (`genres.ts`), da canção de ninar ao samba e à festa. A coreografia mede quanto as frutas se mexem: o compositor escolhe o estilo por essa medida e, a cada compasso, põe ou tira percussão e acompanhamento.
+- **Ajustes** (`src/app/settings`): ver abaixo.
+- **Aparelho lento:** se os quadros demoram, a resolução cai sozinha; se não bastar e os gráficos estiverem no automático, o nível também desce.
 - **Acessibilidade:** com "reduzir movimento" ligado no aparelho, as frutas não giram e quase não saem do lugar.
 
-Para criar uma fruta, acrescente um item em `FRUITS`, dentro de uma esfera de raio 100. Para criar um objeto, acrescente um item em `TOY_CATALOG`. Para criar um passo, acrescente uma função em `MOVES` que comece e termine com a fruta em pé e parada.
+### Ajustes
+
+O botão de controles abre gráficos, volume, velocidade e densidade de elementos. Tudo começa no automático, que escolhe pela placa de vídeo, memória, núcleos, tela e tipo de aparelho (`graphics.ts`). O que a pessoa mudar fica guardado no navegador.
+
+| Gráficos | Bloom e HDR | Sombras | Verniz | Reflexos | Holofotes |
+| -------- | ----------- | ------- | ------ | -------- | --------- |
+| Baixo    | não         | não     | não    | não      | 1         |
+| Médio    | sim         | sim     | sim    | não      | 2         |
+| Alto     | sim         | sim     | sim    | sim      | 3         |
+
+Para criar uma fruta, acrescente um item em `FRUITS`, dentro de uma esfera de raio 100. Para criar um objeto, acrescente um item em `TOY_CATALOG`. Para criar um passo, acrescente uma função em `MOVES` que comece e termine com a fruta em pé e parada, e diga em `MOVE_ENERGY` quanto ele agita a tela. Para criar um estilo de música, acrescente um item em `GENRES`.
 
 ## Desenvolvimento
 

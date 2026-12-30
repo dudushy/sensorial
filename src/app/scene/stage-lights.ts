@@ -1,0 +1,374 @@
+import {
+  AdditiveBlending,
+  Color,
+  Group,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshLambertMaterial,
+  PerspectiveCamera,
+  PlaneGeometry,
+  Scene,
+  ShaderChunk,
+  ShaderMaterial,
+  SpotLight,
+  Texture,
+  Vector2,
+} from 'three';
+import { Random } from '../show/random';
+import { smooth } from './moves';
+
+/** Acende e apaga devagar: nada de piscar na frente de criança. */
+const FADE_SECONDS = 3;
+const ON_SECONDS = [14, 30] as const;
+const OFF_SECONDS = [3, 12] as const;
+const INTENSITY = 3.6;
+/** Distância da parede do fundo, em menores lados da tela. */
+const WALL_DISTANCE = 0.42;
+/** Reflexos da lente entre a lâmpada e o lado oposto da tela: posição, raio e força. */
+const GHOSTS = [
+  [0.38, 0.035, 0.5],
+  [0.62, 0.07, 0.3],
+  [1.12, 0.045, 0.45],
+  [1.38, 0.12, 0.22],
+  [1.7, 0.06, 0.35],
+] as const;
+
+interface Lamp {
+  light: SpotLight;
+  beam: Mesh<PlaneGeometry, ShaderMaterial>;
+  color: Color;
+  /** Posições de 0 a 1 na tela. */
+  from: number;
+  x: number;
+  y: number;
+  /** Raio da área iluminada, em menores lados da tela. */
+  radius: number;
+  drift: number;
+  onAt: number;
+  offAt: number;
+}
+
+const beamMaterial = () =>
+  new ShaderMaterial({
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    uniforms: {
+      uFrom: { value: new Vector2() },
+      uTo: { value: new Vector2() },
+      uWidth: { value: new Vector2() },
+      uColor: { value: new Color() },
+      uDepth: { value: 0 },
+    },
+    vertexShader: `
+      uniform vec2 uFrom, uTo, uWidth;
+      uniform float uDepth;
+      varying vec2 vAt;
+      void main() {
+        vAt = vec2(position.x * 2.0, position.y + 0.5);
+        vec2 along = uTo - uFrom;
+        vec2 side = normalize(vec2(-along.y, along.x));
+        vec2 at = uFrom + along * vAt.y + side * vAt.x * mix(uWidth.x, uWidth.y, vAt.y);
+        gl_Position = projectionMatrix * viewMatrix * vec4(at, uDepth, 1.0);
+      }`,
+    fragmentShader: `
+      uniform vec3 uColor;
+      varying vec2 vAt;
+      void main() {
+        float edge = 1.0 - vAt.x * vAt.x;
+        float fade = pow(1.0 - vAt.y, 1.6) * smoothstep(0.0, 0.04, vAt.y);
+        gl_FragColor = vec4(uColor, edge * edge * fade * 0.2);
+        #include <colorspace_fragment>
+      }`,
+  });
+
+/** Brilhos da lente: `core` é o clarão da lâmpada; sem ele, um disco com borda suave. */
+const lensMaterial = (core: boolean) =>
+  new ShaderMaterial({
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    vertexShader: `
+      varying vec2 vAt;
+      varying vec3 vTint;
+      void main() {
+        vAt = position.xy;
+        vTint = instanceColor;
+        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: core
+      ? `
+      varying vec2 vAt;
+      varying vec3 vTint;
+      void main() {
+        float d = length(vAt);
+        float halo = exp(-d * d * 14.0) * 0.9 + exp(-d * 5.0) * 0.35;
+        float streak = exp(-abs(vAt.y) * 60.0) * exp(-abs(vAt.x) * 3.5) * 0.6;
+        float rays = pow(abs(cos(atan(vAt.y, vAt.x) * 4.0)), 24.0) * exp(-d * 7.0) * 0.5;
+        gl_FragColor = vec4(vTint * (halo + streak + rays) * smoothstep(1.0, 0.7, d), 1.0);
+        #include <colorspace_fragment>
+      }`
+      : `
+      varying vec2 vAt;
+      varying vec3 vTint;
+      void main() {
+        float d = length(vAt);
+        float disc = smoothstep(1.0, 0.86, d) * (0.25 + 0.75 * smoothstep(0.2, 0.95, d));
+        gl_FragColor = vec4(vTint * disc, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  });
+
+/**
+ * Palco: holofotes que acendem em partes da tela e uma parede preta laqueada, que só
+ * aparece onde há luz. É nela que caem as sombras e os reflexos das frutas.
+ */
+export class StageLights {
+  /** Fachos e parede ficam atrás das frutas; os brilhos da lente, na frente de tudo. */
+  readonly back = new Group();
+  readonly lens = new Group();
+  readonly wall: Mesh<PlaneGeometry, MeshLambertMaterial>;
+  private readonly lamps: Lamp[];
+  private readonly flares: InstancedMesh;
+  private readonly ghosts: InstancedMesh;
+  private readonly plane = new PlaneGeometry(1, 1);
+  private readonly quad = new PlaneGeometry(2, 2);
+  private readonly wallUniforms = {
+    uReflection: { value: null as Texture | null },
+    uReflectivity: { value: 0 },
+    uScreen: { value: new Vector2(1, 1) },
+  };
+  private readonly matrix = new Matrix4();
+  private readonly tint = new Color();
+  private brightest = 0;
+
+  constructor(
+    private readonly scene: Scene,
+    private readonly random: Random,
+    count: number,
+    shadowSize: number,
+  ) {
+    this.back.renderOrder = -2;
+    this.lens.renderOrder = 2000;
+
+    this.wall = new Mesh(this.plane, this.wallMaterial());
+    this.wall.receiveShadow = true;
+    this.wall.frustumCulled = false;
+    this.back.add(this.wall);
+
+    this.lamps = Array.from({ length: count }, (_, index) => {
+      const light = new SpotLight('#ffffff', 0, 0, 0.3, 0.75, 0);
+      light.castShadow = shadowSize > 0;
+      light.shadow.mapSize.setScalar(shadowSize || 1);
+      light.shadow.radius = 6;
+      light.shadow.intensity = 0.72;
+      light.shadow.bias = -0.0008;
+      light.shadow.normalBias = 1.5;
+      const beam = new Mesh(this.plane, beamMaterial());
+      beam.frustumCulled = false;
+      this.back.add(beam);
+      scene.add(light, light.target);
+      const lamp = { light, beam, color: new Color() } as Lamp;
+      // A primeira acende logo no começo; as outras, aos poucos.
+      this.aim(lamp, index * 9 + 1);
+      return lamp;
+    });
+
+    this.flares = new InstancedMesh(this.quad, lensMaterial(true), count);
+    this.ghosts = new InstancedMesh(this.quad, lensMaterial(false), count * GHOSTS.length);
+    for (const mesh of [this.flares, this.ghosts]) {
+      mesh.frustumCulled = false;
+      mesh.setColorAt(0, this.tint);
+      this.lens.add(mesh);
+    }
+    scene.add(this.back, this.lens);
+  }
+
+  /** Luz geral do palco: baixa um pouco quando um holofote acende. */
+  get houseLight(): number {
+    return 1 - 0.28 * this.brightest;
+  }
+
+  update(seconds: number, width: number, height: number, calm: boolean): void {
+    const unit = Math.min(width, height);
+    this.brightest = 0;
+    this.lamps.forEach((lamp, index) => {
+      if (seconds > lamp.offAt + FADE_SECONDS) {
+        this.aim(lamp, seconds + this.random.range(...OFF_SECONDS));
+      }
+      const power =
+        smooth((seconds - lamp.onAt) / FADE_SECONDS) *
+        (1 - smooth((seconds - lamp.offAt) / FADE_SECONDS));
+      this.brightest = Math.max(this.brightest, power);
+      this.placeLamp(lamp, power, seconds, width, height, calm);
+      this.placeLens(lamp, index, power, unit, width, height);
+    });
+    for (const mesh of [this.flares, this.ghosts]) {
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  resize(width: number, height: number, cameraDistance: number, pixels: Vector2): void {
+    const unit = Math.min(width, height);
+    const depth = unit * WALL_DISTANCE;
+    const scale = ((cameraDistance + depth) / cameraDistance) * 1.05;
+    this.wall.position.z = -depth;
+    this.wall.scale.set(width * scale, height * scale, 1);
+    this.wallUniforms.uScreen.value.copy(pixels);
+    for (const { light } of this.lamps) {
+      light.shadow.camera.near = unit * 0.3;
+      light.shadow.camera.far = unit * 6;
+      light.shadow.camera.updateProjectionMatrix();
+    }
+  }
+
+  reflect(texture: Texture | null): void {
+    this.wallUniforms.uReflection.value = texture;
+    this.wallUniforms.uReflectivity.value = texture ? 0.42 : 0;
+  }
+
+  /** Posiciona a câmera que vê o palco pelo outro lado do espelho da parede. */
+  mirror(camera: PerspectiveCamera, mirrored: PerspectiveCamera): void {
+    mirrored.copy(camera, false);
+    mirrored.position.z = 2 * this.wall.position.z - camera.position.z;
+    mirrored.rotation.set(0, Math.PI, 0);
+    mirrored.updateMatrixWorld();
+  }
+
+  dispose(): void {
+    this.back.removeFromParent();
+    this.lens.removeFromParent();
+    this.plane.dispose();
+    this.quad.dispose();
+    this.wall.material.dispose();
+    for (const { light, beam } of this.lamps) {
+      this.scene.remove(light, light.target);
+      light.dispose();
+      beam.material.dispose();
+    }
+    for (const mesh of [this.flares, this.ghosts]) {
+      (mesh.material as ShaderMaterial).dispose();
+      mesh.dispose();
+    }
+  }
+
+  private aim(lamp: Lamp, onAt: number): void {
+    const { random } = this;
+    lamp.from = random.range(0.05, 0.95);
+    lamp.x = random.range(0.18, 0.82);
+    lamp.y = random.range(0.3, 0.75);
+    lamp.radius = random.range(0.26, 0.42);
+    lamp.drift = random.range(0, Math.PI * 2);
+    lamp.onAt = onAt;
+    lamp.offAt = onAt + random.range(...ON_SECONDS);
+    lamp.color.setHSL(random.range(0, 1), 0.85, random.range(0.62, 0.75));
+  }
+
+  private placeLamp(
+    lamp: Lamp,
+    power: number,
+    seconds: number,
+    width: number,
+    height: number,
+    calm: boolean,
+  ): void {
+    const { light, beam, color, from, x, y, radius, drift } = lamp;
+    const unit = Math.min(width, height);
+    const wander = calm ? 0 : unit * 0.09;
+    const targetX = (x - 0.5) * width + wander * Math.sin(seconds * 0.17 + drift);
+    const targetY = (0.5 - y) * height + wander * Math.sin(seconds * 0.13 + drift * 2);
+    const lampX = (from - 0.5) * width;
+
+    light.position.set(lampX, height / 2 + unit * 0.3, unit * 1.2);
+    light.target.position.set(targetX, targetY, 0);
+    const distance = light.position.distanceTo(light.target.position);
+    light.angle = Math.atan((unit * radius) / distance);
+    light.color.copy(color);
+    light.intensity = INTENSITY * power;
+    // Apagada, não gasta tempo desenhando sombra.
+    light.shadow.autoUpdate = power > 0;
+
+    beam.visible = power > 0;
+    const { uFrom, uTo, uWidth, uColor, uDepth } = beam.material.uniforms;
+    uFrom.value.set(lampX, height * 0.52);
+    uTo.value.set(targetX, targetY);
+    uWidth.value.set(unit * 0.015, unit * radius);
+    uColor.value.copy(color).multiplyScalar(power);
+    uDepth.value = -unit * 0.1;
+  }
+
+  private placeLens(
+    { from, color }: Lamp,
+    index: number,
+    power: number,
+    unit: number,
+    width: number,
+    height: number,
+  ): void {
+    const [x, y] = [(from - 0.5) * width, height * 0.49];
+    const put = (mesh: InstancedMesh, at: number, scale: number, px: number, py: number) => {
+      this.matrix.makeScale(scale, scale, 1).setPosition(px, py, 0);
+      mesh.setMatrixAt(at, this.matrix);
+      mesh.setColorAt(at, this.tint);
+    };
+    this.tint.copy(color).multiplyScalar(power * 0.75);
+    put(this.flares, index, unit * 0.32, x, y);
+    GHOSTS.forEach(([along, radius, strength], ghost) => {
+      this.tint
+        .copy(color)
+        .offsetHSL(ghost * 0.09 - 0.18, 0, 0)
+        .multiplyScalar(power * strength * 0.075);
+      const at = 1 - along;
+      put(this.ghosts, index * GHOSTS.length + ghost, unit * radius, x * at, y * at);
+    });
+  }
+
+  /** Parede que só responde aos holofotes: a luz geral e o ambiente não chegam nela. */
+  private wallMaterial(): MeshLambertMaterial {
+    const material = new MeshLambertMaterial({ color: '#6b6480', depthWrite: false });
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, this.wallUniforms);
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          uniform sampler2D uReflection;
+          uniform float uReflectivity;
+          uniform vec2 uScreen;`,
+        )
+        .replace(
+          '#include <lights_fragment_begin>',
+          ShaderChunk.lights_fragment_begin
+            .replaceAll('NUM_DIR_LIGHTS', '0')
+            .replaceAll('NUM_HEMI_LIGHTS', '0'),
+        )
+        .replace('#include <lights_fragment_maps>', '')
+        .replace('#include <envmap_fragment>', '')
+        .replace(
+          '#include <opaque_fragment>',
+          `if (uReflectivity > 0.0) {
+            vec2 at = gl_FragCoord.xy / uScreen;
+            at.x = 1.0 - at.x;
+            vec3 seen = vec3(0.0);
+            for (int i = 0; i < 8; i++) {
+              float turn = float(i) * 2.4;
+              vec2 offset = vec2(cos(turn), sin(turn)) * sqrt(float(i) + 0.5) * 0.0035;
+              offset.x *= uScreen.y / uScreen.x;
+              seen += textureLod(uReflection, at + offset, 1.5).rgb;
+            }
+            outgoingLight += min(seen / 8.0, vec3(1.2)) * uReflectivity;
+          }
+          // Ruído mínimo, para o degradê escuro não formar faixas.
+          float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+          outgoingLight *= 0.97 + 0.06 * grain;
+          #include <opaque_fragment>`,
+        );
+    };
+    material.customProgramCacheKey = () => 'wall';
+    return material;
+  }
+}

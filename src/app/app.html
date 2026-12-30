@@ -20,6 +20,16 @@
     >
       <shy-icon [name]="musicOn() ? 'volume-up' : 'volume-mute'" />
     </button>
+    <button
+      shyIconButton
+      type="button"
+      size="lg"
+      [label]="settingsOpen() ? 'Fechar ajustes' : 'Abrir ajustes'"
+      [attr.aria-expanded]="settingsOpen()"
+      (click)="toggleSettings()"
+    >
+      <shy-icon [name]="settingsOpen() ? 'x-lg' : 'sliders'" />
+    </button>
     @if (canFullscreen) {
       <button
         shyIconButton
@@ -32,4 +42,8 @@
       </button>
     }
   </div>
+
+  @if (settingsOpen()) {
+    <sf-settings-panel class="settings" (closed)="toggleSettings(false)" />
+  }
 </main>

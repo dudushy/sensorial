@@ -5,9 +5,11 @@ import {
   PMREMGenerator,
   PerspectiveCamera,
   Scene,
+  Vector2,
   WebGLRenderer,
 } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { GRAPHICS, Preset, Quality } from '../settings/graphics';
 import { Random } from '../show/random';
 import { ShowClock, Timeline } from '../show/timeline';
 import { Ambience } from './ambience';
@@ -16,14 +18,18 @@ import { Expression } from './faces';
 import { FruitModel, speciesParts } from './fruit-model';
 import { FRUITS } from './fruits';
 import { FruitLook } from './looks';
+import { Pipeline } from './pipeline';
+import { StageLights } from './stage-lights';
 
 const FIELD_OF_VIEW = 24;
-const MAX_PIXEL_RATIO = 2;
-/** Em TV 4K, desenha em resolução menor e deixa a tela ampliar: movimento fluido vale mais. */
-const MAX_PIXELS = 2_600_000;
 
 /** Aparelho lento: a cada janela de quadros abaixo do aceitável, reduz a resolução. */
 const QUALITY = { frames: 90, slowMilliseconds: 26, step: 0.8, min: 0.45 };
+/** Abaixo desta resolução, é melhor descer o nível dos gráficos. */
+const LOWER_LEVEL_BELOW = 0.7;
+
+/** Luz geral, antes de os holofotes a baixarem. */
+const HOUSE = { key: 1.9, rim: 1.6, sky: 0.7, environment: 0.4 };
 
 const BLINK_EVERY_SECONDS = 5;
 const BLINK_SECONDS = 0.35;
@@ -41,6 +47,13 @@ export class SceneRenderer {
   private width: number;
   private height: number;
   private frame = 0;
+  private readonly key = new DirectionalLight('#fff4e0');
+  private readonly rim = new DirectionalLight('#9db8ff');
+  private readonly sky = new HemisphereLight('#ffffff', '#6a5a80');
+  private stage!: StageLights;
+  private pipeline!: Pipeline;
+  private level: Quality;
+  /** Fração da resolução, reduzida quando os quadros atrasam. */
   private quality = 1;
   private windowStart = 0;
   private windowFrames = 0;
@@ -50,7 +63,10 @@ export class SceneRenderer {
     private readonly canvas: HTMLCanvasElement,
     private readonly clock: ShowClock,
     private readonly timeline: Timeline,
-    random: Random,
+    private readonly random: Random,
+    preset: Preset,
+    /** Quadros lentos: devolve se o nível dos gráficos vai baixar. */
+    private readonly onSlow: () => boolean,
   ) {
     this.renderer = new WebGLRenderer({
       canvas,
@@ -61,12 +77,31 @@ export class SceneRenderer {
     this.renderer.toneMapping = NeutralToneMapping;
     this.renderer.toneMappingExposure = 0.95;
     this.addLights();
+    this.level = preset.quality;
 
     this.width = canvas.clientWidth || innerWidth;
     this.height = canvas.clientHeight || innerHeight;
     this.ambience = new Ambience(random);
     this.scene.add(this.ambience.root);
     this.choreographer = new Choreographer(random, timeline, this.width, this.height);
+    this.build();
+    this.configure(preset);
+  }
+
+  /** Quanto as frutas se mexem agora, de 0 a 1. A música acompanha. */
+  get movement(): number {
+    return this.choreographer.movement;
+  }
+
+  /** Aplica os ajustes sem interromper a dança. */
+  configure({ quality, density }: Preset): void {
+    this.ambience.density = density;
+    this.choreographer.density = density;
+    if (quality === this.level) return;
+    this.level = quality;
+    this.quality = 1;
+    this.build();
+    this.applySize();
   }
 
   start(): void {
@@ -78,7 +113,9 @@ export class SceneRenderer {
   stop(): void {
     this.resizeObserver.disconnect();
     cancelAnimationFrame(this.frame);
-    for (const model of this.models.values()) model.dispose();
+    this.clearModels();
+    this.pipeline.dispose();
+    this.stage.dispose();
     this.renderer.dispose();
   }
 
@@ -94,14 +131,40 @@ export class SceneRenderer {
   private addLights(): void {
     const generator = new PMREMGenerator(this.renderer);
     this.scene.environment = generator.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.4;
     generator.dispose();
+    this.rim.position.set(1, 0.3, -0.8);
+    this.key.shadow.radius = 4;
+    this.key.shadow.bias = -0.0008;
+    this.key.shadow.normalBias = 2;
+    this.scene.add(this.key, this.key.target, this.rim, this.sky);
+  }
 
-    const key = new DirectionalLight('#fff4e0', 1.9);
-    key.position.set(-0.6, 1, 1.2);
-    const rim = new DirectionalLight('#9db8ff', 1.6);
-    rim.position.set(1, 0.3, -0.8);
-    this.scene.add(key, rim, new HemisphereLight('#ffffff', '#6a5a80', 0.7));
+  /** Monta o que depende do nível dos gráficos. As frutas em cena são refeitas na hora. */
+  private build(): void {
+    const graphics = GRAPHICS[this.level];
+    this.clearModels();
+    this.pipeline?.dispose();
+    this.stage?.dispose();
+
+    this.renderer.shadowMap.enabled = graphics.shadowSize > 0;
+    this.key.castShadow = graphics.shadowSize > 0;
+    this.key.shadow.mapSize.setScalar(graphics.shadowSize || 1);
+    this.key.shadow.map?.dispose();
+    this.key.shadow.map = null;
+    this.stage = new StageLights(this.scene, this.random, graphics.spotlights, graphics.shadowSize);
+    this.pipeline = new Pipeline(
+      this.renderer,
+      this.scene,
+      this.camera,
+      this.stage,
+      [this.stage.back, this.stage.lens, this.ambience.front],
+      graphics,
+    );
+  }
+
+  private clearModels(): void {
+    for (const model of this.models.values()) model.dispose();
+    this.models.clear();
   }
 
   private adaptQuality(now: number): void {
@@ -112,7 +175,12 @@ export class SceneRenderer {
     }
     if (++this.windowFrames < QUALITY.frames) return;
     const average = (now - this.windowStart) / this.windowFrames;
-    if (average > QUALITY.slowMilliseconds && this.quality > QUALITY.min) {
+    const slow = average > QUALITY.slowMilliseconds;
+    if (slow && this.quality < LOWER_LEVEL_BELOW && this.onSlow()) {
+      this.windowStart = 0;
+      return;
+    }
+    if (slow && this.quality > QUALITY.min) {
       this.quality = Math.max(QUALITY.min, this.quality * QUALITY.step);
       this.applySize();
     }
@@ -131,11 +199,12 @@ export class SceneRenderer {
   }
 
   private applySize(): void {
-    const { width, height, camera, renderer } = this;
+    const { width, height, camera, renderer, key } = this;
+    const { maxPixels, maxPixelRatio } = GRAPHICS[this.level];
     const ratio = Math.min(
       devicePixelRatio || 1,
-      MAX_PIXEL_RATIO,
-      Math.sqrt(MAX_PIXELS / (width * height)),
+      maxPixelRatio,
+      Math.sqrt(maxPixels / (width * height)),
     );
     renderer.setPixelRatio(ratio * this.quality);
     renderer.setSize(width, height, false);
@@ -146,6 +215,31 @@ export class SceneRenderer {
     camera.near = distance * 0.3;
     camera.far = distance * 2;
     camera.updateProjectionMatrix();
+
+    const unit = Math.min(width, height);
+    key.position.set(-0.36, 0.6, 0.72).multiplyScalar(unit * 2.5);
+    Object.assign(key.shadow.camera, {
+      left: -width * 0.58,
+      right: width * 0.58,
+      top: height * 0.75,
+      bottom: -height * 0.75,
+      near: unit * 0.2,
+      far: unit * 2.5 + Math.max(width, height) * 1.2,
+    });
+    key.shadow.camera.updateProjectionMatrix();
+    this.pipeline.resize(width, height);
+    this.stage.resize(width, height, distance, renderer.getDrawingBufferSize(new Vector2()));
+  }
+
+  /** Luz geral mais baixa com holofote aceso, e reflexos que passeiam devagar. */
+  private updateLights(seconds: number): void {
+    const { stage, scene } = this;
+    stage.update(seconds, this.width, this.height, this.reducedMotion.matches);
+    this.key.intensity = HOUSE.key * stage.houseLight;
+    this.rim.intensity = HOUSE.rim * stage.houseLight;
+    this.sky.intensity = HOUSE.sky * stage.houseLight;
+    scene.environmentIntensity = HOUSE.environment * stage.houseLight;
+    scene.environmentRotation.y = seconds * 0.06;
   }
 
   private draw(): void {
@@ -162,14 +256,15 @@ export class SceneRenderer {
       this.models.get(look)?.dispose();
       this.models.delete(look);
     }
-    this.renderer.render(this.scene, this.camera);
+    this.updateLights(seconds);
+    this.pipeline.render();
   }
 
   private place(fruit: FruitOnStage, order: number, seconds: number): void {
     const { look, pose, size } = fruit;
     let model = this.models.get(look);
     if (!model) {
-      model = new FruitModel(look, this.renderer);
+      model = new FruitModel(look, this.renderer, GRAPHICS[this.level].clearcoat);
       this.models.set(look, model);
       this.scene.add(model.root);
     }

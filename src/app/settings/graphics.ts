@@ -1,0 +1,123 @@
+export const QUALITIES = ['low', 'medium', 'high'] as const;
+export type Quality = (typeof QUALITIES)[number];
+
+/** O que cada nível de gráficos liga. */
+export interface Graphics {
+  /** Teto de pixels desenhados: em TV 4K, desenha menor e deixa a tela ampliar. */
+  maxPixels: number;
+  maxPixelRatio: number;
+  /** Cena em 16 bits por cor, com bloom e conversão para a tela só no final. */
+  hdr: boolean;
+  /** Amostras de antisserrilhado da cena em HDR. */
+  samples: number;
+  spotlights: number;
+  /** Lado do mapa de sombras; 0 desliga. */
+  shadowSize: number;
+  /** Frutas refletidas na parede do palco. */
+  reflections: boolean;
+  /** Verniz na casca, com reflexos do estúdio. */
+  clearcoat: boolean;
+}
+
+export const GRAPHICS: Record<Quality, Graphics> = {
+  low: {
+    maxPixels: 1_000_000,
+    maxPixelRatio: 1.25,
+    hdr: false,
+    samples: 0,
+    spotlights: 1,
+    shadowSize: 0,
+    reflections: false,
+    clearcoat: false,
+  },
+  medium: {
+    maxPixels: 2_000_000,
+    maxPixelRatio: 2,
+    hdr: true,
+    samples: 2,
+    spotlights: 2,
+    shadowSize: 1024,
+    reflections: false,
+    clearcoat: true,
+  },
+  high: {
+    maxPixels: 3_700_000,
+    maxPixelRatio: 2,
+    hdr: true,
+    samples: 4,
+    spotlights: 3,
+    shadowSize: 2048,
+    reflections: true,
+    clearcoat: true,
+  },
+};
+
+export interface Device {
+  /** Nome da placa de vídeo, quando o navegador conta. */
+  gpu: string;
+  cores: number;
+  /** Memória em GB; o navegador informa no máximo 8, e alguns não informam. */
+  memory?: number;
+  maxTextureSize: number;
+  /** Pixels reais da tela. */
+  screenPixels: number;
+  mobile: boolean;
+  tv: boolean;
+  reducedMotion: boolean;
+}
+
+export interface Preset {
+  quality: Quality;
+  volume: number;
+  speed: number;
+  density: number;
+}
+
+const SOFTWARE_GPU = /swiftshader|llvmpipe|software|basic render/i;
+const WEAK_GPU =
+  /mali-(4|t|g3|g5)|adreno[^\d]*[2-5]\d\d|powervr|videocore|intel[^,]* hd|tegra|vivante/i;
+const STRONG_GPU = /rtx|gtx 1[06]|radeon (rx|pro)|apple m\d|arc\W*a\d/i;
+
+/** Lê o que o navegador conta sobre o aparelho. */
+export function readDevice(): Device {
+  const gl = document.createElement('canvas').getContext('webgl2');
+  const info = gl?.getExtension('WEBGL_debug_renderer_info');
+  const { userAgent, hardwareConcurrency, maxTouchPoints } = navigator;
+  const device: Device = {
+    gpu: String((gl && gl.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER)) ?? ''),
+    cores: hardwareConcurrency || 4,
+    memory: (navigator as Navigator & { deviceMemory?: number }).deviceMemory,
+    maxTextureSize: gl ? Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) : 0,
+    screenPixels: screen.width * screen.height * (devicePixelRatio || 1) ** 2,
+    // O iPad se apresenta como Mac, mas tem tela de toque.
+    mobile:
+      /Android|iPhone|iPad|Mobile/i.test(userAgent) ||
+      (/Mac/.test(userAgent) && maxTouchPoints > 1),
+    tv: /\bTV\b|SmartTV|Tizen|Web0S|webOS|BRAVIA|AFT[A-Z]|CrKey|GoogleTV/i.test(userAgent),
+    reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+  };
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  return device;
+}
+
+/** Escolhe gráficos, volume, velocidade e densidade para o aparelho. */
+export function recommend(device: Device): Preset {
+  const quality = recommendQuality(device);
+  const density = { low: 0.6, medium: 1, high: 1.3 }[quality] * (device.mobile ? 0.85 : 1);
+  return {
+    quality,
+    density: Math.round(density * 20) / 20,
+    // Alto-falante de celular é fraco; o da TV enche a sala.
+    volume: device.tv ? 0.6 : device.mobile ? 0.9 : 0.75,
+    speed: device.reducedMotion ? 0.7 : quality === 'low' ? 0.9 : 1,
+  };
+}
+
+function recommendQuality({ gpu, cores, memory, maxTextureSize, mobile, tv }: Device): Quality {
+  if (SOFTWARE_GPU.test(gpu) || WEAK_GPU.test(gpu)) return 'low';
+  if (maxTextureSize < 8192 || cores <= 2 || (memory !== undefined && memory <= 2)) return 'low';
+  if (STRONG_GPU.test(gpu) && !mobile && cores >= 6) return 'high';
+  // Processador de TV é modesto, e o navegador quase nunca diz qual é.
+  if (tv) return 'low';
+  return 'medium';
+}

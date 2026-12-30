@@ -6,7 +6,6 @@ import { Synth } from './synth';
 /** Agenda as notas com folga: o timer do navegador atrasa, o relógio do áudio não. */
 const LOOKAHEAD_SECONDS = 1.5;
 const TIMER_MILLISECONDS = 250;
-const VOLUME = 0.8;
 const FADE_SECONDS = 1;
 /** Diferença tolerada entre o relógio do show e o do áudio antes de realinhar. */
 const MAX_DRIFT_SECONDS = 0.06;
@@ -21,13 +20,17 @@ export class MusicPlayer {
   /** Instante do relógio de áudio em que o show começou. */
   private showOrigin = 0;
   private composedBeat = 0;
+  private level = 0.8;
+  private playing = false;
 
   constructor(
     private readonly clock: ShowClock,
     private readonly timeline: Timeline,
     random: Random,
+    /** Quanto a tela se mexe agora, de 0 a 1. */
+    movement: () => number,
   ) {
-    this.composer = new Composer(random, timeline);
+    this.composer = new Composer(random, timeline, movement);
   }
 
   /** Prepara o áudio e avisa se o navegador já deixar tocar sem nenhum toque. */
@@ -52,10 +55,18 @@ export class MusicPlayer {
     }
   }
 
+  /** Volume de 0 a 1. */
+  set volume(level: number) {
+    if (level === this.level) return;
+    this.level = level;
+    if (this.playing) this.fadeTo(level);
+  }
+
   async play(): Promise<void> {
     if (!this.context) return;
     await this.context.resume();
-    this.fadeTo(VOLUME);
+    this.playing = true;
+    this.fadeTo(this.level);
     if (this.timer) return;
     this.schedule();
     this.timer = window.setInterval(() => this.schedule(), TIMER_MILLISECONDS);
@@ -63,6 +74,7 @@ export class MusicPlayer {
 
   /** A música segue em silêncio, para voltar junto com a dança. */
   mute(): void {
+    this.playing = false;
     this.fadeTo(0);
   }
 
@@ -92,11 +104,13 @@ export class MusicPlayer {
     if (!context || !synth || context.state !== 'running') return;
 
     const now = context.currentTime;
-    const origin = now - clock.seconds;
+    // Com o show mais lento, um segundo dele dura mais no relógio do áudio.
+    const { speed } = clock;
+    const origin = now - clock.seconds / speed;
     if (Math.abs(origin - this.showOrigin) > MAX_DRIFT_SECONDS) this.showOrigin = origin;
 
     const horizon = now + LOOKAHEAD_SECONDS;
-    while (this.showOrigin + timeline.secondsAt(this.composedBeat) < horizon) {
+    while (this.showOrigin + timeline.secondsAt(this.composedBeat) / speed < horizon) {
       const { beat, notes } = this.composer.nextBar();
       this.pending.push(...notes);
       this.composedBeat = beat + 4;
@@ -104,12 +118,12 @@ export class MusicPlayer {
     while (this.pending.length) {
       const note = this.pending[0];
       const start = timeline.secondsAt(note.beat);
-      const at = this.showOrigin + start;
+      const at = this.showOrigin + start / speed;
       if (at > horizon) return;
       this.pending.shift();
       // Notas de antes do primeiro toque já passaram.
       if (at < now) continue;
-      synth.play(note, at, timeline.secondsAt(note.beat + note.beats) - start);
+      synth.play(note, at, (timeline.secondsAt(note.beat + note.beats) - start) / speed);
     }
   }
 }

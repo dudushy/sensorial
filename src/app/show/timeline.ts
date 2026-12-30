@@ -83,13 +83,29 @@ export class Timeline {
   }
 }
 
-/** Relógio do show em segundos. Pausa com a aba escondida. */
+/** Relógio do show em segundos. Pausa com a aba escondida e pode andar mais devagar. */
 export class ShowClock {
   private origin = performance.now();
+  /** Segundos de show já passados em `origin`. */
+  private elapsed = 0;
+  private rate = 1;
   private pausedAt?: number;
 
   get seconds(): number {
-    return ((this.pausedAt ?? performance.now()) - this.origin) / 1000;
+    const now = this.pausedAt ?? performance.now();
+    return this.elapsed + ((now - this.origin) / 1000) * this.rate;
+  }
+
+  get speed(): number {
+    return this.rate;
+  }
+
+  /** Muda o ritmo a partir de agora, sem saltar no tempo. */
+  set speed(rate: number) {
+    if (rate === this.rate) return;
+    this.elapsed = this.seconds;
+    this.origin = this.pausedAt ?? performance.now();
+    this.rate = rate;
   }
 
   pause(): void {

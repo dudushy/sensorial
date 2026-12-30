@@ -74,6 +74,14 @@ canvas {
   opacity: 0;
 }
 
+.settings {
+  position: absolute;
+  top: calc(var(--shy-safe-area-top) + var(--shy-responsive-unit) * 34);
+  right: calc(var(--shy-safe-area-end) + var(--shy-responsive-unit) * 6);
+  max-width: calc(100% - var(--shy-responsive-unit) * 12);
+  max-height: calc(100% - var(--shy-responsive-unit) * 40);
+}
+
 .visually-hidden {
   position: absolute;
   width: calc(var(--shy-responsive-unit) * 0.5);

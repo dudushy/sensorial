@@ -230,9 +230,37 @@ export const FAVORITES: MoveKind[] = [
   'roll',
 ];
 
-export function randomMove(random: Random, kinds?: readonly MoveKind[]): Move {
+/** Quanto cada passo agita a tela, de 0 a 1. */
+export const MOVE_ENERGY: Record<MoveKind, number> = {
+  somersault: 1,
+  travelingSomersault: 1,
+  loop: 0.9,
+  swirl: 0.85,
+  starJump: 0.85,
+  hops: 0.8,
+  roll: 0.7,
+  figureEight: 0.65,
+  orbit: 0.6,
+  swing: 0.6,
+  spin: 0.5,
+  jelly: 0.4,
+  sway: 0.35,
+  tiptoe: 0.35,
+  twist: 0.35,
+  balloon: 0.3,
+  spinningTop: 0.3,
+  greet: 0.2,
+  nod: 0.15,
+  heartbeat: 0.1,
+};
+
+/** `vigor`, de 0 a 1, puxa o sorteio para passos calmos ou agitados. */
+export function randomMove(random: Random, kinds?: readonly MoveKind[], vigor = 0.6): Move {
+  const pool = kinds ?? (random.chance(0.2 + 0.6 * vigor) ? FAVORITES : MOVE_KINDS);
+  const mismatch = (kind: MoveKind) => Math.abs(MOVE_ENERGY[kind] - vigor);
+  const [first, second] = [random.pick(pool), random.pick(pool)];
   return {
-    kind: random.pick(kinds ?? (random.chance(0.55) ? FAVORITES : MOVE_KINDS)),
+    kind: mismatch(first) <= mismatch(second) ? first : second,
     direction: random.chance(0.5) ? 1 : -1,
     // Com mais frequência no eixo em que o rosto fica sempre à vista.
     axis: random.pick(['z', 'z', 'x', 'x', 'y'] as const),

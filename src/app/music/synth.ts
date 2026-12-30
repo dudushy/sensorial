@@ -19,8 +19,12 @@ interface Sustain {
   echo: number;
 }
 
+/** Chiado filtrado: chocalho e palmas. */
 interface Noise {
   type: 'noise';
+  frequency: number;
+  attack: number;
+  decay: number;
 }
 
 const VOICES: Record<Instrument, Pluck | Sustain | Noise> = {
@@ -129,7 +133,54 @@ const VOICES: Record<Instrument, Pluck | Sustain | Noise> = {
     vibrato: 0,
     echo: 0.2,
   },
-  shaker: { type: 'noise' },
+  ukulele: {
+    type: 'pluck',
+    wave: 'triangle',
+    partials: [
+      [1, 0.9, 0.45],
+      [2, 0.25, 0.25],
+      [3, 0.12, 0.12],
+    ],
+    echo: 0.12,
+  },
+  drum: {
+    type: 'pluck',
+    wave: 'sine',
+    partials: [
+      [1, 1, 0.24],
+      [0.6, 0.7, 0.3],
+    ],
+    echo: 0,
+  },
+  triangle: {
+    type: 'pluck',
+    wave: 'sine',
+    partials: [
+      [1, 1, 0.3],
+      [1.6, 0.5, 0.2],
+    ],
+    echo: 0.1,
+  },
+  whistle: {
+    type: 'sustain',
+    wave: 'sine',
+    attack: 0.03,
+    release: 0.09,
+    cutoff: 5000,
+    vibrato: 6,
+    echo: 0.3,
+  },
+  accordion: {
+    type: 'sustain',
+    wave: 'sawtooth',
+    attack: 0.04,
+    release: 0.08,
+    cutoff: 1500,
+    vibrato: 2,
+    echo: 0.12,
+  },
+  shaker: { type: 'noise', frequency: 6500, attack: 0.02, decay: 0.07 },
+  clap: { type: 'noise', frequency: 1500, attack: 0.004, decay: 0.09 },
 };
 
 /** Instrumentos sintetizados na hora: nenhum arquivo de áudio para baixar. */
@@ -173,7 +224,7 @@ export class Synth {
         this.sustain(note, voice, at, seconds);
         break;
       case 'noise':
-        this.shake(note, at);
+        this.shake(note, voice, at);
         break;
     }
   }
@@ -227,16 +278,16 @@ export class Synth {
     oscillator.stop(end + voice.release);
   }
 
-  private shake(note: Note, at: number): void {
+  private shake(note: Note, voice: Noise, at: number): void {
     const source = this.context.createBufferSource();
     source.buffer = this.noise;
     const filter = this.context.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.value = 6500;
+    filter.frequency.value = voice.frequency;
     const envelope = this.context.createGain();
     envelope.gain.setValueAtTime(0, at);
-    envelope.gain.linearRampToValueAtTime(note.volume, at + 0.02);
-    envelope.gain.linearRampToValueAtTime(0, at + 0.09);
+    envelope.gain.linearRampToValueAtTime(note.volume, at + voice.attack);
+    envelope.gain.linearRampToValueAtTime(0, at + voice.attack + voice.decay);
     source.connect(filter).connect(envelope);
     this.route(envelope, 0);
     source.start(at);

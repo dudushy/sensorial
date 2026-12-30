@@ -10,7 +10,7 @@ import {
 } from './formations';
 import { FruitLook, createLook } from './looks';
 import { FRUITS } from './fruits';
-import { FAVORITES, Move, Pose, RESTING, poseOf, randomMove, smooth } from './moves';
+import { FAVORITES, MOVE_ENERGY, Move, Pose, RESTING, poseOf, randomMove, smooth } from './moves';
 
 /** Quanto dura a caminhada de uma formação para a outra. */
 export const TRANSITION_BEATS = 16;
@@ -45,7 +45,13 @@ const ROUTINES = ['AABB', 'ABAB', 'ABAC', 'AABA', 'ABCB', 'AABC', 'ABBA'];
 /** Quanto a onda demora para atravessar o grupo, em batidas. */
 const WAVE_BEATS = 6;
 
+/** Vigor das danças: das bem calmas às agitadas, em rodízio. */
+const VIGORS = [0.1, 0.3, 0.5, 0.75, 1];
+/** Tempo para o movimento medido acompanhar o palco, em batidas. */
+const MOVEMENT_SMOOTHING_BEATS = 4;
+
 interface Dance {
+  vigor: number;
   formation: Formation;
   kind: FormationKind;
   width: number;
@@ -90,9 +96,13 @@ export interface FruitOnStage {
  * de uma dança para a outra sem corte.
  */
 export class Choreographer {
+  /** Densidade do palco: abaixo de 1 prefere formações com poucas frutas; acima, com muitas. */
+  density = 1;
   private readonly actors: Actor[];
   private readonly formationBag: Bag<FormationKind>;
   private readonly ensembleBag: Bag<Ensemble>;
+  private readonly vigorBag: Bag<number>;
+  private measured?: { movement: number; beat: number };
   private castBag: Bag<number>;
   private sceneIndex = 0;
   private current: Dance;
@@ -108,6 +118,7 @@ export class Choreographer {
   ) {
     this.formationBag = new Bag(random, FORMATION_KINDS);
     this.ensembleBag = new Bag(random, ENSEMBLES);
+    this.vigorBag = new Bag(random, VIGORS);
     this.castBag = this.createCast();
     this.current = this.createDance(0);
     this.actors = Array.from({ length: MAX_ACTORS }, (_, index) => ({
@@ -124,6 +135,11 @@ export class Choreographer {
 
   get formationKind(): FormationKind {
     return this.current.kind;
+  }
+
+  /** Quanto o palco se mexe, de 0 a 1, com transição suave. */
+  get movement(): number {
+    return this.measured?.movement ?? this.current.vigor;
   }
 
   /** Tela cheia só estica as posições; girar o aparelho pede uma formação nova. */
@@ -150,6 +166,7 @@ export class Choreographer {
     while (beat >= this.current.endBeat) this.nextDance(this.current.endBeat);
 
     const stage: FruitOnStage[] = [];
+    let energy = 0;
     for (const actor of this.actors) {
       while (beat >= actor.moveStart + actor.moveBeats) this.nextMove(actor);
       const home = this.homeOf(actor, beat);
@@ -158,6 +175,7 @@ export class Choreographer {
         // Troca de fruta escondida: quem volta é sempre outra.
         if (!actor.offstage) actor.look = createLook(this.random, this.castBag.draw());
       } else {
+        energy += MOVE_ENERGY[actor.move.kind] * (0.6 + 0.4 * actor.move.amount);
         const progress = (beat - actor.moveStart) / actor.moveBeats;
         const size = home.size * actor.look.scale;
         stage.push({
@@ -172,7 +190,21 @@ export class Choreographer {
       }
       actor.offstage = offstage;
     }
+    this.measure(energy, stage.length, beat);
     return stage;
+  }
+
+  private measure(energy: number, count: number, beat: number): void {
+    // Com mais frutas em cena, os mesmos passos agitam mais a tela.
+    const crowd = 0.8 + 0.2 * Math.min(1, count / 8);
+    const raw = count ? (energy / count) * crowd : 0;
+    const movement = Math.min(1, Math.max(0, (raw - 0.25) / 0.55));
+    const before = this.measured ?? { movement, beat };
+    const weight = 1 - Math.exp((before.beat - beat) / MOVEMENT_SMOOTHING_BEATS);
+    this.measured = {
+      movement: before.movement + (movement - before.movement) * Math.max(0, weight),
+      beat,
+    };
   }
 
   private createCast(): Bag<number> {
@@ -182,9 +214,10 @@ export class Choreographer {
 
   private createDance(startBeat: number): Dance {
     const kind = this.formationBag.draw();
-    const formation = FORMATIONS[kind](this.width, this.height, this.random);
+    const formation = this.createFormation(kind);
     const arrival = startBeat + TRANSITION_BEATS;
     return {
+      vigor: this.vigorBag.draw(),
       kind,
       formation,
       spots: Array.from({ length: formation.count }, (_, slot) =>
@@ -199,6 +232,13 @@ export class Choreographer {
       canonStep: this.random.pick([0.5, 1, 2, 3]),
       steps: new Map(),
     };
+  }
+
+  private createFormation(kind: FormationKind): Formation {
+    const create = () => FORMATIONS[kind](this.width, this.height, this.random);
+    if (Math.abs(this.density - 1) < 0.1) return create();
+    const options = Array.from({ length: 5 }, create).sort((a, b) => a.count - b.count);
+    return this.density < 1 ? options[0] : options[options.length - 1];
   }
 
   private nextDance(beat: number): void {
@@ -340,7 +380,9 @@ export class Choreographer {
   private stepFor(dance: Dance, actor: Actor, slot: number, phrase: number): Move {
     const { random } = this;
     const { ensemble, routine } = dance;
-    if (ensemble === 'free' || actor.slot === -1) return randomMove(random);
+    if (ensemble === 'free' || actor.slot === -1) {
+      return randomMove(random, undefined, dance.vigor);
+    }
 
     // Contagem dentro da dança. A última frase é o final: um giro grande, todas juntas.
     const count = Math.max(0, phrase - Math.round(dance.startBeat / PHRASE_BEATS));
@@ -357,7 +399,7 @@ export class Choreographer {
     const key = `${letter}:${letter === 'waiting' ? count : group}`;
     let step = dance.steps.get(key);
     if (!step) {
-      step = randomMove(random, finale ? FAVORITES : waiting ? RESTING : undefined);
+      step = randomMove(random, finale ? FAVORITES : waiting ? RESTING : undefined, dance.vigor);
       if (finale) step.amount = 1;
       dance.steps.set(key, step);
     }

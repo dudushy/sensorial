@@ -1,0 +1,43 @@
+<shy-card>
+  <div class="fields">
+    <div class="field">
+      <span class="label">{{ qualityLabel() }}</span>
+      <shy-segmented
+        label="Gráficos"
+        size="sm"
+        block
+        [value]="quality()"
+        (valueChange)="setQuality($event)"
+      >
+        <shy-segmented-item value="auto">Auto</shy-segmented-item>
+        <shy-segmented-item value="low">Baixo</shy-segmented-item>
+        <shy-segmented-item value="medium">Médio</shy-segmented-item>
+        <shy-segmented-item value="high">Alto</shy-segmented-item>
+      </shy-segmented>
+    </div>
+    @for (level of levels(); track level.key) {
+      <shy-form-field [label]="level.label">
+        <shy-slider
+          showValue
+          [min]="level.min"
+          [max]="level.max"
+          [step]="5"
+          [value]="level.value"
+          [displayWith]="percent"
+          (valueChange)="setLevel(level.key, $event)"
+        />
+      </shy-form-field>
+    }
+    <button
+      shyButton
+      type="button"
+      variant="outline"
+      size="sm"
+      block
+      [disabled]="settings.allAutomatic()"
+      (click)="settings.automate()"
+    >
+      Tudo no automático
+    </button>
+  </div>
+</shy-card>
