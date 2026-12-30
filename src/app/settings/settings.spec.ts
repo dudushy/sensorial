@@ -1,5 +1,5 @@
 import { ShowClock } from '../show/timeline';
-import { AutomaticQuality, Device, highestQuality, recommend, renderingOf } from './graphics';
+import { Device, comfortOf, firstGuess, renderingOf } from './graphics';
 import { parseChoices } from './settings';
 
 const desktop: Device = {
@@ -13,7 +13,7 @@ const desktop: Device = {
   reducedMotion: false,
 };
 
-describe('ajuste automático', () => {
+describe('palpite para o teste da abertura', () => {
   it.each<[string, Partial<Device>, string]>([
     ['computador com placa dedicada', {}, 'high'],
     [
@@ -25,7 +25,8 @@ describe('ajuste automático', () => {
     ['celular atual', { gpu: 'Adreno (TM) 740', mobile: true, cores: 8 }, 'medium'],
     ['celular antigo', { gpu: 'Adreno (TM) 506', mobile: true, cores: 8 }, 'low'],
     ['celular básico', { gpu: 'Mali-G52 MC2', mobile: true, cores: 8 }, 'low'],
-    ['TV', { gpu: 'Mali-G71', tv: true, cores: 4 }, 'minimal'],
+    ['TV sem medição', { gpu: 'Mali-G71', tv: true, cores: 4 }, 'minimal'],
+    ['TV medida, como qualquer aparelho', { gpu: 'Mali-G71', tv: true, power: 100 }, 'medium'],
     ['TV que esconde a placa', { gpu: '', tv: true, cores: 4 }, 'minimal'],
     ['sem placa de vídeo', { gpu: 'Google SwiftShader' }, 'minimal'],
     ['placa de ponta medida', { power: 2000 }, 'ultra'],
@@ -40,46 +41,29 @@ describe('ajuste automático', () => {
     ['placa muito lenta', { gpu: '', power: 8 }, 'minimal'],
     ['pouca memória', { memory: 2 }, 'low'],
   ])('%s', (_, changes, quality) => {
-    expect(recommend({ ...desktop, ...changes }).quality).toBe(quality);
+    expect(firstGuess({ ...desktop, ...changes })).toBe(quality);
   });
 
-  it('aparelho fraco recebe menos elementos, e quem reduz movimento, mais calma', () => {
-    const strong = recommend(desktop);
-    expect(recommend({ ...desktop, gpu: 'Mali-G52' }).density).toBeLessThan(strong.density);
-    expect(recommend({ ...desktop, reducedMotion: true }).speed).toBeLessThan(strong.speed);
-  });
-});
-
-describe('automático durante o show', () => {
-  it('volta a subir quando sobra folga, com uma segunda chance por nível', () => {
-    const automatic = new AutomaticQuality({ ...desktop, power: 500 });
-    expect(automatic.quality).toBe('high');
-    automatic.lower();
-    automatic.lower();
-    expect(automatic.quality).toBe('low');
-    expect([automatic.raise(), automatic.raise(), automatic.raise()]).toEqual([true, true, false]);
-    expect(automatic.quality).toBe('high');
-    automatic.lower();
-    expect(automatic.raise()).toBe(false);
-    expect(automatic.quality).toBe('medium');
-  });
-
-  it('respeita o teto do aparelho', () => {
-    expect(highestQuality({ ...desktop, power: 8 })).toBe('high');
-    expect(highestQuality({ ...desktop, power: 2000 })).toBe('ultra');
-    expect(highestQuality({ ...desktop, power: 20, mobile: true })).toBe('medium');
-    expect(highestQuality({ ...desktop, gpu: 'Mali-G71', tv: true })).toBe('minimal');
-    expect(highestQuality({ ...desktop, gpu: 'Google SwiftShader' })).toBe('minimal');
+  it('quem reduz movimento recebe mais calma', () => {
+    const calm = comfortOf({ ...desktop, reducedMotion: true });
+    expect(calm.speed).toBeLessThan(comfortOf(desktop).speed);
   });
 });
 
 describe('definição', () => {
-  it('alta suaviza as bordas em todos os níveis e não baixa a resolução', () => {
+  it('automática e alta suavizam as bordas em todos os níveis', () => {
     for (const quality of ['minimal', 'low', 'medium', 'high', 'ultra'] as const) {
-      const { hdr, antialias, samples, adaptive, scale } = renderingOf(quality, 'high');
-      expect(hdr ? samples >= 4 : antialias).toBe(true);
-      expect([adaptive, scale]).toEqual([false, 1]);
+      for (const definition of ['auto', 'high'] as const) {
+        const { hdr, antialias, samples, scale } = renderingOf(quality, definition);
+        expect(hdr ? samples >= 4 : antialias).toBe(true);
+        expect(scale).toBe(1);
+      }
     }
+  });
+
+  it('só a automática aceita perder resolução', () => {
+    expect(renderingOf('minimal', 'auto', 0.65).scale).toBe(0.65);
+    expect(renderingOf('minimal', 'high', 0.65).scale).toBe(1);
   });
 
   it('baixa desenha menor e sem antisserrilhado', () => {

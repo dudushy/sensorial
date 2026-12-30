@@ -144,6 +144,24 @@ describe('sincronia', () => {
   });
 });
 
+describe('densidade', () => {
+  it.each(SCREENS)('em %i×%i, densidade baixa limita quem dança', (width, height) => {
+    const random = Random.seeded(11);
+    for (const [density, most] of [
+      [0.3, 5],
+      [0.7, 10],
+    ]) {
+      const show = new Choreographer(random, new Timeline(random), width, height);
+      show.density = density;
+      for (let dance = 0; dance < 40; dance++) {
+        show.restart();
+        expect(show.opening.length).toBeGreaterThan(0);
+        expect(show.opening.length).toBeLessThanOrEqual(most);
+      }
+    }
+  });
+});
+
 describe('linha do tempo', () => {
   it('encadeia cenas de 5 a 10 minutos sem buraco', () => {
     const timeline = new Timeline(Random.seeded(3));

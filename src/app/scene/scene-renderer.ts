@@ -9,6 +9,7 @@ import {
   WebGLRenderer,
 } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import type { Report } from '../../boot';
 import { Definition, Preset, Quality, Rendering, renderingOf } from '../settings/graphics';
 import { Random } from '../show/random';
 import { ShowClock, Timeline } from '../show/timeline';
@@ -16,11 +17,14 @@ import { Ambience } from './ambience';
 import { Choreographer, Performer } from './choreographer';
 import { Expression } from './faces';
 import { clearAccessories } from './accessories';
+import { CHARACTERS } from './cast';
 import {
   CharacterModel,
   clearSpecies,
+  isBuilt,
   isReady,
   prepareSpecies,
+  restartSpecies,
   trimSpecies,
 } from './character-model';
 import { setDetail } from './geometry';
@@ -32,21 +36,60 @@ import { StageLights } from './stage-lights';
 
 const FIELD_OF_VIEW = 24;
 
-/** Aparelho lento: a cada janela de quadros abaixo do aceitável, reduz a resolução. */
-const QUALITY = { step: [0.6, 0.85], min: 0.45 } as const;
-/** Abaixo desta resolução, é melhor descer o nível dos gráficos. */
-const LOWER_LEVEL_BELOW = 0.7;
+/** Mais que isto, só em tela 8K: não há olho que veja. */
+const MAX_PIXELS = 3840 * 2160;
+const MAX_PIXEL_RATIO = 2;
+
+/**
+ * Teste da abertura, em milissegundos por quadro. Abaixo de `easy`, tenta gráficos melhores;
+ * acima de `fits`, cede. O alvo é 60 quadros por segundo, e quase todo o show é mais leve que o teste.
+ */
+const REHEARSAL = { easy: 7, fits: 15.5, milliseconds: 360, burst: 30, climbFor: 5000, frames: 4 };
+/** Tempo de montagem entre um quadro e outro da tela de carregamento. */
+const ASSEMBLY_MILLISECONDS = 12;
+/** Depois disto, o resto do elenco é montado com o show no ar. */
+const PATIENCE_MILLISECONDS = 7000;
 
 /** Luz geral, antes de os holofotes a baixarem. */
 const HOUSE = { key: 1.9, rim: 1.6, sky: 0.7, environment: 0.4 };
 /** No nível de cinema, mais reflexos do estúdio na casca. */
 const CINEMATIC_ENVIRONMENT = 0.6;
 
+/** De quantos em quantos quadros refazer malhas: a maioria sem trabalho extra, para medir o ritmo. */
+const REFRESH_EVERY_FRAMES = 3;
+
 /** Com mais que isto por montar, é o começo do show, e os quadros ainda não contam. */
 const CROWDED = 4;
 
 const BLINK_EVERY_SECONDS = 5;
 const BLINK_SECONDS = 0.35;
+
+/** Quem decide o que ceder ou recuperar conforme o aparelho dá conta. */
+export interface Tuner {
+  current(): Preset;
+  lower(milliseconds: number): boolean;
+  raise(): boolean;
+  settle(milliseconds: number): void;
+}
+
+const QUALITY_NAMES: Record<Quality, string> = {
+  minimal: 'leves',
+  low: 'simples',
+  medium: 'médios',
+  high: 'altos',
+  ultra: 'ultra',
+};
+
+/** Deixa a tela de carregamento andar. Janela coberta quase não tem quadros: não espera por eles. */
+const breathe = () =>
+  new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, 100);
+    requestAnimationFrame(() => {
+      clearTimeout(timer);
+      // Só depois de o quadro ir para a tela.
+      setTimeout(resolve);
+    });
+  });
 
 /** Desenha o show em 3D, quadro a quadro. Uma unidade da cena vale um pixel da tela. */
 export class SceneRenderer {
@@ -71,9 +114,8 @@ export class SceneRenderer {
   private graphics: Rendering;
   /** Se a tela atual tem antisserrilhado; só dá para escolher ao criá-la. */
   private antialias: boolean;
-  /** Fração da resolução, reduzida quando os quadros atrasam. */
-  private quality = 1;
-  private retriedResolution = false;
+  /** Aumento da imagem durante o teste, que vale para a tela cheia mesmo com a janela menor. */
+  private enlargement = 1;
   private readonly pace = new Pace();
   private drawn = 0;
   /** Quem espera para entrar e ainda não tem malha. */
@@ -84,17 +126,14 @@ export class SceneRenderer {
     private readonly clock: ShowClock,
     private readonly timeline: Timeline,
     private readonly random: Random,
-    preset: Preset,
-    /** Quadros lentos: devolve se o nível dos gráficos vai baixar. */
-    private readonly onSlow: () => boolean,
-    /** Quadros com folga: o nível dos gráficos pode subir. */
-    private readonly onSmooth: () => void,
+    private readonly tuner: Tuner,
     /** Defeito que deixaria a tela preta: quem chama mostra o motivo. */
     private readonly onFailure: (reason: string) => void,
   ) {
+    const preset = tuner.current();
     this.level = preset.quality;
     this.definition = preset.definition;
-    this.graphics = renderingOf(this.level, this.definition);
+    this.graphics = renderingOf(this.level, this.definition, preset.scale);
     this.antialias = this.graphics.antialias;
     this.renderer = this.createRenderer();
     this.addLights();
@@ -163,18 +202,125 @@ export class SceneRenderer {
   }
 
   /** Aplica os ajustes sem interromper a dança. */
-  configure({ quality, definition, density }: Preset): void {
+  configure({ quality, definition, density, scale }: Preset): void {
     this.ambience.density = density;
     this.choreographer.density = density;
-    if (quality === this.level && definition === this.definition) return;
+    const graphics = renderingOf(quality, definition, scale);
+    const sameLevel = quality === this.level && definition === this.definition;
+    if (sameLevel && graphics.scale === this.graphics.scale) return;
     this.level = quality;
     this.definition = definition;
-    this.graphics = renderingOf(quality, definition);
-    this.quality = 1;
-    this.retriedResolution = false;
+    this.graphics = graphics;
     this.pace.reset();
-    this.build();
+    if (!sameLevel) this.build();
     this.applySize();
+  }
+
+  /**
+   * Monta a abertura e testa o aparelho com o show de verdade, no momento mais pesado e do
+   * tamanho da tela cheia. Termina com os ajustes automáticos escolhidos.
+   */
+  async load(report: Report): Promise<void> {
+    const start = performance.now();
+    const screenPixels = screen.width * screen.height;
+    this.enlargement = Math.max(1, Math.sqrt(screenPixels / (this.width * this.height)));
+    this.configure(this.tuner.current());
+    this.applySize();
+    this.choreographer.restart();
+    await this.assemble(this.choreographer.opening, (done, name) =>
+      report(0.35 + 0.35 * done, `Montando os personagens: ${name}`),
+    );
+
+    const test = (step: number) => {
+      const { quality } = this.tuner.current();
+      report(
+        0.7 + 0.2 * (1 - 0.7 ** step),
+        `Testando o aparelho: gráficos ${QUALITY_NAMES[quality]}`,
+      );
+      return this.rehearse();
+    };
+    let step = 1;
+    let cost = await test(step);
+    while (
+      cost < REHEARSAL.easy &&
+      performance.now() - start < REHEARSAL.climbFor &&
+      this.tuner.raise()
+    ) {
+      cost = await test(++step);
+    }
+    while (cost > REHEARSAL.fits && this.tuner.lower(cost)) cost = await test(++step);
+    this.tuner.settle(cost);
+
+    this.enlargement = 1;
+    this.stage.rehearsing = false;
+    this.applySize();
+    await this.assemble(
+      this.choreographer.waiting,
+      (done, name) => report(0.9 + 0.1 * done, `Chamando o resto do elenco: ${name}`),
+      start + PATIENCE_MILLISECONDS,
+    );
+    // O primeiro quadro já sai pronto, atrás da tela de carregamento.
+    this.draw();
+    this.pace.reset();
+  }
+
+  /** Monta as malhas que faltam, sem travar a página. Para no meio se passar do prazo. */
+  private async assemble(
+    cast: number[],
+    onProgress: (done: number, name: string) => void,
+    deadline = Infinity,
+  ): Promise<void> {
+    const missing = [...new Set(cast)].filter((species) => !isReady(species));
+    for (const [index, species] of missing.entries()) {
+      if (performance.now() > deadline) return;
+      onProgress(index / missing.length, CHARACTERS[species].name);
+      await breathe();
+      let since = performance.now();
+      while (!prepareSpecies(species)) {
+        if (performance.now() - since < ASSEMBLY_MILLISECONDS) continue;
+        await breathe();
+        since = performance.now();
+      }
+      this.recast(species);
+    }
+  }
+
+  /** Tempo de um quadro com os ajustes atuais, em milissegundos. */
+  private async rehearse(): Promise<number> {
+    await breathe();
+    const { density } = this.choreographer;
+    this.configure(this.tuner.current());
+    // A mesma dança em todos os testes, para o sorteio não parecer ganho ou perda.
+    if (this.choreographer.density !== density) this.choreographer.restart();
+    await this.assemble(this.choreographer.opening, () => undefined);
+    this.stage.rehearsing = true;
+    const gl = this.renderer.getContext();
+    const pixel = new Uint8Array(4);
+    const draw = (frames: number) => {
+      for (let frame = 0; frame < frames; frame++) {
+        this.draw();
+        // Sem mandar cada um para a placa, ela poderia descartar os que ninguém vai ver.
+        gl.flush();
+      }
+      // Ler um pixel obriga a placa a terminar. Uma vez por grupo: no show, ela não espera.
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    };
+    // Os primeiros compilam os materiais e não contam.
+    draw(2);
+    const costs: number[] = [];
+    const start = performance.now();
+    do {
+      await breathe();
+      const burst = performance.now();
+      // Rajadas, porque placa parada demora a acelerar.
+      do {
+        const before = performance.now();
+        draw(REHEARSAL.frames);
+        costs.push((performance.now() - before) / REHEARSAL.frames);
+      } while (performance.now() - burst < REHEARSAL.burst);
+    } while (performance.now() - start < REHEARSAL.milliseconds);
+    const settled = costs.slice(costs.length >> 1).sort((a, b) => a - b);
+    return settled[settled.length >> 1];
   }
 
   start(): void {
@@ -187,6 +333,7 @@ export class SceneRenderer {
     this.resizeObserver.disconnect();
     cancelAnimationFrame(this.frame);
     this.clearModels();
+    clearSpecies();
     clearSurfaces();
     this.pipeline.dispose();
     this.stage.dispose();
@@ -200,8 +347,12 @@ export class SceneRenderer {
       this.frame = requestAnimationFrame(this.tick);
       return;
     }
-    if (verdict === 'slow') this.slowDown();
-    if (verdict === 'smooth') this.speedUp();
+    if (
+      (verdict === 'slow' && this.tuner.lower(this.pace.typical)) ||
+      (verdict === 'smooth' && this.tuner.raise())
+    ) {
+      this.configure(this.tuner.current());
+    }
     try {
       this.draw();
     } catch (error) {
@@ -209,11 +360,17 @@ export class SceneRenderer {
       this.fail(error instanceof Error ? error.message : String(error));
       return;
     }
-    // Monta aos poucos quem vai entrar, para nenhuma estreia travar o show.
+    // Monta aos poucos quem vai entrar, para nenhuma estreia travar o show, e depois refaz
+    // quem está em cena com o detalhe de antes.
     const { waiting } = this.choreographer;
-    this.pending = waiting.filter((species) => !isReady(species));
-    if (this.pending.length) prepareSpecies(this.pending[0]);
-    else trimSpecies(new Set([...waiting, ...[...this.models.keys()].map((look) => look.species)]));
+    const cast = [...waiting, ...[...this.models.keys()].map((look) => look.species)];
+    this.pending = waiting.filter((species) => !isBuilt(species));
+    const stale = cast.filter((species) => !isReady(species));
+    const [next] = this.pending.length ? this.pending : stale;
+    if (next === undefined) trimSpecies(new Set(cast));
+    else if (this.pending.length || this.drawn % REFRESH_EVERY_FRAMES === 0) {
+      if (prepareSpecies(next)) this.recast(next);
+    }
     this.frame = requestAnimationFrame(this.tick);
   };
 
@@ -236,7 +393,7 @@ export class SceneRenderer {
   private build(): void {
     const { graphics } = this;
     this.clearModels();
-    clearSpecies();
+    restartSpecies();
     clearAccessories();
     setDetail(graphics.detail);
     this.pipeline?.dispose();
@@ -272,34 +429,18 @@ export class SceneRenderer {
     );
   }
 
+  /** As malhas da espécie foram trocadas: quem a usa é refeito no próximo quadro. */
+  private recast(species: number): void {
+    for (const [look, model] of this.models) {
+      if (look.species !== species) continue;
+      model.dispose();
+      this.models.delete(look);
+    }
+  }
+
   private clearModels(): void {
     for (const model of this.models.values()) model.dispose();
     this.models.clear();
-  }
-
-  /** Quadros atrasados: primeiro cai a resolução, depois o nível, se estiver no automático. */
-  private slowDown(): void {
-    const { adaptive } = this.graphics;
-    if ((!adaptive || this.quality < LOWER_LEVEL_BELOW) && this.onSlow()) return;
-    if (!adaptive || this.quality <= QUALITY.min) return;
-    // Quanto mais atrasado, maior o corte: não espera várias rodadas travado.
-    const [least, most] = QUALITY.step;
-    const step = Math.min(most, Math.max(least, Math.sqrt(16.7 / this.pace.typical)));
-    this.quality = Math.max(QUALITY.min, this.quality * step);
-    this.applySize();
-  }
-
-  /** Folga por um bom tempo: devolve a resolução, uma vez por nível, e depois sobe o nível. */
-  private speedUp(): void {
-    if (this.quality === 1) {
-      this.onSmooth();
-      return;
-    }
-    // Na TV, o corte é o que mantém o show fluido.
-    if (this.retriedResolution || this.graphics.economy) return;
-    this.retriedResolution = true;
-    this.quality = 1;
-    this.applySize();
   }
 
   private resize(): void {
@@ -314,13 +455,11 @@ export class SceneRenderer {
 
   private applySize(): void {
     const { width, height, camera, renderer, key } = this;
-    const { maxPixels, maxPixelRatio, scale } = this.graphics;
     const ratio = Math.min(
-      devicePixelRatio || 1,
-      maxPixelRatio,
-      Math.sqrt(maxPixels / (width * height)),
+      Math.min(devicePixelRatio || 1, MAX_PIXEL_RATIO) * this.enlargement,
+      Math.sqrt(MAX_PIXELS / (width * height)),
     );
-    renderer.setPixelRatio(ratio * scale * this.quality);
+    renderer.setPixelRatio(ratio * this.graphics.scale);
     renderer.setSize(width, height, false);
 
     const distance = height / 2 / Math.tan((FIELD_OF_VIEW * Math.PI) / 360);

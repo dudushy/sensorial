@@ -12,6 +12,11 @@ import { Look, createLook } from './looks';
 import { Family, castFor } from './cast';
 import { FAVORITES, MOVE_ENERGY, Move, Pose, RESTING, poseOf, randomMove, smooth } from './moves';
 
+/** Menos que isto, o palco parece vazio. */
+const FEWEST_ACTORS = 3;
+/** Sorteios até achar uma formação que caiba no limite. */
+const FORMATION_TRIES = 30;
+
 /** Quanto dura a caminhada de uma formação para a outra. */
 export const TRANSITION_BEATS = 16;
 /** Duração de cada dança, em frases de 8 batidas: de 30 s a 1 min. */
@@ -96,7 +101,7 @@ export interface Performer {
  * de uma dança para a outra sem corte.
  */
 export class Choreographer {
-  /** Densidade do palco: abaixo de 1 prefere formações com poucos personagens; acima, com muitas. */
+  /** Densidade do palco: abaixo de 1 limita quantos personagens dançam; acima, prefere muitos. */
   density = 1;
   private readonly actors: Actor[];
   private readonly formationBag: Bag<FormationKind>;
@@ -145,6 +150,26 @@ export class Choreographer {
   /** Quem espera fora da tela, para as malhas ficarem prontas antes da estreia. */
   get waiting(): number[] {
     return this.actors.filter(({ offstage }) => offstage).map(({ look }) => look.species);
+  }
+
+  /** Quem está na primeira formação. */
+  get opening(): number[] {
+    return this.actors.filter(({ slot }) => slot !== -1).map(({ look }) => look.species);
+  }
+
+  /** Recomeça o show com a densidade atual e o mesmo elenco. Só antes de ele começar. */
+  restart(): void {
+    this.current = this.createDance(0);
+    this.previous = undefined;
+    this.actors.forEach((actor, index) =>
+      Object.assign(actor, {
+        slot: index < this.current.formation.count ? index : -1,
+        previousSlot: -1,
+        moveStart: 0,
+        moveBeats: 0,
+        offstage: true,
+      }),
+    );
   }
 
   /** Tela cheia só estica as posições; girar o aparelho pede uma formação nova. */
@@ -222,8 +247,7 @@ export class Choreographer {
   }
 
   private createDance(startBeat: number): Dance {
-    const kind = this.formationBag.draw();
-    const formation = this.createFormation(kind);
+    const { kind, formation } = this.createFormation();
     const arrival = startBeat + TRANSITION_BEATS;
     return {
       vigor: this.vigorBag.draw(),
@@ -243,11 +267,26 @@ export class Choreographer {
     };
   }
 
-  private createFormation(kind: FormationKind): Formation {
-    const create = () => FORMATIONS[kind](this.width, this.height, this.random);
-    if (Math.abs(this.density - 1) < 0.1) return create();
-    const options = Array.from({ length: 5 }, create).sort((a, b) => a.count - b.count);
-    return this.density < 1 ? options[0] : options[options.length - 1];
+  private createFormation(): { kind: FormationKind; formation: Formation } {
+    const { density, formationBag, random } = this;
+    const create = (kind: FormationKind) => ({
+      kind,
+      formation: FORMATIONS[kind](this.width, this.height, random),
+    });
+    if (Math.abs(density - 1) < 0.1) return create(formationBag.draw());
+    if (density > 1) {
+      const kind = formationBag.draw();
+      const options = Array.from({ length: 5 }, () => create(kind));
+      return options.reduce((a, b) => (b.formation.count > a.formation.count ? b : a));
+    }
+    // Aparelho fraco: menos gente em cena é o que mais alivia, sem perder nitidez.
+    const limit = Math.max(FEWEST_ACTORS, Math.round(MAX_ACTORS * density));
+    let smallest = create(formationBag.draw());
+    for (let tries = 0; tries < FORMATION_TRIES && smallest.formation.count > limit; tries++) {
+      const option = create(formationBag.draw());
+      if (option.formation.count < smallest.formation.count) smallest = option;
+    }
+    return smallest;
   }
 
   private nextDance(beat: number): void {

@@ -10,6 +10,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { IconButtonComponent, IconComponent } from '@shyland-dev/ui';
+import { finishBoot, reportBoot } from '../boot';
 import { MusicPlayer } from './music/music-player';
 import { SceneRenderer } from './scene/scene-renderer';
 import { Settings } from './settings/settings';
@@ -58,6 +59,8 @@ export class App {
 
   /** O navegador só libera som e tela cheia depois do primeiro toque ou tecla. */
   protected readonly started = signal(false);
+  /** O show está montado e no ar. */
+  protected readonly loaded = signal(false);
   protected readonly musicOn = signal(false);
   /** Motivo de a cena não abrir, como falta de WebGL 2. */
   protected readonly failure = signal('');
@@ -68,15 +71,8 @@ export class App {
   protected readonly canFullscreen = document.fullscreenEnabled;
 
   constructor() {
-    afterNextRender(() => {
-      this.scene = this.createScene();
-      if (!this.scene) return;
-      this.scene.start();
-      this.music.prepare(() => {
-        if (!this.started()) this.setMusic(true);
-      });
-      void this.keepScreenOn();
-    });
+    this.clock.pause();
+    afterNextRender(() => void this.open());
 
     effect(() => {
       const preset = this.settings.current();
@@ -93,23 +89,35 @@ export class App {
     });
   }
 
-  private createScene(): SceneRenderer | undefined {
+  private async open(): Promise<void> {
+    this.music.prepare(() => this.setMusic(true));
     try {
-      return new SceneRenderer(
-        this.canvas().nativeElement,
-        this.clock,
-        this.timeline,
-        this.random,
-        this.settings.current(),
-        () => this.settings.lowerAutomaticQuality(),
-        () => this.settings.raiseAutomaticQuality(),
-        (reason) => this.failure.set(reason),
-      );
+      const scene = this.createScene();
+      await scene.load(reportBoot);
+      this.scene = scene;
+      // Os ajustes podem ter mudado durante o teste.
+      scene.configure(this.settings.current());
+      this.loaded.set(true);
+      if (!document.hidden) this.clock.resume();
+      scene.start();
+      if (this.started()) this.setMusic(true);
+      void this.keepScreenOn();
     } catch (error) {
       console.error('Não foi possível desenhar a cena.', error);
       this.failure.set(error instanceof Error ? error.message : String(error));
-      return undefined;
     }
+    finishBoot();
+  }
+
+  private createScene(): SceneRenderer {
+    return new SceneRenderer(
+      this.canvas().nativeElement,
+      this.clock,
+      this.timeline,
+      this.random,
+      this.settings,
+      (reason) => this.failure.set(reason),
+    );
   }
 
   protected wakeByKey(event: KeyboardEvent): void {
@@ -169,7 +177,7 @@ export class App {
       void this.music.suspend();
       return;
     }
-    this.clock.resume();
+    if (this.loaded()) this.clock.resume();
     if (this.started()) void this.music.resume();
     void this.keepScreenOn();
   }
@@ -180,6 +188,11 @@ export class App {
     this.showControls();
     if (!on) {
       this.music.mute();
+      return;
+    }
+    if (!this.loaded()) {
+      // Tocou durante o carregamento: o navegador já libera o som, e a música entra com o show.
+      void this.music.resume();
       return;
     }
     this.music.play().catch((error: unknown) => {

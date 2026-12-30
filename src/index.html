@@ -20,29 +20,43 @@
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   </head>
   <body>
-    <p id="boot">Carregando…</p>
+    <div id="boot">
+      <p id="boot-title">Carregando…</p>
+      <div
+        id="boot-bar"
+        role="progressbar"
+        aria-label="Carregando"
+        aria-valuemin="0"
+        aria-valuemax="100"
+      >
+        <span id="boot-fill"></span>
+      </div>
+      <p id="boot-detail">Abrindo o site</p>
+    </div>
     <sf-root></sf-root>
     <script>
       // Em sintaxe antiga de propósito: precisa rodar mesmo onde o resto não roda.
       (function () {
-        var started = Date.now();
         var failed = false;
-        function write(text) {
-          var boot = document.getElementById('boot');
-          if (boot) boot.textContent = text;
-          return !!boot;
+        var stage = 'início';
+        function find(part) {
+          return document.getElementById('boot-' + part);
         }
+        window.bootProgress = function (fraction, detail) {
+          if (failed || !find('bar')) return;
+          stage = detail;
+          find('detail').textContent = detail;
+          find('fill').style.transform = 'scaleX(' + fraction + ')';
+          find('bar').setAttribute('aria-valuenow', Math.round(fraction * 100));
+        };
         function show(reason) {
           failed = true;
           var version = /(Chrome|Version|Firefox)\/[\d.]+/.exec(navigator.userAgent);
-          write(
-            'Não foi possível abrir neste navegador. ' +
-              (version ? version[0] + '. ' : '') +
-              'Etapa: ' +
-              (window.bootStage || 'início') +
-              '. ' +
-              reason,
-          );
+          if (!find('bar')) return;
+          find('bar').style.display = 'none';
+          find('title').textContent = 'Não foi possível abrir neste navegador.';
+          find('detail').textContent =
+            (version ? version[0] + '. ' : '') + 'Etapa: ' + stage + '. ' + reason;
         }
         // Scripts de fora, como a medição de acessos da Cloudflare, não impedem o site de abrir.
         function isOurs(url) {
@@ -62,17 +76,6 @@
           true,
         );
         if (!('noModule' in HTMLScriptElement.prototype)) show('Navegador antigo demais.');
-        // Em aparelho lento, mostra que a abertura continua e onde está.
-        var timer = setInterval(function () {
-          var seconds = Math.round((Date.now() - started) / 1000);
-          if (failed) clearInterval(timer);
-          else if (seconds >= 5) {
-            var stage = window.bootStage || 'início';
-            if (!write('Carregando… ' + stage + ', ' + seconds + ' s')) {
-              clearInterval(timer);
-            }
-          }
-        }, 1000);
       })();
     </script>
     <noscript>Ative o JavaScript para ver o show.</noscript>

@@ -293,8 +293,13 @@ export class Ambience {
     for (const mesh of [...back.values(), ...ahead.values()]) {
       mesh.visible = mesh.count > 0;
       if (!mesh.visible) continue;
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      // Manda para a placa só os que estão em uso, e não o lote inteiro.
+      for (const attribute of [mesh.instanceMatrix, mesh.instanceColor]) {
+        if (!attribute) continue;
+        attribute.clearUpdateRanges();
+        attribute.addUpdateRange(0, mesh.count * attribute.itemSize);
+        attribute.needsUpdate = true;
+      }
     }
   }
 

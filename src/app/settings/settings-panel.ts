@@ -70,7 +70,9 @@ export class SettingsPanel {
   );
   protected readonly definition = computed(() => this.settings.current().definition);
   protected readonly definitionLabel = computed(() =>
-    this.definition() === 'auto' ? 'Definição: automática' : 'Definição',
+    this.definition() === 'auto'
+      ? `Definição: automática (${this.settings.current().scale < 1 ? 'reduzida' : 'alta'})`
+      : 'Definição',
   );
   protected readonly levels = computed(() => {
     const [choices, current] = [this.settings.choices(), this.settings.current()];

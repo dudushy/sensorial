@@ -108,10 +108,12 @@ describe('malhas dos personagens', () => {
     setDetail(0.45);
     CHARACTERS.slice(0, 40).forEach((_, index) => speciesParts(index));
     trimSpecies(new Set([0, 1]));
-    setDetail(1);
     const kept = CHARACTERS.map((_, index) => index).filter(isReady);
+    setDetail(1);
     expect(kept.length).toBeLessThan(30);
-    expect(kept).toEqual(expect.arrayContaining([0, 1, 39]));
+    expect(kept).toEqual(expect.arrayContaining([1, 39]));
+    // Malha de outro nível de detalhe continua servindo, mas pede para ser refeita.
+    expect([kept.includes(0), isReady(0), isReady(1)]).toEqual([false, true, false]);
     clearSpecies();
   });
 

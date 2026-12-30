@@ -14,7 +14,7 @@ import { sliceDepth } from './depth';
 import { EXPRESSIONS, Expression, FACE_REACH, createFaceTexture } from './faces';
 import { CHARACTERS } from './cast';
 import { Character, Face } from './character';
-import { frontRelief } from './geometry';
+import { detailOf, frontRelief } from './geometry';
 import { Look } from './looks';
 import { occlusionDirections, occlusionSteps } from './occlusion';
 import { FOLIAGE, SkinGraphics, TRIM, skinMaterial } from './skin';
@@ -35,6 +35,8 @@ interface SpeciesParts {
   faces: BufferGeometry[];
   /** Onde encaixa cada tipo de acessório. Vazio quando o formato não permite. */
   anchors: Record<Slot, Anchor[]>;
+  /** Detalhe com que as malhas foram feitas. */
+  fineness: number;
 }
 
 interface Anchor {
@@ -46,8 +48,11 @@ interface Anchor {
 const species = new Map<number, SpeciesParts>();
 const building = new Map<number, Generator<void, SpeciesParts>>();
 
+/** Há malha para estrear, mesmo que de outro nível de detalhe? */
+export const isBuilt = (index: number): boolean => species.has(index);
+
 /** A malha já está pronta? Montar na hora da estreia engasga aparelho fraco. */
-export const isReady = (index: number): boolean => species.has(index);
+export const isReady = (index: number): boolean => species.get(index)?.fineness === detailOf();
 
 /** Malhas da espécie, montadas uma vez e usadas por todos os personagens dela. */
 export function speciesParts(index: number): SpeciesParts {
@@ -58,14 +63,17 @@ export function speciesParts(index: number): SpeciesParts {
   }
 }
 
-/** Adianta uma etapa da montagem. */
-export function prepareSpecies(index: number): void {
+/** Adianta uma etapa da montagem. Devolve se acabou: quem usava as malhas velhas deve trocar. */
+export function prepareSpecies(index: number): boolean {
   let steps = building.get(index);
   if (!steps) building.set(index, (steps = buildSpecies(CHARACTERS[index])));
   const { done, value } = steps.next();
-  if (!done) return;
+  if (!done) return false;
+  const old = species.get(index);
+  if (old) disposeParts(old);
   species.set(index, value);
   building.delete(index);
+  return true;
 }
 
 const disposeParts = ({ body, detail, faces }: SpeciesParts): void => {
@@ -82,7 +90,9 @@ export function trimSpecies(used: Set<number>): void {
   }
 }
 
-/** Esquece as malhas prontas: o nível de detalhe mudou. */
+/** O nível de detalhe mudou: as malhas prontas servem até as novas chegarem. */
+export const restartSpecies = (): void => building.clear();
+
 export function clearSpecies(): void {
   for (const parts of species.values()) disposeParts(parts);
   species.clear();
@@ -90,6 +100,7 @@ export function clearSpecies(): void {
 }
 
 function* buildSpecies(character: Character): Generator<void, SpeciesParts> {
+  const fineness = detailOf();
   const body = character.body();
   yield;
   const detail = character.detail();
@@ -106,6 +117,7 @@ function* buildSpecies(character: Character): Generator<void, SpeciesParts> {
     detail,
     faces,
     anchors: anchorsOf(character, parts),
+    fineness,
   };
 }
 

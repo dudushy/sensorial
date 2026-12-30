@@ -8,13 +8,73 @@ body {
   overflow-y: hidden;
 }
 
-// Aviso de antes de o app abrir, ou de quando ele não consegue.
+// Carregamento, de antes de o app abrir até o show ficar pronto. Também mostra os erros.
 #boot {
-  position: relative;
+  display: flex;
+  position: fixed;
   z-index: 1;
-  margin-top: calc(var(--shy-dynamic-height-unit) * 45);
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  row-gap: calc(var(--shy-responsive-unit) * 8);
   padding-right: calc(var(--shy-responsive-unit) * 10);
   padding-left: calc(var(--shy-responsive-unit) * 10);
+  background-color: #000000;
   color: #ffffff;
   text-align: center;
+  transition-property: opacity;
+  transition-duration: 600ms;
+}
+
+#boot.boot--done {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#boot-title,
+#boot-detail {
+  margin-top: 0;
+  margin-right: 0;
+  margin-bottom: 0;
+  margin-left: 0;
+}
+
+#boot-title {
+  font-size: var(--shy-text-xl);
+}
+
+#boot-detail {
+  color: rgb(255 255 255 / 75%);
+  font-size: var(--shy-text-md);
+}
+
+// O `shy-progress` só existe depois de o Angular abrir; esta barra precisa aparecer antes.
+#boot-bar {
+  width: calc(var(--shy-responsive-unit) * 160);
+  max-width: 100%;
+  height: calc(var(--shy-responsive-unit) * 4);
+  overflow-x: hidden;
+  overflow-y: hidden;
+  border-top-left-radius: var(--shy-radius-xl);
+  border-top-right-radius: var(--shy-radius-xl);
+  border-bottom-right-radius: var(--shy-radius-xl);
+  border-bottom-left-radius: var(--shy-radius-xl);
+  background-color: rgb(255 255 255 / 18%);
+}
+
+// A transição roda fora da página: continua mesmo com ela ocupada montando o show.
+#boot-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background-color: var(--shy-color-primary);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition-property: transform;
+  transition-duration: 500ms;
+  transition-timing-function: ease-out;
 }

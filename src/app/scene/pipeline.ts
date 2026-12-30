@@ -18,8 +18,8 @@ import { wholeDepth } from './depth';
 import { StageLights } from './stage-lights';
 
 /** Só o que passa do branco da tela brilha: reflexos, luzinhas e holofotes. */
-const BLOOM = { strength: 0.42, radius: 0.65, threshold: 1 };
-const CINEMATIC_BLOOM = { strength: 0.4, radius: 0.8, threshold: 1.15 };
+const BLOOM = { strength: 0.36, radius: 0.65, threshold: 1.25 };
+const CINEMATIC_BLOOM = { strength: 0.3, radius: 0.75, threshold: 1.5 };
 /** A parede é fosca o bastante para o reflexo caber em uma imagem pequena. */
 const REFLECTION_SCALE = 1 / 3;
 const CINEMATIC_REFLECTION_SCALE = 1 / 2;
@@ -85,6 +85,7 @@ export class Pipeline {
   private readonly reflection?: WebGLRenderTarget;
   private readonly mirrored = new PerspectiveCamera();
   private readonly pixels = new Vector2();
+  private frame = 0;
 
   constructor(
     private readonly renderer: WebGLRenderer,
@@ -123,6 +124,7 @@ export class Pipeline {
 
   /** Chamar depois de mudar o tamanho do `renderer`. */
   resize(width: number, height: number): void {
+    this.frame = 0;
     const { renderer, composer, reflection, pixels } = this;
     renderer.getDrawingBufferSize(pixels);
     composer?.setPixelRatio(renderer.getPixelRatio());
@@ -135,12 +137,13 @@ export class Pipeline {
 
   render(seconds: number): void {
     const { renderer, scene, camera, composer, reflection } = this;
-    // As sombras são desenhadas uma vez por quadro, na primeira passada.
+    // Sombras e reflexo se revezam: tudo se move devagar, e metade da frequência não se nota.
+    const turn = this.frame++;
     renderer.shadowMap.autoUpdate = false;
-    renderer.shadowMap.needsUpdate = true;
+    renderer.shadowMap.needsUpdate = turn % 2 === 0;
     wholeDepth(renderer);
 
-    if (reflection) {
+    if (reflection && (turn === 0 || turn % 2 === 1)) {
       const hidden = this.unreflected.filter(({ visible }) => visible);
       for (const part of hidden) part.visible = false;
       this.stage.mirror(camera, this.mirrored);

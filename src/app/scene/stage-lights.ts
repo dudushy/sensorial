@@ -159,6 +159,8 @@ export class StageLights {
   /** Holofote mais forte, para os raios de luz: posição de 0 a 1 na tela e cor. */
   readonly sun = { at: new Vector2(0.5, 1), color: new Color(0) };
   private readonly dust?: ReturnType<typeof dustMotes>;
+  /** Tudo aceso: o teste da abertura mede o momento mais pesado do show. */
+  rehearsing = false;
 
   constructor(
     private readonly scene: Scene,
@@ -225,9 +227,10 @@ export class StageLights {
       if (seconds > lamp.offAt + FADE_SECONDS) {
         this.aim(lamp, seconds + this.random.range(...OFF_SECONDS));
       }
-      const power =
-        smooth((seconds - lamp.onAt) / FADE_SECONDS) *
-        (1 - smooth((seconds - lamp.offAt) / FADE_SECONDS));
+      const power = this.rehearsing
+        ? 1
+        : smooth((seconds - lamp.onAt) / FADE_SECONDS) *
+          (1 - smooth((seconds - lamp.offAt) / FADE_SECONDS));
       if (power > this.brightest) {
         this.brightest = power;
         this.sun.at.set(lamp.from, 0.99);

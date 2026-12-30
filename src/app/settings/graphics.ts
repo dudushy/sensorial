@@ -9,9 +9,6 @@ export type Definition = (typeof DEFINITIONS)[number];
 
 /** O que cada nível de gráficos liga. */
 export interface Graphics {
-  /** Teto de pixels desenhados: em TV 4K, desenha menor e deixa a tela ampliar. */
-  maxPixels: number;
-  maxPixelRatio: number;
   /** Cena em 16 bits por cor, com bloom e conversão para a tela só no final. */
   hdr: boolean;
   /** Amostras de antisserrilhado da cena em HDR. */
@@ -36,8 +33,6 @@ export interface Graphics {
 
 export const GRAPHICS: Record<Quality, Graphics> = {
   minimal: {
-    maxPixels: 1280 * 720,
-    maxPixelRatio: 1,
     hdr: false,
     samples: 0,
     spotlights: 0,
@@ -49,8 +44,6 @@ export const GRAPHICS: Record<Quality, Graphics> = {
     cinematic: false,
   },
   low: {
-    maxPixels: 1_000_000,
-    maxPixelRatio: 1.25,
     hdr: false,
     samples: 0,
     spotlights: 1,
@@ -62,10 +55,8 @@ export const GRAPHICS: Record<Quality, Graphics> = {
     cinematic: false,
   },
   medium: {
-    maxPixels: 2_000_000,
-    maxPixelRatio: 2,
     hdr: true,
-    samples: 2,
+    samples: 4,
     spotlights: 2,
     shadowSize: 1024,
     reflections: false,
@@ -75,8 +66,6 @@ export const GRAPHICS: Record<Quality, Graphics> = {
     cinematic: false,
   },
   high: {
-    maxPixels: 3_700_000,
-    maxPixelRatio: 2,
     hdr: true,
     samples: 4,
     spotlights: 3,
@@ -88,8 +77,6 @@ export const GRAPHICS: Record<Quality, Graphics> = {
     cinematic: false,
   },
   ultra: {
-    maxPixels: 3840 * 2160,
-    maxPixelRatio: 2,
     hdr: true,
     samples: 8,
     spotlights: 4,
@@ -108,32 +95,20 @@ export interface Rendering extends Graphics {
   scale: number;
   /** Antisserrilhado da própria tela, para os níveis sem HDR. */
   antialias: boolean;
-  /** Pode baixar a resolução se os quadros atrasarem. */
-  adaptive: boolean;
 }
 
-/** Alta: resolução cheia e bordas lisas, sempre. Baixa: imagem menor e sem antisserrilhado. */
-export function renderingOf(quality: Quality, definition: Definition): Rendering {
+const LOW_DEFINITION = 0.6;
+
+/**
+ * Alta: resolução cheia e bordas lisas, sempre. Baixa: imagem menor e sem antisserrilhado.
+ * Automática: como a alta, mas `scale` cai se nada mais segurar os quadros.
+ */
+export function renderingOf(quality: Quality, definition: Definition, scale = 1): Rendering {
   const graphics = GRAPHICS[quality];
-  if (definition === 'high') {
-    return {
-      ...graphics,
-      maxPixels: 3840 * 2160,
-      maxPixelRatio: 2,
-      samples: Math.max(4, graphics.samples),
-      scale: 1,
-      antialias: !graphics.hdr,
-      adaptive: false,
-    };
+  if (definition === 'low') {
+    return { ...graphics, samples: 0, scale: LOW_DEFINITION, antialias: false };
   }
-  const low = definition === 'low';
-  return {
-    ...graphics,
-    samples: low ? 0 : graphics.samples,
-    scale: low ? 0.6 : 1,
-    antialias: !low && quality === 'low',
-    adaptive: true,
-  };
+  return { ...graphics, scale: definition === 'high' ? 1 : scale, antialias: !graphics.hdr };
 }
 
 export interface Device {
@@ -155,6 +130,8 @@ export interface Device {
 export interface Preset {
   quality: Quality;
   definition: Definition;
+  /** Fração da resolução que o automático usa; vale só com a definição no automático. */
+  scale: number;
   volume: number;
   speed: number;
   density: number;
@@ -193,20 +170,12 @@ export function readDevice(): Device {
   return device;
 }
 
-/** Escolhe gráficos, volume, velocidade e densidade para o aparelho. */
-export function recommend(device: Device, quality = recommendQuality(device)): Preset {
-  const density =
-    { minimal: 0.5, low: 0.6, medium: 1, high: 1.3, ultra: 1.5 }[quality] *
-    (device.mobile ? 0.85 : 1);
-  return {
-    quality,
-    definition: 'auto',
-    density: Math.round(density * 20) / 20,
-    // Alto-falante de celular é fraco; o da TV enche a sala.
-    volume: device.tv ? 0.6 : device.mobile ? 0.9 : 0.75,
-    speed: device.reducedMotion ? 0.7 : quality === 'low' || quality === 'minimal' ? 0.9 : 1,
-  };
-}
+/** Volume e velocidade para o aparelho. O resto vem da escada do `autopilot.ts`. */
+export const comfortOf = ({ tv, mobile, reducedMotion }: Device) => ({
+  // Alto-falante de celular é fraco; o da TV enche a sala.
+  volume: tv ? 0.6 : mobile ? 0.9 : 0.75,
+  speed: reducedMotion ? 0.7 : 1,
+});
 
 /**
  * Força mínima da placa de vídeo para cada nível, na escala de `measurePower`. Referência:
@@ -215,63 +184,29 @@ export function recommend(device: Device, quality = recommendQuality(device)): P
 const POWER = { low: 15, medium: 80, high: 400, ultra: 1000 };
 
 /**
- * A medição decide; o nome da placa é o palpite quando não deu para medir. Núcleos e memória
- * pesam pouco: navegadores que protegem a privacidade inventam os dois.
+ * Por onde o teste da abertura começa. A medição decide; o nome da placa é o palpite quando
+ * não deu para medir. Um começo bom poupa espera: quem dá a palavra final é a cena de verdade.
  */
-function recommendQuality(device: Device): Quality {
-  const { gpu, cores, memory, maxTextureSize, power, mobile, tv } = device;
-  const atLeast = (level: keyof typeof POWER, guess: boolean) =>
-    power === undefined ? guess : power >= POWER[level];
-  const strong = STRONG_GPU.test(gpu);
-  if (SOFTWARE_GPU.test(gpu) || !atLeast('low', true)) return 'minimal';
-  // A placa de vídeo de TV é bem mais fraca que a de celular, e o navegador nem sempre diz qual é.
-  if (tv) return strong || atLeast('high', false) ? 'medium' : 'minimal';
-  if (WEAK_GPU.test(gpu) || !atLeast('medium', true) || maxTextureSize < 8192) return 'low';
-  const modest = cores <= 2 || (memory !== undefined && memory <= 2);
-  if (modest && !atLeast('high', false)) return 'low';
+export function firstGuess({
+  gpu,
+  cores,
+  memory,
+  maxTextureSize,
+  power,
+  mobile,
+  tv,
+}: Device): Quality {
+  if (SOFTWARE_GPU.test(gpu)) return 'minimal';
+  if (power === undefined) {
+    if (tv) return 'minimal';
+    if (WEAK_GPU.test(gpu) || maxTextureSize < 8192 || cores <= 2 || (memory ?? 8) <= 2) {
+      return 'low';
+    }
+    return STRONG_GPU.test(gpu) && !mobile && cores >= 6 ? 'high' : 'medium';
+  }
+  if (power < POWER.low) return 'minimal';
+  if (power < POWER.medium) return 'low';
   // Celular esquenta e perde força depois de alguns minutos.
-  if (mobile || !atLeast('high', strong && cores >= 6)) return 'medium';
-  return maxTextureSize >= 16_384 && atLeast('ultra', false) ? 'ultra' : 'high';
-}
-
-/**
- * Até onde o automático pode subir se sobrar folga: a medição da abertura às vezes erra para
- * menos. TV fica onde está, e celular esquenta. O ultra só entra pela medição.
- */
-export function highestQuality(device: Device): Quality {
-  const start = recommendQuality(device);
-  if (device.tv || SOFTWARE_GPU.test(device.gpu)) return start;
-  const top = device.mobile ? 'medium' : 'high';
-  return QUALITIES.indexOf(top) > QUALITIES.indexOf(start) ? top : start;
-}
-
-/** Nível automático durante o show: desce se não der conta, e volta a subir com cuidado. */
-export class AutomaticQuality {
-  quality: Quality;
-  private readonly highest: Quality;
-  /** Uma segunda chance por nível, para não ficar trocando sem parar. */
-  private readonly retried = new Set<Quality>();
-
-  constructor(device: Device) {
-    this.quality = recommendQuality(device);
-    this.highest = highestQuality(device);
-  }
-
-  /** Devolve se desceu. */
-  lower(): boolean {
-    const level = QUALITIES.indexOf(this.quality);
-    if (!level) return false;
-    this.quality = QUALITIES[level - 1];
-    return true;
-  }
-
-  /** Devolve se subiu. */
-  raise(): boolean {
-    const level = QUALITIES.indexOf(this.quality);
-    const next = QUALITIES[level + 1];
-    if (level >= QUALITIES.indexOf(this.highest) || this.retried.has(next)) return false;
-    this.retried.add(next);
-    this.quality = next;
-    return true;
-  }
+  if (power < POWER.high || mobile) return 'medium';
+  return power < POWER.ultra || maxTextureSize < 16_384 ? 'high' : 'ultra';
 }

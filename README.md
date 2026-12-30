@@ -23,14 +23,25 @@ Tudo é sorteado e desenhado na hora; não há vídeo, imagem nem arquivo de áu
 - **Imagem** (`pipeline.ts` e `occlusion.ts`): cena em HDR de 16 bits com bloom, convertida para as cores da tela no final (não é saída HDR para o monitor). A oclusão ambiente é calculada uma vez por modelo e guardada nas cores dos vértices, então não pesa nos quadros.
 - **Música** (`src/app/music`): `composer.ts` inventa melodia, harmonia, forma, tom e instrumentos; `synth.ts` toca com Web Audio. São 9 estilos (`genres.ts`), da canção de ninar ao samba e à festa. A coreografia mede quanto os personagens se mexem: o compositor escolhe o estilo por essa medida e, a cada compasso, põe ou tira percussão e acompanhamento.
 - **Ajustes** (`src/app/settings`): ver abaixo.
-- **Aparelho lento** (`pace.ts`): se os quadros demoram, a resolução cai sozinha; se não bastar e os gráficos estiverem no automático, o nível também desce. Antes, o show para de desenhar por 12 quadros para saber se a demora é da tela: na bateria, muitos navegadores limitam a 30 quadros por segundo, e aí nada é reduzido. Janela coberta por outra, que o navegador desenha uma vez por segundo, também não conta. Com 20 segundos de folga, o automático volta a subir, com uma segunda chance por nível (TV fica no mínimo).
+- **Carregamento** (`index.html`, `boot.ts` e `load` em `scene-renderer.ts`): a barra aparece antes do Angular e diz o que está sendo feito. Nesse tempo, o site monta o elenco e testa o aparelho com o show de verdade, no momento mais pesado e no tamanho da tela cheia.
+- **Aparelho lento** (`pace.ts`): se os quadros atrasarem durante o show, o automático cede mais um pouco. Antes, o show para de desenhar por 12 quadros para saber se a demora é da tela: na bateria, muitos navegadores limitam a 30 quadros por segundo, e aí nada é reduzido. Janela coberta por outra, que o navegador desenha uma vez por segundo, também não conta. Com 20 segundos de folga, ele recupera o que cedeu, uma vez por degrau, sem passar do que o teste da abertura aprovou.
+- **Menos trabalho por quadro:** sombras e reflexo se revezam, um quadro cada. Quando o nível muda no meio do show, as malhas são refeitas aos poucos.
 - **TVs antigas:** o site é compilado para Chrome 68 (LG webOS 5, de 2020). Navegadores sem as funções mais novas baixam também `src/compat.ts`. O build falha se sobrar sintaxe mais nova (`scripts/check-syntax.mjs`); por isso ele desliga a otimização de chunks do Angular, que a traz de volta. Se algo impedir a abertura, o motivo aparece na tela.
-- **Desempenho em TV:** o nível mínimo, que o automático escolhe para TVs, calcula luz e textura por vértice (`economy.ts`), usa malhas com cerca de um quinto dos triângulos e desenha em até 720p. Em todos os níveis, cada personagem usa uma fatia do buffer de profundidade (`depth.ts`), então a placa de vídeo pula os pixels escondidos.
+- **Desempenho em TV:** o nível mínimo calcula luz e textura por vértice (`economy.ts`) e usa malhas com cerca de um quinto dos triângulos. Em todos os níveis, cada personagem usa uma fatia do buffer de profundidade (`depth.ts`), então a placa de vídeo pula os pixels escondidos.
 - **Acessibilidade:** com "reduzir movimento" ligado no aparelho, os personagens não giram e quase não saem do lugar.
 
 ### Ajustes
 
-O botão de controles abre os quadros por segundo, gráficos, definição, volume, velocidade e densidade de elementos. Tudo começa no automático, que mede a placa de vídeo ao abrir (`benchmark.ts`, até um terço de segundo) e junta o resultado com o nome dela, memória, núcleos e tipo de aparelho (`graphics.ts`). Se depois os quadros atrasarem, ele desce sozinho. O console mostra o que foi medido. Tocar fora do painel fecha os ajustes. O que a pessoa mudar fica guardado no navegador.
+O botão de controles abre os quadros por segundo, gráficos, definição, volume, velocidade e densidade de elementos. Tudo começa no automático, e o que a pessoa mudar fica guardado no navegador. Tocar fora do painel fecha os ajustes.
+
+O automático não é um pacote pronto: é uma escada (`autopilot.ts`) que o teste da abertura sobe ou desce até caber em 60 quadros por segundo. A prioridade é, do que mais se protege ao que cede primeiro:
+
+1. **Nitidez:** resolução cheia e bordas lisas. Só cai se, com todo o resto no mínimo, o show não passar de 28 quadros por segundo, e volta se a perda não deixar o show mais rápido.
+2. **Música:** nunca é reduzida.
+3. **Densidade:** menos objetos e personagens.
+4. **Gráficos:** os níveis da tabela.
+
+O teste começa pelo palpite de uma medição rápida da placa (`benchmark.ts` e `graphics.ts`), e o console mostra o que foi escolhido. TV e celular seguem a mesma regra dos outros aparelhos.
 
 | Gráficos | Bloom e HDR | Sombras | Verniz | Reflexos | Holofotes |
 | -------- | ----------- | ------- | ------ | -------- | --------- |
@@ -40,7 +51,7 @@ O botão de controles abre os quadros por segundo, gráficos, definição, volum
 | Alto     | sim         | sim     | sim    | sim      | 3         |
 | Ultra    | sim         | sim     | sim    | sim      | 4         |
 
-A **definição** é separada dos efeitos: **Alta** usa a resolução cheia da tela (até 4K), suaviza as bordas em qualquer nível e nunca baixa a resolução; **Baixa** desenha com 60% da resolução e sem antisserrilhado; **Auto** segue o nível dos gráficos.
+A **definição** é separada dos efeitos: **Alta** usa a resolução cheia da tela (até 4K), suaviza as bordas em qualquer nível e nunca perde resolução; **Baixa** desenha com 60% da resolução e sem antisserrilhado; **Auto** é como a alta, com a exceção acima.
 
 O **Ultra** desenha em até 4K e soma acabamento de cinema: mapas de textura com relevo, rugosidade e sombreado para 14 materiais (casca de cítrico, polpa, miolo de pão, madeira, metal, pelúcia, tecido...), luz que atravessa a polpa, neblina nos fachos, raios de luz, poeira no ar, sombras de 4096 pixels, malhas mais finas, aberração de lente, vinheta e grão de filme. É para placa de vídeo dedicada. Os mapas (`surface-maps.ts`) são desenhados na própria placa, sem baixar imagens, e nem o código deles é baixado nos outros níveis.
 
