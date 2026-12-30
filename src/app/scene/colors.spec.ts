@@ -45,19 +45,25 @@ describe('cores', () => {
     }
   });
 
-  it('o palco mistura cores', () => {
+  it('o palco mistura cores e quase nunca repete personagem', () => {
     const counts: number[] = [];
+    let [twins, moments] = [0, 0];
     for (const seed of [1, 2, 3]) {
       const random = Random.seeded(seed);
       const show = new Choreographer(random, new Timeline(random), 1920, 1080);
       for (let beat = 0; beat < 3000; beat += 4) {
-        const stage = show.stageAt(beat).map(({ look }) => look.hue);
+        const performers = show.stageAt(beat);
+        const species = performers.map(({ look }) => look.species);
+        if (new Set(species).size < species.length) twins++;
+        moments++;
+        const stage = performers.map(({ look }) => look.hue);
         if (stage.length < 6) continue;
         // Os neutros (panda, ovelha) contam como mais uma cor.
         const hues = stage.filter((hue) => hue !== null);
         counts.push(variety(hues) + (hues.length < stage.length ? 1 : 0));
       }
     }
+    expect(twins / moments).toBeLessThan(0.05);
     counts.sort((a, b) => a - b);
     expect(counts[Math.floor(counts.length * 0.05)]).toBeGreaterThanOrEqual(3);
     expect(counts[Math.floor(counts.length / 2)]).toBeGreaterThanOrEqual(5);

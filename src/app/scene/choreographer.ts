@@ -270,7 +270,10 @@ export class Choreographer {
       );
     const choices = this.queue.slice(0, COLOR_CHOICES).map((family) => {
       const look = createLook(random, random.pick(family.members));
-      return { family, look, clash: crowded(look) };
+      // Repetir alguém que já está em cena é pior que repetir a cor.
+      const twins = others.filter(({ look: { species } }) => family.members.includes(species));
+      const twin = twins.reduce((sum, { slot }) => sum + (slot < 0 ? 15 : 20), 0);
+      return { family, look, clash: crowded(look) + twin };
     });
     const best = choices.reduce((one, other) => (other.clash < one.clash ? other : one));
     this.queue.splice(this.queue.indexOf(best.family), 1);

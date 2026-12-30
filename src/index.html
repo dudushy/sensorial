@@ -7,7 +7,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta
       name="description"
-      content="Frutas, legumes, doces, instrumentos e brinquedos sorridentes dançando e dando cambalhotas bem devagar, com música calma e sem fim."
+      content="Frutas, legumes, doces, instrumentos, brinquedos e animais sorridentes dançando e dando cambalhotas bem devagar, com música sem fim."
     />
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#000000" />
@@ -58,6 +58,25 @@
           find('detail').textContent =
             (version ? version[0] + '. ' : '') + 'Etapa: ' + stage + '. ' + reason;
         }
+        // Logo depois de uma publicação, a página antiga pode pedir arquivos que já saíram do ar:
+        // abrir de novo resolve. Depois de algumas tentativas, o problema é outro.
+        function retry(reason) {
+          if (failed || !find('bar')) return;
+          var tries = 5;
+          try {
+            tries = Number(sessionStorage.getItem('boot-tries')) || 0;
+            if (tries < 5) sessionStorage.setItem('boot-tries', String(tries + 1));
+          } catch (error) {
+            // Sem onde contar, recarregar poderia não ter fim.
+            tries = 5;
+          }
+          if (tries >= 5) return show(reason);
+          failed = true;
+          find('detail').textContent = 'Buscando a versão nova';
+          setTimeout(function () {
+            location.reload();
+          }, 3000);
+        }
         // Scripts de fora, como a medição de acessos da Cloudflare, não impedem o site de abrir.
         function isOurs(url) {
           return !!url && url.indexOf(location.origin + '/') === 0;
@@ -67,10 +86,11 @@
           function (event) {
             var file = event.target && event.target.src;
             if (file) {
-              if (isOurs(file)) show('Falha ao carregar ' + file);
+              if (isOurs(file)) retry('Falha ao carregar ' + file);
             } else if (isOurs(event.filename)) {
               var place = event.filename.split('/').pop() + ':' + event.lineno + ':' + event.colno;
-              show(event.message + ' (' + place + ')');
+              var missing = /import(ed|ing)|module script/i.test(event.message);
+              (missing ? retry : show)(event.message + ' (' + place + ')');
             }
           },
           true,

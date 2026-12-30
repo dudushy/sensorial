@@ -30,8 +30,8 @@ export const FAMILIES: Family[] = CATEGORIES.flatMap((characters, category) => {
   return [...families].map(([name, members]) => ({ name, category, members }));
 });
 
-/** Quantas famílias entram em cada cena. */
-const CAST_SIZE = [12, 18] as const;
+/** Quantas famílias entram em cada cena: com folga, para ninguém aparecer em dobro. */
+const CAST_SIZE = [22, 30] as const;
 
 /**
  * Elenco de uma cena: às vezes tudo misturado, às vezes só dois ou três assuntos. Um só deixaria

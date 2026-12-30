@@ -18,6 +18,12 @@ export const reportBoot: Report = (fraction, detail) =>
 export function finishBoot(): void {
   const boot = document.getElementById('boot');
   if (!boot) return;
+  try {
+    // Abriu: a contagem de tentativas do `index.html` recomeça.
+    sessionStorage.removeItem('boot-tries');
+  } catch {
+    // Navegador sem armazenamento: lá também não há contagem.
+  }
   boot.classList.add('boot--done');
   setTimeout(() => boot.remove(), FADE_MILLISECONDS);
 }
