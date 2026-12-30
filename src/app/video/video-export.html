@@ -5,8 +5,7 @@
       <p class="note" role="status">{{ status() }}</p>
       <shy-progress label="Gravação do vídeo" [value]="percent()" [max]="100" />
       <p class="note">
-        O show continua normalmente. Deixe esta página aberta; em outra aba, a gravação vai mais
-        rápido.
+        O show continua normalmente. Deixe esta página aberta até a gravação acabar.
       </p>
       <button shyButton type="button" variant="outline" size="sm" block (click)="studio.cancel()">
         Cancelar gravação

@@ -71,7 +71,7 @@ Em **Gravar vídeo**, nos ajustes, escolha de 1 a 10 minutos e a resolução. O 
 O código fica em `src/app/video`:
 
 - **Outro palco** (`video.worker.ts`): um worker desenha com a própria tela, os próprios personagens e um relógio que anda um quadro por vez. Nenhum quadro se perde, por mais lento que seja o aparelho, e sombras e reflexos são refeitos em todos.
-- **Prioridade da tela** (`Courtesy` em `film.ts`): se o show perder quadros, a gravação descansa mais entre um quadro e outro. O automático também não reduz os gráficos por causa dela. Com a aba escondida, o show pausa e a gravação corre solta.
+- **Prioridade da tela** (`Courtesy` em `film.ts`): se o show perder quadros, a gravação descansa mais entre um quadro e outro. O automático também não reduz os gráficos por causa dela. Com a aba escondida, o show pausa e a gravação não descansa.
 - **Final marcado** (`score.ts`): a última música é escrita para acabar junto com o vídeo, tirando ou repetindo partes e ajustando de leve o andamento.
 - **Som** (`soundtrack.ts`): a mesma partitura é tocada em silêncio, mais rápido que o tempo real, antes da imagem.
 - **Arquivo:** o [Mediabunny](https://mediabunny.dev) monta o MP4 direto no disco privado do site, então 10 minutos não enchem a memória. O arquivo é apagado na próxima gravação ou visita.
