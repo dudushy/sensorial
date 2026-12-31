@@ -522,6 +522,8 @@ export class CharacterModel {
   readonly root = new Group();
   /** Último quadro em que esteve em cena. */
   seenAt = 0;
+  /** Altura dos pés, do centro da tela para cima. */
+  foot = 0;
   private readonly body: BodyMove = {
     x: 0,
     y: 0,

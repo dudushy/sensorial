@@ -41,7 +41,7 @@ import { setOcclusion } from './occlusion';
 import { Look } from './looks';
 import { FrameProbe, ProbeReport } from './probe';
 import { Pace } from './pace';
-import { Pipeline } from './pipeline';
+import { Mirror, Pipeline } from './pipeline';
 import { clearSurfaces, loadSurfaces, surfaceUniforms } from './surfaces';
 import { floorAt } from './stage';
 import { LightCue, StageLights } from './stage-lights';
@@ -117,6 +117,8 @@ const BACKDROP = { pace: [0.55, 1.2], seconds: 5 } as const;
 const REFOCUS_SECONDS = 2.2;
 /** Quanto dos objetos some enquanto alguém dança sozinho sob o holofote. */
 const SOLO_CLEARING = 0.65;
+/** Quanto dos objetos some enquanto se dança no chão: os olhos ficam em quem dança. */
+const FLOOR_CLEARING = 0.5;
 /** Buraco maior que isto entre dois quadros é pausa, e não movimento. */
 const LONGEST_FRAME_SECONDS = 0.25;
 
@@ -144,6 +146,8 @@ export interface Tuner {
   current(): Preset;
   lower(milliseconds: number): boolean;
   raise(): boolean;
+  /** O show passou uma medição inteira sem atraso desde a última mudança. */
+  steady(): void;
   /** Sobe um nível inteiro. */
   leap(): boolean;
   /** Os ajustes atuais cabem no aparelho. */
@@ -229,6 +233,25 @@ export class SceneRenderer {
   private cartoon?: Cartoon;
   private flatLights?: FlatLights;
   private readonly squash = new Vector2();
+  /** O piso reflete cada um a partir dos próprios pés, e não de uma linha só para todos. */
+  private readonly mirror: Mirror = (() => {
+    const scene = this;
+    return {
+      get active() {
+        return scene.ground > 0.01;
+      },
+      get line() {
+        return scene.stage.floorHeight;
+      },
+      shift(reflected: boolean) {
+        const way = reflected ? 2 : -2;
+        for (const { root, foot } of scene.models.values()) {
+          root.position.y += way * (scene.stage.floorHeight - foot);
+        }
+      },
+      show: (image) => scene.floor.reflect(image),
+    };
+  })();
   private graphics: Rendering;
   /** Se a tela atual tem antisserrilhado; só dá para escolher ao criá-la. */
   private antialias: boolean;
@@ -603,6 +626,10 @@ export class SceneRenderer {
       this.frame = requestAnimationFrame(this.tick);
       return;
     }
+    if (this.pace.held) {
+      this.pace.held = false;
+      this.tuner.steady();
+    }
     if (
       (verdict === 'slow' && this.tuner.lower(this.pace.typical)) ||
       (verdict === 'smooth' && this.tuner.raise())
@@ -690,7 +717,12 @@ export class SceneRenderer {
     this.pipeline?.dispose();
     this.stage?.dispose();
     this.floor?.dispose();
-    this.floor = new StageFloor(this.scene, graphics.economy, graphics.contact);
+    this.floor = new StageFloor(
+      this.scene,
+      graphics.economy,
+      graphics.contact,
+      graphics.hdr && graphics.reflections > 0,
+    );
     // Em HDR, quem suaviza as bordas é a própria cena, e a tela não importa.
     if (!graphics.hdr && graphics.antialias !== this.antialias) this.replaceCanvas();
     this.flatLights?.dispose();
@@ -716,7 +748,6 @@ export class SceneRenderer {
       this.random,
       // No desenho em 2D, os holofotes são fachos chapados.
       graphics.economy ? 0 : graphics.spotlights,
-      graphics.shadowSize,
       graphics,
     );
     this.pipeline = new Pipeline(
@@ -724,7 +755,8 @@ export class SceneRenderer {
       this.scene,
       this.camera,
       this.stage,
-      [this.stage.back, this.stage.lens, this.ambience.front, this.floor.root],
+      this.mirror,
+      [this.stage.back, this.stage.lens, this.ambience.root, this.floor.root],
       graphics,
       { pixelRatio: this.pixelRatio, thorough: !!this.film },
     );
@@ -830,10 +862,11 @@ export class SceneRenderer {
       far: unit * 2.5 + Math.max(width, height) * 1.2,
     });
     key.shadow.camera.updateProjectionMatrix();
-    this.pipeline.resize();
-    this.floor.resize(width, height);
+    const pixels = renderer.getDrawingBufferSize(new Vector2());
+    this.pipeline.resize(height);
+    this.floor.resize(width, height, pixels);
     this.stage.floorHeight = height / 2 - floorAt(width, height, 0.3);
-    this.stage.resize(width, height, distance, renderer.getDrawingBufferSize(new Vector2()));
+    this.stage.resize(height, pixels);
   }
 
   /** Luz geral mais baixa com holofote aceso, e reflexos que passeiam devagar. */
@@ -864,7 +897,10 @@ export class SceneRenderer {
     const beat = this.timeline.beatAt(seconds);
     this.updateBackdrop(seconds, beat);
 
-    this.ground = this.choreographer.groundAt(beat);
+    // No teste do aparelho o relógio está parado, e o chão ainda nem teria aparecido: ele é
+    // medido inteiro, com o reflexo, que é o momento mais pesado.
+    this.ground =
+      this.stage.rehearsing && this.graphics.floor ? 1 : this.choreographer.groundAt(beat);
     // Quem está mais perto da beira do palco passa na frente.
     const performers = this.choreographer.stageAt(beat);
     // Ordena no lugar: são poucos, e a ordenação pronta copia a lista.
@@ -957,7 +993,7 @@ export class SceneRenderer {
     // E, quando alguém tem o destaque, o fundo se esvazia: os olhos vão para ele.
     const objects =
       Math.max(this.direction.objects, burstAt(this.direction, act, beat)) *
-      (1 - SOLO_CLEARING * this.lightCue.follow);
+      (1 - Math.max(SOLO_CLEARING * this.lightCue.follow, FLOOR_CLEARING * this.ground));
     backdrop.objects += (objects - backdrop.objects) * refocus;
     backdrop.discs += (this.direction.floor.discs - backdrop.discs) * refocus;
     backdrop.marks += (marksAt(this.direction, act, beat) - backdrop.marks) * refocus;
@@ -1005,6 +1041,7 @@ export class SceneRenderer {
 
     const { root, pivot } = model;
     root.renderOrder = order;
+    model.foot = this.height / 2 - (performer.y + size / 2);
     // Balanço leve o tempo todo, para o volume aparecer mesmo com o personagem parado.
     let turnX = 0.09 * Math.sin(time * 0.6);
     let turnY = performer.yaw + 0.24 * Math.sin(time * 0.45) * (1 - 0.6 * this.ground);

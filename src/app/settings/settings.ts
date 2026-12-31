@@ -113,6 +113,10 @@ export function parseChoices(text: string | null): Choices {
   return choices;
 }
 
+/** Se um degrau do automático desenha do jeito que a pessoa escolheu: em 3D ou em 2D. */
+export const sameDrawing = (chosen: Quality | undefined, quality: Quality): boolean =>
+  !chosen || (chosen === 'minimal') === (quality === 'minimal');
+
 /** Ajustes do show: automáticos pelo aparelho, a menos que a pessoa escolha. */
 @Service()
 export class Settings {
@@ -207,6 +211,11 @@ export class Settings {
     return this.autopilot.raise(this.matters) && this.climbed();
   }
 
+  /** O show andou sem atraso com os ajustes atuais. */
+  steady(): void {
+    this.autopilot.steady();
+  }
+
   /** O teste da abertura viu que os ajustes atuais cabem. */
   approve(): void {
     this.autopilot.approve();
@@ -233,6 +242,17 @@ export class Settings {
     );
   }
 
+  /**
+   * A nitidez de um degrau para o nível que a pessoa escolheu. A de um degrau do outro tipo de
+   * desenho foi pensada para ele: o 2D escolhido à mão fica inteiro enquanto o automático está
+   * nos degraus em 3D, e o 3D escolhido à mão continua na menor nitidez dele depois que o
+   * automático passa para os degraus em 2D, em vez de voltar a subir.
+   */
+  private scaleOf({ quality, scale }: Rung, chosen?: Quality): number {
+    if (sameDrawing(chosen, quality)) return scale;
+    return chosen === 'minimal' ? 1 : Math.min(scale, this.autopilot.softestSolid);
+  }
+
   private readonly matters = (rung: Rung): boolean => {
     const visible = ({ quality, definition, scale, density, objects, effects }: Preset) =>
       JSON.stringify([density, objects, renderingOf(quality, definition, scale, effects)]);
@@ -249,6 +269,7 @@ export class Settings {
       speed: Math.min(speed, baby ? BABY.speed : 1),
       definition: 'auto',
       ...rung,
+      scale: this.scaleOf(rung, choices.quality),
       objects: rung.density,
       ...(baby && { density: BABY.density, objects: BABY.objects }),
       ...choices,

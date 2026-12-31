@@ -113,8 +113,8 @@ const PACKAGES: Record<Quality, Options> = {
 /** O que está valendo, com o nível e as mudanças somados. */
 export const optionsOf = (quality: Quality, effects: Effects = {}): Options => {
   const options = { ...PACKAGES[quality], ...effects };
-  // No 3D, quem reflete é a parede do palco, que só existe onde há holofote.
-  if (quality !== 'minimal' && options.lights === 'off') options.reflections = 'off';
+  // No 3D, quem reflete é o chão do palco.
+  if (quality !== 'minimal' && options.floor === 'off') options.reflections = 'off';
   return options;
 };
 
@@ -333,11 +333,12 @@ export const comfortOf = ({ tv, mobile, reducedMotion }: Device) => ({
  * Força mínima da placa de vídeo para cada nível, na escala de `measurePower`. Referência:
  * uma RTX 4060 marca de 800 (parada) a 2200.
  */
-const POWER = { low: 15, medium: 80, high: 400, ultra: 1000 };
+const POWER = { medium: 80, high: 400, ultra: 1000 };
 
 /**
  * Por onde o teste da abertura começa. A medição decide; o nome da placa é o palpite quando
  * não deu para medir. Um começo bom poupa espera: quem dá a palavra final é a cena de verdade.
+ * Até o aparelho mais fraco começa pelo 3D, para o desenho em 2D ser só o último recurso.
  */
 export function firstGuess({
   gpu,
@@ -350,13 +351,11 @@ export function firstGuess({
 }: Device): Quality {
   if (SOFTWARE_GPU.test(gpu)) return 'minimal';
   if (power === undefined) {
-    if (tv) return 'minimal';
-    if (WEAK_GPU.test(gpu) || maxTextureSize < 8192 || cores <= 2 || (memory ?? 8) <= 2) {
+    if (tv || WEAK_GPU.test(gpu) || maxTextureSize < 8192 || cores <= 2 || (memory ?? 8) <= 2) {
       return 'low';
     }
     return STRONG_GPU.test(gpu) && !mobile && cores >= 6 ? 'high' : 'medium';
   }
-  if (power < POWER.low) return 'minimal';
   if (power < POWER.medium) return 'low';
   if (power < POWER.high) return 'medium';
   // Celular esquenta e perde força depois de alguns minutos: começa um nível abaixo.

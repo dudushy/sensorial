@@ -291,7 +291,9 @@ describe('direção de palco', () => {
       const counts: number[] = [];
       for (let at = start; at <= start + TRANSITION_BEATS; at += 0.5) {
         const performers = stage.stageAt(Math.max(beat, at));
-        counts.push(performers.filter(({ x }) => x > 0 && x < 1920).length);
+        // Quem flutua também entra por cima e por baixo.
+        const inside = ({ x, y }: Performer) => x > 0 && x < 1920 && y > 0 && y < 1080;
+        counts.push(performers.filter(inside).length);
       }
       const arrived = stage.stageAt(start + TRANSITION_BEATS + 0.01);
       const steps = new Set(counts).size;
@@ -365,24 +367,39 @@ describe('música e dança', () => {
     }
   });
 
-  it('alterna entre o chão e o ar, sem ficar preso em nenhum', () => {
-    const random = Random.seeded(12);
-    const timeline = new Timeline(random);
-    const show = new Choreographer(random, timeline, 1920, 1080);
-    const places: boolean[] = [];
-    let [kind, flips] = ['', 0];
-    for (let beat = 0; beat < 12_000; beat += 4) {
-      const stage = show.stageAt(beat);
-      if (!stage.length) continue;
-      const grounded = (STAGE_KINDS as string[]).includes(show.formationKind);
-      if (show.formationKind !== kind) places.push(grounded);
-      kind = show.formationKind;
-      if (!grounded && stage.some(({ axis, pose }) => axis !== 'y' && pose.turn > 1)) flips++;
+  it('dança no chão em 50% a 60% do tempo do show, sem ficar presa nele nem no ar', () => {
+    const shares: number[] = [];
+    /** A maior sequência de batidas no ar e no chão. */
+    const longest = [0, 0];
+    let flips = 0;
+    for (const seed of [3, 5, 7, 12, 21, 77]) {
+      const random = Random.seeded(seed);
+      const show = new Choreographer(random, new Timeline(random), 1920, 1080);
+      let [ground, samples] = [0, 0];
+      let since = 0;
+      let last = -1;
+      for (let beat = 0; beat < 12_000; beat += 4) {
+        const stage = show.stageAt(beat);
+        if (!stage.length) continue;
+        const presence = show.groundAt(beat);
+        const side = presence > 0.5 ? 1 : 0;
+        if (side !== last) [since, last] = [beat, side];
+        longest[side] = Math.max(longest[side], beat - since);
+        ground += presence;
+        samples++;
+        if (!presence && stage.some(({ axis, pose }) => axis !== 'y' && pose.turn > 1)) flips++;
+      }
+      shares.push(ground / samples);
     }
-    const share = places.filter(Boolean).length / places.length;
-    expect(share).toBeGreaterThan(0.25);
-    expect(share).toBeLessThan(0.5);
+    const average = shares.reduce((sum, share) => sum + share, 0) / shares.length;
+    expect(average).toBeGreaterThan(0.5);
+    expect(average).toBeLessThan(0.6);
+    // Nenhum show sozinho foge muito disso.
+    expect(Math.min(...shares)).toBeGreaterThan(0.45);
+    expect(Math.max(...shares)).toBeLessThan(0.65);
     expect(flips).toBeGreaterThan(100);
+    // Depois de três danças seguidas no chão, a próxima é no ar; e o ar puxa de volta.
+    expect(Math.max(...longest)).toBeLessThan(320);
   });
 
   it('música lenta tem pouca gente, e a de festa enche o palco', () => {

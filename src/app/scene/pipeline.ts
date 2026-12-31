@@ -8,6 +8,7 @@ import {
   Renderer,
   Scene,
   ShaderMaterial,
+  Texture,
   Vector2,
 } from '../engine';
 import { Graphics } from '../settings/graphics';
@@ -30,7 +31,18 @@ export interface PipelineOptions {
   thorough: boolean;
 }
 
-/** Etapas de um quadro: reflexo da parede, cena em HDR, brilho e conversão para a tela. */
+/** O reflexo no chão, visto por quem desenha o quadro. */
+export interface Mirror {
+  /** Há chão em cena para refletir alguém? */
+  readonly active: boolean;
+  /** Altura da linha em que a imagem se dobra, do centro da tela para cima. */
+  readonly line: number;
+  /** Põe cada um no lugar em que o reflexo encosta nos pés dele, ou de volta. */
+  shift(reflected: boolean): void;
+  show(image: Texture | null): void;
+}
+
+/** Etapas de um quadro: reflexo do chão, cena em HDR, brilho e conversão para a tela. */
 export class Pipeline {
   /** A cena em HDR; sem ela, o desenho vai direto para a tela. */
   private readonly stageImage?: RenderTarget;
@@ -53,18 +65,20 @@ export class Pipeline {
     uTime: { value: 0 },
   };
   private readonly sun = new Vector2();
-  /** A parede é fosca o bastante para o reflexo caber em uma imagem pequena. */
+  /** O piso é fosco o bastante para o reflexo caber em uma imagem pequena. */
   private readonly reflectionScale: number;
   private readonly reflection?: RenderTarget;
   private readonly mirrored = new PerspectiveCamera();
   private readonly pixels = new Vector2(1, 1);
   private frame = 0;
+  private height = 1;
 
   constructor(
     private readonly renderer: Renderer,
     private readonly scene: Scene,
     private readonly camera: PerspectiveCamera,
     private readonly stage: StageLights,
+    private readonly mirror: Mirror,
     /** Partes que o espelho não mostra. */
     private readonly unreflected: { visible: boolean }[],
     graphics: Graphics,
@@ -111,12 +125,13 @@ export class Pipeline {
         generateMipmaps: true,
         minFilter: LinearMipmapLinearFilter,
       });
-      stage.reflect(this.reflection.texture);
+      mirror.show(this.reflection.texture);
     }
   }
 
-  /** Chamar depois de mudar o tamanho do `renderer`. */
-  resize(): void {
+  /** Chamar depois de mudar o tamanho do `renderer`. `height` é a altura da cena. */
+  resize(height: number): void {
+    this.height = height;
     this.frame = 0;
     const { renderer, reflection, pixels } = this;
     renderer.getDrawingBufferSize(pixels);
@@ -142,8 +157,8 @@ export class Pipeline {
     renderer.shadowMap.needsUpdate = thorough || turn % 2 === 0;
     wholeDepth(renderer);
 
-    if (reflection && (thorough || turn === 0 || turn % 2 === 1)) {
-      const { unreflected } = this;
+    if (reflection && this.mirror.active && (thorough || turn === 0 || turn % 2 === 1)) {
+      const { unreflected, mirror, mirrored } = this;
       // Quem já estava escondido continua assim depois.
       let hidden = 0;
       for (let index = 0; index < unreflected.length; index++) {
@@ -151,10 +166,24 @@ export class Pipeline {
         hidden |= 1 << index;
         unreflected[index].visible = false;
       }
-      this.stage.mirror(camera, this.mirrored);
+      // De cabeça para baixo na própria projeção: a luz continua vindo de cima.
+      mirrored.copy(camera);
+      const { elements } = mirrored.projectionMatrix;
+      const line = (4 * mirror.line) / this.height;
+      for (let column = 0; column < 16; column += 4) {
+        elements[column + 1] = line * elements[column + 3] - elements[column + 1];
+      }
+      const { needsUpdate } = renderer.shadowMap;
+      renderer.shadowMap.needsUpdate = false;
+      mirror.shift(true);
+      const gl = renderer.getContext();
+      gl.frontFace(gl.CW);
       renderer.setRenderTarget(reflection);
-      renderer.render(scene, this.mirrored);
+      renderer.render(scene, mirrored);
       renderer.setRenderTarget(null);
+      gl.frontFace(gl.CCW);
+      mirror.shift(false);
+      renderer.shadowMap.needsUpdate = needsUpdate;
       for (let index = 0; index < unreflected.length; index++) {
         if (hidden & (1 << index)) unreflected[index].visible = true;
       }
@@ -182,7 +211,7 @@ export class Pipeline {
   }
 
   dispose(): void {
-    this.stage.reflect(null);
+    this.mirror.show(null);
     this.reflection?.dispose();
     this.bloom?.dispose();
     this.shafts?.lights.dispose();

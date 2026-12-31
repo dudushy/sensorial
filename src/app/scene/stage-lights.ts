@@ -5,13 +5,10 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
-  MeshLambertMaterial,
-  PerspectiveCamera,
   PlaneGeometry,
   Scene,
   ShaderMaterial,
   SpotLight,
-  Texture,
   Vector2,
 } from '../engine';
 import { LampPlace, LightPlan, lampAt } from '../show/direction';
@@ -28,8 +25,6 @@ const FADE_SECONDS = 3;
 const ON_SECONDS = [14, 30] as const;
 const OFF_SECONDS = [3, 12] as const;
 const INTENSITY = 3.6;
-/** Distância da parede do fundo, em menores lados da tela. */
-const WALL_DISTANCE = 0.42;
 /** Reflexos da lente entre a lâmpada e o lado oposto da tela: posição, raio e força. */
 const GHOSTS = [
   [0.38, 0.035, 0.5],
@@ -170,24 +165,18 @@ const lensMaterial = (core: boolean) =>
   });
 
 /**
- * Palco: holofotes que acendem em partes da tela e uma parede preta laqueada, que só
- * aparece onde há luz. É nela que caem as sombras e os reflexos dos personagens.
+ * Palco: holofotes que acendem em partes da tela, com facho e brilho de lente. O fundo é preto e
+ * vazio: sem parede, não há sombra nem reflexo atrás de quem dança.
  */
 export class StageLights {
-  /** Fachos e parede ficam atrás dos personagens; os brilhos da lente, na frente de tudo. */
+  /** Os fachos ficam atrás dos personagens; os brilhos da lente, na frente de tudo. */
   readonly back = new Group();
   readonly lens = new Group();
-  readonly wall: Mesh<PlaneGeometry, MeshLambertMaterial>;
   private readonly lamps: Lamp[] = [];
   private readonly flares: InstancedMesh;
   private readonly ghosts: InstancedMesh;
   private readonly plane = new PlaneGeometry(1, 1);
   private readonly quad = new PlaneGeometry(2, 2);
-  private readonly wallUniforms = {
-    uReflection: { value: null as Texture | null },
-    uReflectivity: { value: 0 },
-    uScreen: { value: new Vector2(1, 1) },
-  };
   private readonly matrix = new Matrix4();
   private readonly tint = new Color();
   private brightest = 0;
@@ -209,28 +198,15 @@ export class StageLights {
     private readonly scene: Scene,
     private readonly random: Random,
     count: number,
-    shadowSize: number,
     { fog = false, flares = true } = {},
   ) {
     this.back.renderOrder = -2;
     this.lens.renderOrder = 2000;
 
-    this.wall = new Mesh(this.plane, this.wallMaterial());
-    this.wall.receiveShadow = true;
-    this.wall.frustumCulled = false;
-    this.back.add(this.wall);
-    sliceDepth(this.wall, () => 0);
-    // Sem holofote não há o que mostrar: nem gasta uma tela inteira de pixels.
     this.back.visible = this.lens.visible = count > 0;
 
     for (let index = 0; index < count; index++) {
       const light = new SpotLight('#ffffff', 0, 0, 0.3, 0.75, 0);
-      light.castShadow = shadowSize > 0;
-      light.shadow.mapSize.setScalar(shadowSize || 1);
-      light.shadow.radius = 6;
-      light.shadow.intensity = 0.72;
-      light.shadow.bias = -0.0008;
-      light.shadow.normalBias = 1.5;
       const beam = new Mesh(this.plane, beamMaterial(fog));
       beam.frustumCulled = false;
       sliceDepth(beam, () => 0);
@@ -336,32 +312,8 @@ export class StageLights {
     mesh.setColorAt(at, this.tint);
   }
 
-  resize(width: number, height: number, cameraDistance: number, pixels: Vector2): void {
-    const unit = Math.min(width, height);
-    const depth = unit * WALL_DISTANCE;
-    const scale = ((cameraDistance + depth) / cameraDistance) * 1.05;
-    this.wall.position.z = -depth;
-    this.wall.scale.set(width * scale, height * scale, 1);
-    this.wallUniforms.uScreen.value.copy(pixels);
+  resize(height: number, pixels: Vector2): void {
     this.dust?.resize(pixels.y / height);
-    for (const { light } of this.lamps) {
-      light.shadow.camera.near = unit * 0.3;
-      light.shadow.camera.far = unit * 6;
-      light.shadow.camera.updateProjectionMatrix();
-    }
-  }
-
-  reflect(texture: Texture | null): void {
-    this.wallUniforms.uReflection.value = texture;
-    this.wallUniforms.uReflectivity.value = texture ? 0.42 : 0;
-  }
-
-  /** Posiciona a câmera que vê o palco pelo outro lado do espelho da parede. */
-  mirror(camera: PerspectiveCamera, mirrored: PerspectiveCamera): void {
-    mirrored.copy(camera);
-    mirrored.position.z = 2 * this.wall.position.z - camera.position.z;
-    mirrored.rotation.set(0, Math.PI, 0);
-    mirrored.updateMatrixWorld();
   }
 
   dispose(): void {
@@ -370,7 +322,6 @@ export class StageLights {
     this.dust?.dispose();
     this.plane.dispose();
     this.quad.dispose();
-    this.wall.material.dispose();
     for (const { light, beam } of this.lamps) {
       this.scene.remove(light, light.target);
       light.dispose();
@@ -424,8 +375,6 @@ export class StageLights {
     light.angle = Math.atan((unit * radius) / distance);
     light.color.copy(color);
     light.intensity = INTENSITY * power;
-    // Apagada, não gasta tempo desenhando sombra.
-    light.shadow.autoUpdate = power > 0;
 
     beam.visible = power > 0;
     const { uFrom, uTo, uWidth, uColor, uDepth, uTime } = beam.material.uniforms;
@@ -459,44 +408,5 @@ export class StageLights {
       const at = 1 - part[0];
       this.put(this.ghosts, index * GHOSTS.length + ghost, unit * part[1], x * at, y * at);
     }
-  }
-
-  /** Parede que só responde aos holofotes: a luz geral e o ambiente não chegam nela. */
-  private wallMaterial(): MeshLambertMaterial {
-    const material = new MeshLambertMaterial({ color: '#6b6480', depthWrite: false });
-    material.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, this.wallUniforms);
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-          uniform sampler2D uReflection;
-          uniform float uReflectivity;
-          uniform vec2 uScreen;`,
-        )
-        .replace(
-          '#include <opaque_fragment>',
-          `if (uReflectivity > 0.0) {
-            vec2 at = gl_FragCoord.xy / uScreen;
-            at.x = 1.0 - at.x;
-            vec3 seen = vec3(0.0);
-            for (int i = 0; i < 8; i++) {
-              float turn = float(i) * 2.4;
-              vec2 offset = vec2(cos(turn), sin(turn)) * sqrt(float(i) + 0.5) * 0.0035;
-              offset.x *= uScreen.y / uScreen.x;
-              seen += textureLod(uReflection, at + offset, 1.5).rgb;
-            }
-            outgoingLight += min(seen / 8.0, vec3(1.2)) * uReflectivity;
-          }
-          // Ruído mínimo, para o degradê escuro não formar faixas.
-          // Sem seno: ele repetia o desenho a cada poucos pixels e o grão virava uma grade.
-          vec3 mote = fract(vec3(gl_FragCoord.xyx) * 0.1031);
-          mote += dot(mote, mote.yzx + 33.33);
-          float grain = fract((mote.x + mote.y) * mote.z);
-          outgoingLight *= 0.97 + 0.06 * grain;
-          #include <opaque_fragment>`,
-        );
-    };
-    return material;
   }
 }
