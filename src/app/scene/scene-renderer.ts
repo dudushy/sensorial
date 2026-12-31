@@ -39,8 +39,9 @@ import { MAX_ACTORS, prepareFigures } from './formations';
 import { setDetail } from './geometry';
 import { setOcclusion } from './occlusion';
 import { Look } from './looks';
-import { FrameProbe, ProbeReport } from './probe';
+import { FrameProbe } from './probe';
 import { Pace } from './pace';
+import { Casting, TrialStage, castShow } from './trial';
 import { Mirror, Pipeline } from './pipeline';
 import { clearSurfaces, loadSurfaces, surfaceUniforms } from './surfaces';
 import { floorAt } from './stage';
@@ -139,6 +140,11 @@ export interface Film {
   pixelRatio: number;
   /** O mesmo que "reduzir movimento" no aparelho. */
   calm: boolean;
+  /**
+   * Na tela, com as economias do show ao vivo: é o roteiro de medição (`trial.ts`), que precisa
+   * do mesmo tamanho em toda rodada. Sem isto, é a gravação de um vídeo, sem economia nenhuma.
+   */
+  live?: boolean;
 }
 
 /** Quem decide o que ceder ou recuperar conforme o aparelho dá conta. */
@@ -154,6 +160,8 @@ export interface Tuner {
   approve(): void;
   readonly approved: boolean;
   settle(milliseconds: number): void;
+  /** Os ajustes não mudam: é uma medição com o nível escolhido. */
+  readonly fixed?: boolean;
 }
 
 const QUALITY_NAMES: Record<Quality, string> = {
@@ -176,14 +184,15 @@ const breathe = () =>
   });
 
 /** Desenha o show em 3D, quadro a quadro. Uma unidade da cena vale um pixel da tela. */
-export class SceneRenderer {
+export class SceneRenderer implements TrialStage {
   private renderer: Renderer;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(FIELD_OF_VIEW);
   private resizeObserver?: ResizeObserver;
   private readonly reducedMotion: { readonly matches: boolean };
   private readonly ambience: Ambience;
-  private readonly choreographer: Choreographer;
+  private choreographer: Choreographer;
+  private casting: Casting = { density: 1, objects: 1, floor: true };
   private readonly models = new Map<Look, CharacterModel>();
   /** Quem espera fora da tela já montado e na placa de vídeo, para a estreia não custar nada. */
   private readonly spares = new Map<Look, CharacterModel>();
@@ -302,9 +311,10 @@ export class SceneRenderer {
     const { width, height } = film ?? this.screenSize ?? { width: innerWidth, height: innerHeight };
     this.width = width;
     this.height = height;
-    this.ambience = new Ambience(random);
+    // Cada parte com os próprios sorteios: com semente, o que uma gasta não muda as outras.
+    this.ambience = new Ambience(random.fork(2));
     this.scene.add(this.ambience.root);
-    this.choreographer = new Choreographer(random, timeline, this.width, this.height);
+    this.choreographer = new Choreographer(random.fork(1), timeline, this.width, this.height);
     this.build();
     this.configure(preset);
   }
@@ -352,12 +362,61 @@ export class SceneRenderer {
     return { frames: this.drawn, width, height };
   }
 
-  /** Mede o show por alguns segundos, do jeito que ele está. */
-  measure(seconds: number, onDone: (report: ProbeReport) => void): void {
-    this.probe = new FrameProbe(this.renderer.getContext(), seconds, (report) => {
-      this.probe = undefined;
-      onDone(report);
-    });
+  /** Quem recebe os tempos de cada quadro e de cada etapa dele, ou ninguém. */
+  watch(probe?: FrameProbe): void {
+    this.probe = probe;
+    this.renderer.onPass = probe?.enter;
+  }
+
+  get context(): WebGL2RenderingContext {
+    return this.renderer.getContext();
+  }
+
+  /** Memória de vídeo que o show ocupa agora, em bytes, pelas contas do motor. */
+  get videoMemory(): Record<string, number> {
+    return this.renderer.memory();
+  }
+
+  /** Põe na placa de vídeo, de uma vez, as texturas e o elenco do instante atual. */
+  async settle(): Promise<void> {
+    await this.surfaces;
+    if (surfaceUniforms.uSurfaces.value) surfaceUniforms.uSurfaceFade.value = 1;
+    this.finishStage();
+  }
+
+  /** Monta já quem está em cena e quem espera a vez. */
+  private finishStage(): void {
+    const { cast } = this;
+    cast.length = 0;
+    this.choreographer.collectWaiting(cast);
+    for (const look of this.models.keys()) cast.push(look.species);
+    this.finishCast(cast);
+  }
+
+  /**
+   * Um passo do roteiro de medição, no instante do relógio. Sem `now`, só a dança anda: nada é
+   * desenhado, e as malhas são montadas na hora, para o passo não depender dos ajudantes.
+   */
+  step(now?: number): void {
+    const { info } = this.renderer;
+    info.calls = info.triangles = 0;
+    if (now === undefined) {
+      this.finishStage();
+      this.draw(false);
+      return;
+    }
+    this.probe?.begin(now);
+    this.draw();
+    this.prepareCast();
+    this.prepareSpares();
+    this.probe?.end(info.calls, info.triangles);
+  }
+
+  /** A imagem atual, para comparar duas versões do mesmo instante. */
+  snapshot(): Promise<Blob | null> {
+    this.draw();
+    const canvas = this.canvas as HTMLCanvasElement;
+    return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
   }
 
   private fail(reason: string): void {
@@ -376,6 +435,7 @@ export class SceneRenderer {
     this.choreographer.density = density;
     this.choreographer.gapless = !objects;
     const graphics = renderingOf(quality, definition, scale, effects);
+    this.casting = { density, objects, floor: graphics.floor };
     this.choreographer.allowFloor(graphics.floor, this.timeline.beatAt(this.clock.seconds));
     const looks = (rendering: Rendering) => JSON.stringify({ ...rendering, scale: 0 });
     const sameLevel = looks(graphics) === looks(this.graphics);
@@ -393,7 +453,10 @@ export class SceneRenderer {
   async load(report: Report): Promise<void> {
     const start = performance.now();
     const screenPixels = screen.width * screen.height;
-    this.enlargement = Math.max(1, Math.sqrt(screenPixels / (this.width * this.height)));
+    // O roteiro de medição já tem o tamanho que pediu.
+    this.enlargement = this.film
+      ? 1
+      : Math.max(1, Math.sqrt(screenPixels / (this.width * this.height)));
     this.configure(this.tuner.current());
     this.applySize();
     this.choreographer.restart(true);
@@ -410,7 +473,8 @@ export class SceneRenderer {
       return this.rehearse();
     };
     // Quem manda é o ritmo da tela: na bateria, o navegador pode limitar a 30 quadros.
-    const rhythm = await this.rhythm();
+    // No roteiro de medição com o nível fixo, não há o que testar.
+    const rhythm = this.tuner.fixed ? undefined : await this.rhythm();
     const budget = Math.max(REHEARSAL.target, rhythm ?? 0) * REHEARSAL.slack;
     // O prazo da subida conta daqui: aparelho que demorou a montar o elenco também é testado.
     const testing = performance.now();
@@ -432,7 +496,12 @@ export class SceneRenderer {
 
     this.enlargement = 1;
     this.stage.rehearsing = false;
-    this.choreographer.restart();
+    // Com semente, o show não pode depender de quantos testes o aparelho precisou: o elenco e
+    // as danças recomeçam do zero, com os sorteios deles intactos.
+    if (this.random.repeatable) {
+      const { timeline, width, height } = this;
+      this.choreographer = castShow(this.random, timeline, width, height, this.casting);
+    } else this.choreographer.restart();
     this.applySize();
     await this.assemble(
       [...this.choreographer.opening, ...this.choreographer.waiting],
@@ -600,6 +669,8 @@ export class SceneRenderer {
   }
 
   start(): void {
+    // O roteiro de medição tem tamanho fixo e anda no próprio passo.
+    if (this.film) return;
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(this.canvas as HTMLCanvasElement);
     this.resize();
@@ -637,14 +708,9 @@ export class SceneRenderer {
       this.configure(this.tuner.current());
     }
     try {
-      this.renderer.info.calls = this.renderer.info.triangles = 0;
-      this.probe?.begin(now);
-      this.draw();
       // Monta aos poucos quem vai entrar, para nenhuma estreia travar o show, e depois refaz
       // quem está em cena com o detalhe de antes. Conta no tempo medido: é trabalho do quadro.
-      this.prepareCast();
-      this.prepareSpares();
-      this.probe?.end(this.renderer.info.calls, this.renderer.info.triangles);
+      this.step(now);
     } catch (error) {
       // Sem isto, o show pararia em uma tela preta sem explicação.
       this.fail(error instanceof Error ? error.message : String(error));
@@ -745,7 +811,7 @@ export class SceneRenderer {
     this.key.shadow.map = null;
     this.stage = new StageLights(
       this.scene,
-      this.random,
+      this.random.fork(3),
       // No desenho em 2D, os holofotes são fachos chapados.
       graphics.economy ? 0 : graphics.spotlights,
       graphics,
@@ -758,7 +824,7 @@ export class SceneRenderer {
       this.mirror,
       [this.stage.back, this.stage.lens, this.ambience.root, this.floor.root],
       graphics,
-      { pixelRatio: this.pixelRatio, thorough: !!this.film },
+      { pixelRatio: this.pixelRatio, thorough: !!this.film && !this.film.live },
     );
   }
 
@@ -892,7 +958,8 @@ export class SceneRenderer {
     scene.environmentRotation.y = seconds * 0.06;
   }
 
-  private draw(): void {
+  /** Sem `shown`, a dança, as luzes e os objetos andam, e nada vai para a tela. */
+  private draw(shown = true): void {
     const seconds = this.clock.seconds;
     const beat = this.timeline.beatAt(seconds);
     this.updateBackdrop(seconds, beat);
@@ -930,6 +997,7 @@ export class SceneRenderer {
     }
     this.updateLights(seconds, beat);
     this.updateFloor(seconds, beat, performers);
+    if (!shown) return;
     this.cartoon?.draw();
     this.pipeline.render(seconds);
     this.drawn++;

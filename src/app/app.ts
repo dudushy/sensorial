@@ -19,24 +19,36 @@ import {
 } from '@shyland-dev/ui';
 import { finishBoot, reportBoot } from '../boot';
 import { MusicPlayer } from './music/music-player';
-import { SceneRenderer } from './scene/scene-renderer';
-import { Settings } from './settings/settings';
+import { FrameProbe } from './scene/probe';
+import { SceneRenderer, Tuner } from './scene/scene-renderer';
+import { TRIAL_STEP, parseTrial, planTakes, runTrial, scoreOf } from './scene/trial';
+import { Preset, renderingOf } from './settings/graphics';
+import { BABY, Settings } from './settings/settings';
 import { PanelData, SettingsPanel } from './settings/settings-panel';
 import { Random } from './show/random';
-import { ShowClock, Timeline } from './show/timeline';
+import { ShowClock } from './show/timeline';
 import { VideoExport } from './video/video-export';
 import { VideoStudio } from './video/video-studio';
 
 const HIDE_CONTROLS_AFTER_MILLISECONDS = 4000;
-/** Teclas que o navegador não aceita como permissão, ou que só navegam. */
-/** `?medir=20&semente=7&espera=5` mede o show por 20 segundos, com o mesmo roteiro sempre. */
+/**
+ * `?medir=20&espera=5` mede por 20 segundos o show que estiver na tela. Com `&semente=7`, o show
+ * vira um roteiro fixo, igual em toda rodada (`trial.ts`), e a medição é dos trechos pesados dele.
+ */
 const query = new URLSearchParams(location.search);
 const MEASURE = {
   seconds: Number(query.get('medir')) || 0,
   settle: Number(query.get('espera') ?? 8),
 };
+const TRIAL = parseTrial(query);
 const seed = query.has('semente') ? Number(query.get('semente')) : undefined;
+/** Onde a medição deixa o resultado, para quem a rodou ler. */
+const results = window as unknown as {
+  sensorialReport?: unknown;
+  sensorialTrial?: { held: boolean; shot(): Promise<Blob | null> };
+};
 
+/** Teclas que o navegador não aceita como permissão, ou que só navegam. */
 const IGNORED_KEYS = ['Escape', 'Tab', 'Shift', 'Control', 'Alt', 'Meta'];
 
 @Component({
@@ -63,10 +75,18 @@ export class App {
   private readonly dialogs = inject(DialogService);
   private readonly random = seed === undefined ? new Random() : Random.seeded(seed);
   private readonly clock = new ShowClock();
-  private readonly timeline = new Timeline(this.random, {
-    styles: untracked(this.settings.styles),
-  });
-  private readonly music = new MusicPlayer(this.clock, this.timeline, this.random);
+  /** No roteiro de medição, o modo pode vir do endereço, sem mexer no que está guardado. */
+  private readonly baby =
+    ((TRIAL?.quality ? TRIAL.mode : undefined) ?? untracked(this.settings.mode)) === 'baby';
+  private readonly score = {
+    styles: TRIAL?.quality
+      ? this.baby
+        ? (['calm'] as const)
+        : []
+      : untracked(this.settings.styles),
+  };
+  private readonly timeline = scoreOf(this.random, this.score);
+  private readonly music = new MusicPlayer(this.clock, this.timeline, this.random.fork(4));
   private scene?: SceneRenderer;
   private hideTimer = 0;
   private recording?: ShyOverlayRef;
@@ -134,6 +154,11 @@ export class App {
   private async open(): Promise<void> {
     this.music.prepare(() => this.setMusic(true));
     try {
+      if (TRIAL) {
+        await this.rehearse();
+        finishBoot();
+        return;
+      }
       const scene = this.createScene();
       await scene.load(reportBoot);
       this.scene = scene;
@@ -155,11 +180,100 @@ export class App {
   /** Rodada de medição: espera o show assentar e deixa o resultado na página. */
   private measure(scene: SceneRenderer): void {
     setTimeout(() => {
-      scene.measure(MEASURE.seconds, (report) => {
-        console.info('Medição do show', JSON.stringify(report));
-        (window as unknown as { sensorialReport?: unknown }).sensorialReport = report;
-      });
+      const probe = new FrameProbe(scene.context, MEASURE.seconds);
+      scene.watch(probe);
+      setTimeout(() => {
+        scene.watch();
+        // As últimas respostas da placa de vídeo chegam alguns quadros depois.
+        setTimeout(() => {
+          if (!probe.settled) console.warn('Faltaram respostas da placa de vídeo.');
+          this.publish(probe.report(), scene);
+        }, 500);
+      }, MEASURE.seconds * 1000);
     }, MEASURE.settle * 1000);
+  }
+
+  private publish(report: object, scene: SceneRenderer): void {
+    const memory = scene.videoMemory;
+    const megabytes = Object.fromEntries(
+      Object.entries(memory).map(([part, bytes]) => [part, Math.round(bytes / 2 ** 20)]),
+    );
+    results.sensorialReport = { ...report, videoMemory: megabytes };
+    console.info('Medição do show', JSON.stringify(results.sensorialReport));
+  }
+
+  /**
+   * Roteiro de medição: o show com semente, passo de tempo fixo e, se pedido, nível e tamanho
+   * fixos. Não toca música nem guarda ajustes.
+   */
+  private async rehearse(): Promise<void> {
+    const trial = TRIAL!;
+    const { settings } = this;
+    const clock = { seconds: 0 };
+    const preset: Preset | undefined = trial.quality && {
+      quality: trial.quality,
+      definition: 'high',
+      scale: 1,
+      volume: 0,
+      speed: this.baby ? BABY.speed : 1,
+      density: this.baby ? BABY.density : trial.density,
+      objects: this.baby ? BABY.objects : trial.density,
+      effects: { ...(this.baby && BABY.effects), ...trial.effects },
+    };
+    const fixed: Tuner | undefined = preset && {
+      current: () => preset,
+      lower: () => false,
+      raise: () => false,
+      steady: () => undefined,
+      leap: () => false,
+      approve: () => undefined,
+      approved: true,
+      settle: () => undefined,
+      fixed: true,
+    };
+    const canvas = this.canvas().nativeElement;
+    const { width, height } = trial.screen ?? {
+      width: canvas.clientWidth,
+      height: canvas.clientHeight,
+    };
+    const scene = new SceneRenderer(
+      canvas,
+      clock,
+      this.timeline,
+      this.random,
+      fixed ?? settings,
+      (reason) => this.failure.set(reason),
+      {
+        width,
+        height,
+        pixelRatio: trial.screen ? 1 : devicePixelRatio || 1,
+        calm: false,
+        live: true,
+      },
+    );
+    await scene.load(reportBoot);
+    this.loaded.set(true);
+    const chosen = fixed ? preset! : settings.current();
+    const { quality, definition, scale, effects, density, objects, speed } = chosen;
+    const { floor } = renderingOf(quality, definition, scale, effects);
+    const takes = planTakes(
+      this.random,
+      width,
+      height,
+      { density, objects, floor },
+      speed,
+      Math.round(trial.seconds / 3 / TRIAL_STEP),
+      this.score,
+    );
+    console.info('Roteiro de medição', JSON.stringify(takes));
+    const state = { held: false, shot: () => scene.snapshot() };
+    results.sensorialTrial = state;
+    const held = () => {
+      state.held = true;
+    };
+    void runTrial(scene, clock, takes, speed, trial, held).then((report) =>
+      this.publish({ ...report, preset: chosen }, scene),
+    );
   }
 
   private createScene(): SceneRenderer {

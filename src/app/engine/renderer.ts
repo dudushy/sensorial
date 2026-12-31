@@ -174,7 +174,12 @@ export class Renderer implements Drawing {
   readonly floatTargets: boolean;
   readonly maxAnisotropy: number;
   onShaderError?: (reason: string) => void;
-  /** Chamadas de desenho e triângulos do último `render`, para medir. */
+  /** Avisa quem mede o quadro de que uma etapa dele começou. */
+  onPass?: (
+    pass: 'shadow' | 'reflection' | 'scene' | 'resolve' | 'bloom' | 'rays' | 'film',
+  ) => void;
+  /** Etapa em andamento, para voltar a ela depois das sombras. */
+  private pass: 'reflection' | 'scene' = 'scene';
   /** Soma de tudo que foi desenhado; quem lê é que zera. */
   readonly info = { calls: 0, triangles: 0 };
 
@@ -333,8 +338,11 @@ export class Renderer implements Drawing {
 
   // Desenho.
 
-  render(scene: Object3D, camera: Camera): void {
+  /** `pass` diz a quem mede se isto é a cena ou o reflexo dela. */
+  render(scene: Object3D, camera: Camera, pass: 'reflection' | 'scene' = 'scene'): void {
     const { gl } = this;
+    this.pass = pass;
+    this.onPass?.(pass);
     this.stamp++;
     scene.updateMatrixWorld();
     if (!camera.parent) camera.updateMatrixWorld();
@@ -350,7 +358,9 @@ export class Renderer implements Drawing {
 
     this.prepareLights(scene, camera);
     if (this.shadowMap.enabled && (this.shadowMap.autoUpdate || this.shadowMap.needsUpdate)) {
+      this.onPass?.('shadow');
       if (this.drawShadows()) this.shadowMap.needsUpdate = false;
+      this.onPass?.(this.pass);
     }
 
     this.stamp++;
@@ -1568,6 +1578,40 @@ export class Renderer implements Drawing {
       gl.texParameteri(kind, gl.TEXTURE_MAX_LEVEL, 1000);
       gl.generateMipmap(kind);
     }
+  }
+
+  /**
+   * Memória de vídeo em uso, em bytes, pelas contas do motor: o que cada imagem, textura e
+   * malha ocupa sem compressão. A placa pode gastar menos; serve para comparar duas versões.
+   */
+  memory(): Record<'targets' | 'shadows' | 'textures' | 'meshes', number> {
+    const { gl } = this;
+    const most = gl.getParameter(gl.MAX_SAMPLES) as number;
+    let targets = 0;
+    for (const target of this.targets.keys()) {
+      const { width, height, texture } = target;
+      const pixels = width * height * (texture.layers || 1);
+      const color = target.type === HalfFloatType ? 8 : 4;
+      const samples = Math.min(target.samples, most);
+      const reduced = texture.minFilter === LinearMipmapLinearFilter ? 4 / 3 : 1;
+      targets += pixels * color * reduced;
+      if (samples) targets += pixels * color * samples;
+      if (target.depthBuffer) targets += pixels * 4 * (samples || 1);
+    }
+    let shadows = 0;
+    for (const { size } of this.depths.keys()) shadows += size * size * 4;
+    let textures = 0;
+    for (const texture of this.textures.keys()) {
+      const image = texture.image as { width: number; height: number } | null | undefined;
+      if (!image || texture.target) continue;
+      textures += image.width * image.height * 4 * (texture.generateMipmaps ? 4 / 3 : 1);
+    }
+    let meshes = 0;
+    for (const { entries, index } of this.geometries.values()) {
+      for (const entry of entries) meshes += entry.state.bytes;
+      if (index) meshes += index.state.bytes;
+    }
+    return { targets, shadows, textures, meshes };
   }
 
   dispose(): void {

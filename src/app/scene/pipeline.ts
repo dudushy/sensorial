@@ -179,7 +179,7 @@ export class Pipeline {
       const gl = renderer.getContext();
       gl.frontFace(gl.CW);
       renderer.setRenderTarget(reflection);
-      renderer.render(scene, mirrored);
+      renderer.render(scene, mirrored, 'reflection');
       renderer.setRenderTarget(null);
       gl.frontFace(gl.CCW);
       mirror.shift(false);
@@ -194,18 +194,24 @@ export class Pipeline {
     }
     renderer.setRenderTarget(stageImage);
     renderer.render(scene, camera);
+    // Junta as amostras da cena aqui, para quem mede ver esse custo separado do brilho.
+    renderer.onPass?.('resolve');
+    renderer.setRenderTarget(null);
+    renderer.onPass?.('bloom');
     this.bloom?.render(renderer, stageImage.texture, pixels.x, pixels.y);
     const { color } = this.stage.sun;
     this.filmUniforms.uSunColor.value.copy(color);
     this.filmUniforms.uTime.value = seconds;
     // Tudo apagado: não há raio para calcular, e a cor zero já esconde o último.
     if (this.shafts && color.r + color.g + color.b > 0.01) {
+      renderer.onPass?.('rays');
       this.sun.copy(this.stage.sun.at);
       renderer.setRenderTarget(this.shafts.lights);
       renderer.drawQuad(this.shafts.gather);
       renderer.setRenderTarget(this.shafts.image);
       renderer.drawQuad(this.shafts.material);
     }
+    renderer.onPass?.('film');
     renderer.setRenderTarget(null);
     renderer.drawQuad(film);
   }
