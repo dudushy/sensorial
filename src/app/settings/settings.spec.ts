@@ -10,7 +10,7 @@ import {
   renderingOf,
   valuesOf,
 } from './graphics';
-import { BABY, parseChoices, parseMode } from './settings';
+import { BABY, parseChoices, parseMode, sameDrawing } from './settings';
 
 const desktop: Device = {
   gpu: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060)',
@@ -65,9 +65,9 @@ describe('palpite para o teste da abertura', () => {
     ['celular atual', { gpu: 'Adreno (TM) 740', mobile: true, cores: 8 }, 'medium'],
     ['celular antigo', { gpu: 'Adreno (TM) 506', mobile: true, cores: 8 }, 'low'],
     ['celular básico', { gpu: 'Mali-G52 MC2', mobile: true, cores: 8 }, 'low'],
-    ['TV sem medição', { gpu: 'Mali-G71', tv: true, cores: 4 }, 'minimal'],
+    ['TV sem medição', { gpu: 'Mali-G71', tv: true, cores: 4 }, 'low'],
     ['TV medida, como qualquer aparelho', { gpu: 'Mali-G71', tv: true, power: 100 }, 'medium'],
-    ['TV que esconde a placa', { gpu: '', tv: true, cores: 4 }, 'minimal'],
+    ['TV que esconde a placa', { gpu: '', tv: true, cores: 4 }, 'low'],
     ['sem placa de vídeo', { gpu: 'Google SwiftShader' }, 'minimal'],
     ['placa de ponta medida', { power: 2000 }, 'ultra'],
     [
@@ -79,7 +79,7 @@ describe('palpite para o teste da abertura', () => {
     ['placa boa em um celular', { power: 600, cores: 8, mobile: true }, 'medium'],
     ['placa forte rodando devagar', { power: 50 }, 'low'],
     ['placa sem nome, mas rápida', { gpu: '', power: 600 }, 'high'],
-    ['placa muito lenta', { gpu: '', power: 8 }, 'minimal'],
+    ['placa muito lenta', { gpu: '', power: 8 }, 'low'],
     ['pouca memória', { memory: 2 }, 'low'],
   ])('%s', (_, changes, quality) => {
     expect(firstGuess({ ...desktop, ...changes })).toBe(quality);
@@ -143,15 +143,28 @@ describe('ajustes dos gráficos', () => {
     expect(renderingOf('low', 'high', 1, { bloom: 'low' }).hdr).toBe(true);
   });
 
-  it('sem holofote não há parede para refletir, mas no desenho em 2D o chão reflete', () => {
-    expect(renderingOf('ultra', 'high', 1, { lights: 'off' }).reflections).toBe(0);
-    expect(renderingOf('minimal', 'high', 1, { lights: 'off' }).reflections).toBeGreaterThan(0);
+  it('sem chão não há onde refletir, mas o desenho em 2D cuida do próprio reflexo', () => {
+    expect(renderingOf('ultra', 'high', 1, { floor: 'off' }).reflections).toBe(0);
+    expect(renderingOf('minimal', 'high', 1, { floor: 'off' }).reflections).toBeGreaterThan(0);
   });
 
   it('o desenho em 2D não usa nada do 3D', () => {
     const solid = OPTION_KEYS.filter((key) => !applies(key, 'minimal'));
     const all = Object.fromEntries(solid.map((key) => [key, 'on']));
     expect(renderingOf('minimal', 'high', 1, all)).toEqual(renderingOf('minimal', 'high'));
+  });
+});
+
+describe('nível escolhido pela pessoa', () => {
+  it('o automático só usa os degraus do mesmo tipo de desenho: 3D com 3D, 2D com 2D', () => {
+    for (const quality of QUALITIES) expect(sameDrawing(undefined, quality)).toBe(true);
+    for (const chosen of ['low', 'medium', 'high', 'ultra'] as const) {
+      expect(sameDrawing(chosen, 'minimal')).toBe(false);
+      expect(sameDrawing(chosen, 'low')).toBe(true);
+      expect(sameDrawing(chosen, 'ultra')).toBe(true);
+    }
+    expect(sameDrawing('minimal', 'minimal')).toBe(true);
+    expect(sameDrawing('minimal', 'low')).toBe(false);
   });
 });
 

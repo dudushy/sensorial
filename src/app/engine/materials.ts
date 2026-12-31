@@ -161,13 +161,6 @@ export class MeshPhysicalMaterial extends LitMaterial {
   }
 }
 
-/** Fosca e só com a luz dos holofotes: é a parede do fundo. */
-export class MeshLambertMaterial extends LitMaterial {
-  constructor(options: LitOptions = {}) {
-    super('lambert', options);
-  }
-}
-
 /** Sem luz: mostra a cor e a textura como são. */
 export class MeshBasicMaterial extends LitMaterial {
   constructor(options: LitOptions = {}) {

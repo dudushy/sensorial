@@ -74,10 +74,10 @@ const STAGE_ENSEMBLES: readonly Ensemble[] = [
 
 /** Chance de cada dança ser de pé no palco; nas outras, o grupo flutua e dá cambalhotas. */
 const STAGE_SHARE: Record<DanceStyle, number> = {
-  party: 0.36,
+  party: 0.6,
   tango: 0.8,
-  waltz: 0.55,
-  ballet: 0.55,
+  waltz: 0.65,
+  ballet: 0.65,
 };
 /** A parte da música também pesa: a explosão pede voo, e a estrofe, passos no chão. */
 const STAGE_MOOD: Partial<Record<Role, number>> = {
@@ -93,7 +93,7 @@ const TYPICAL_STAGE = 0.6;
  * Contraste: quanto a chance muda depois de tantas danças seguidas no chão ou no ar. O show não
  * fica preso em nenhum dos dois.
  */
-const AFTER_STAGE = [1, 0.55, 0];
+const AFTER_STAGE = [1, 0.85, 0.4, 0];
 const AFTER_FLIGHT = [1, 1, 1.7, 3];
 
 /** Balanço de todos no tempo da música, em fração da altura. */
@@ -313,7 +313,9 @@ export class Choreographer {
    * Com `crowded`, o palco fica cheio, para medir o aparelho no pior momento.
    */
   restart(crowded = false): void {
-    this.current = this.createDance(0, crowded ? REHEARSAL_LEVEL : undefined);
+    // Os ensaios do teste do aparelho não contam como danças que já passaram.
+    this.streak = 0;
+    this.current = this.createDance(0, crowded ? REHEARSAL_LEVEL : undefined, crowded);
     this.previous = undefined;
     this.actors.forEach((actor, index) =>
       Object.assign(actor, {
@@ -521,7 +523,7 @@ export class Choreographer {
     return best.look;
   }
 
-  private createDance(startBeat: number, crowd?: number): Dance {
+  private createDance(startBeat: number, crowd?: number, rehearsal = false): Dance {
     const { act, until } = this.timeline.cueAt(startBeat);
     const arrival = startBeat + TRANSITION_BEATS;
     const { dance: style, genre } = this.timeline.sceneAt(startBeat);
@@ -530,6 +532,7 @@ export class Choreographer {
       crowd ?? act?.level ?? (this.gapless ? INTERLUDE_LEVEL : undefined),
       act?.role,
       genre.style,
+      rehearsal,
     );
     return {
       role: act?.role,
@@ -557,6 +560,8 @@ export class Choreographer {
     level?: number,
     role?: Role,
     music?: MusicStyle,
+    /** O teste do aparelho é sempre no chão, que é onde há reflexo: o momento mais pesado. */
+    rehearsal = false,
   ): { kind: FormationKind | StageKind; formation: Formation } {
     const { density, formationBag, random } = this;
     const create = (kind: FormationKind) => ({
@@ -573,11 +578,13 @@ export class Choreographer {
     const past = this.streak > 0 ? AFTER_STAGE : AFTER_FLIGHT;
     const contrast = past[Math.min(past.length - 1, Math.abs(this.streak))];
     const share = this.staged ? STAGE_SHARE[style] : 0;
-    if (share && role && random.chance(SOLOS[role] ?? 0)) {
+    if (share && contrast && !rehearsal && role && random.chance(SOLOS[role] ?? 0)) {
       this.streak = Math.max(0, this.streak) + 1;
       return { kind: 'spotlight', formation: STAGES.spotlight(this.width, this.height, random, 1) };
     }
-    const grounded = random.chance(share * ((role && STAGE_MOOD[role]) ?? 1) * contrast);
+    const grounded =
+      (rehearsal && share > 0) ||
+      random.chance(share * ((role && STAGE_MOOD[role]) ?? 1) * contrast);
     this.streak = grounded ? Math.max(0, this.streak) + 1 : Math.min(0, this.streak) - 1;
     if (grounded) {
       const typical = style === 'party' && music && STYLE_STAGES[music];

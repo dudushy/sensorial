@@ -1504,6 +1504,8 @@ export class Renderer implements Drawing {
       attach();
       if (target.depthBuffer) storage(gl.DEPTH_ATTACHMENT, gl.DEPTH_COMPONENT24);
     }
+    // Uma imagem lida antes de ser desenhada nasce no meio de outro desenho, que continua.
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.current);
     const state: TargetState = { framebuffer, resolved, dirty: false };
     this.targets.set(target, state);
     this.textures.set(texture, { handle, version: 0, kind });

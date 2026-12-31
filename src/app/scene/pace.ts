@@ -34,6 +34,8 @@ export class Pace {
   private probe?: number[];
   private validUntil = 0;
   private smoothSince?: number;
+  /** Uma janela inteira passou sem atraso. Quem lê o aviso o apaga. */
+  held = false;
 
   /** Durante a medição da tela, nada deve ser desenhado. */
   get probing(): boolean {
@@ -67,6 +69,7 @@ export class Pace {
       this.probe = [];
       return undefined;
     }
+    this.held = true;
     if (this.typical > this.rhythm * 1.15) this.smoothSince = undefined;
     else this.smoothSince ??= now;
     if (this.smoothSince === undefined || now - this.smoothSince < SMOOTH_MILLISECONDS) {
@@ -81,6 +84,7 @@ export class Pace {
     this.times.length = 0;
     this.probe = undefined;
     this.smoothSince = undefined;
+    this.held = false;
   }
 
   private isSlow(): boolean {

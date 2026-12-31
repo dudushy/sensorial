@@ -4,7 +4,7 @@ import { OPTIONS, OPTION_KEYS, QUALITIES, optionsOf } from './graphics';
 const always = () => true;
 
 describe('piloto automático', () => {
-  it('começa com poucos objetos, cede um efeito por vez e só no fim a nitidez', () => {
+  it('começa com poucos objetos, cede um efeito por vez e só do médio para baixo a nitidez', () => {
     expect(LADDER[0].quality).toBe('ultra');
     LADDER.forEach(({ quality, density, scale }, index) => {
       const before = LADDER[index - 1];
@@ -12,7 +12,12 @@ describe('piloto automático', () => {
       expect(density).toBeLessThanOrEqual(before.density);
       expect(density).toBeLessThan(1);
       expect(QUALITIES.indexOf(quality)).toBeLessThanOrEqual(QUALITIES.indexOf(before.quality));
-      if (scale < 1) expect([quality, density]).toEqual(['minimal', 0.3]);
+      if (scale < 1) expect(['medium', 'low', 'minimal']).toContain(quality);
+      // Dentro do 3D e dentro do 2D, a nitidez nunca volta a subir no caminho para baixo.
+      if (quality !== 'minimal' || before.quality === 'minimal') {
+        expect(scale).toBeLessThanOrEqual(before.scale);
+      }
+      if (quality === 'minimal' && scale < 1) expect(density).toBe(0.3);
     });
     // Na placa de vídeo boa, os objetos cedem antes de qualquer efeito.
     expect(LADDER[1]).toEqual({ ...LADDER[0], density: LADDER[1].density });
@@ -37,20 +42,51 @@ describe('piloto automático', () => {
     expect(LADDER.indexOf(far.rung) - LADDER.indexOf(near.rung)).toBe(1);
   });
 
-  it('não perde nitidez enquanto passar de 28 quadros por segundo', () => {
+  it('acima de 28 quadros por segundo, fica no 3D mais simples em vez de virar 2D', () => {
     const pilot = Autopilot.startingAt('ultra');
+    for (let milliseconds = 33; pilot.lower(milliseconds, always); milliseconds *= 0.999);
+    expect(pilot.rung).toMatchObject({ quality: 'low', effects: { detail: 'low' } });
+    expect(pilot.lower(60, always)).toBe(true);
+    expect(pilot.rung.quality).toBe('minimal');
+  });
+
+  it('o desenho em 2D não perde nitidez enquanto passar de 28 quadros por segundo', () => {
+    const pilot = Autopilot.startingAt('minimal');
     while (pilot.lower(33, always));
     expect(pilot.rung).toMatchObject({ quality: 'minimal', density: 0.3, scale: 1 });
     expect(pilot.lower(60, always)).toBe(true);
     expect(pilot.rung.scale).toBeLessThan(1);
   });
 
+  it('do médio para baixo, cede nitidez antes de detalhe', () => {
+    const pilot = Autopilot.startingAt('medium');
+    expect(pilot.lower(30, always)).toBe(true);
+    expect(pilot.rung).toMatchObject({ quality: 'medium', scale: 0.8 });
+    expect(pilot.rung.effects).toBeUndefined();
+    expect(pilot.lower(24, always)).toBe(true);
+    expect(pilot.rung).toMatchObject({ quality: 'medium', scale: 0.65 });
+    expect(pilot.lower(20, always)).toBe(true);
+    expect(pilot.rung).toMatchObject({ quality: 'medium', effects: { smoothing: 'low' } });
+    expect(pilot.lower(20, always)).toBe(true);
+    expect(pilot.rung).toMatchObject({ quality: 'medium', effects: { shadows: 'off' } });
+  });
+
   it('devolve a nitidez se perdê-la não deixou o show mais rápido', () => {
-    const useless = Autopilot.startingAt('minimal');
-    while (useless.rung.scale === 1) useless.lower(50, always);
-    expect(useless.lower(48, always)).toBe(true);
-    expect(useless.rung).toMatchObject({ quality: 'minimal', density: 0.3, scale: 1 });
-    expect(useless.lower(50, always)).toBe(false);
+    for (const quality of ['medium', 'minimal'] as const) {
+      const useless = Autopilot.startingAt(quality);
+      while (useless.rung.scale === 1) useless.lower(50, always);
+      const { scale: _, ...softer } = useless.rung;
+      // Só julga no fim da sequência: um passo pequeno pode não aparecer na medição.
+      let steps = 0;
+      while (useless.rung.scale < 1) {
+        expect(useless.lower(48, always)).toBe(true);
+        expect(++steps).toBeLessThanOrEqual(3);
+      }
+      expect(useless.rung).toEqual({ ...softer, scale: 1 });
+      // Daí em diante só cede o que não é nitidez.
+      while (useless.lower(50, always)) expect(useless.rung.scale).toBe(1);
+      expect(useless.rung).toMatchObject({ quality: 'minimal', density: 0.3 });
+    }
 
     const useful = Autopilot.startingAt('minimal');
     while (useful.rung.scale === 1) useful.lower(60, always);
@@ -59,6 +95,68 @@ describe('piloto automático', () => {
     useful.settle();
     expect(useful.raise(always)).toBe(true);
     expect(useful.rung.scale).toBe(0.8);
+  });
+
+  it('um passo de nitidez que não aparece na medição não condena os seguintes', () => {
+    // A tela anda de quadro em quadro: 80% da resolução ainda marca 33 ms, 65% já marca 17.
+    const pilot = Autopilot.startingAt('medium');
+    expect(pilot.lower(33, always)).toBe(true);
+    expect(pilot.rung.scale).toBe(0.8);
+    expect(pilot.lower(33, always)).toBe(true);
+    expect(pilot.rung.scale).toBe(0.65);
+    pilot.approve();
+    pilot.settle();
+    // Mais tarde o show pesa de novo: a nitidez continua valendo como recurso.
+    expect(pilot.lower(30, always)).toBe(true);
+    expect(pilot.rung).toMatchObject({ scale: 0.65, effects: { smoothing: 'low' } });
+  });
+
+  it('nitidez que ajudou não é devolvida por uma lentidão que veio muito depois', () => {
+    const pilot = Autopilot.startingAt('medium');
+    pilot.lower(30, always);
+    pilot.lower(30, always);
+    expect(pilot.rung.scale).toBe(0.65);
+    // O show andou bem por um tempo com menos pixels; depois, outra cena pesou.
+    pilot.steady();
+    expect(pilot.lower(30, always)).toBe(true);
+    expect(pilot.rung).toMatchObject({ scale: 0.65, effects: { smoothing: 'low' } });
+    while (pilot.lower(30, always));
+    expect(pilot.rung).toMatchObject({ quality: 'low', scale: 0.65 });
+  });
+
+  it('julga a nitidez também quando outra coisa muda junto, como ao pular um degrau', () => {
+    const pilot = Autopilot.startingAt('high');
+    // Muito longe de caber, desce pulando degraus: o nível e a nitidez mudam no mesmo passo.
+    const path: Rung[] = [];
+    while (pilot.rung.scale === 1) {
+      pilot.lower(50, always);
+      path.push(pilot.rung);
+    }
+    expect(path[path.length - 1].quality).toBe('medium');
+    // Nada adiantou: a nitidez volta inteira, e não só o último passo.
+    let steps = 0;
+    while (pilot.rung.scale < 1) {
+      expect(pilot.lower(50, always)).toBe(true);
+      expect(++steps).toBeLessThanOrEqual(3);
+    }
+    while (pilot.lower(50, always)) expect(pilot.rung.scale).toBe(1);
+    expect(pilot.softestSolid).toBe(1);
+  });
+
+  it('o que coube com menos pixels é testado de novo se a nitidez for devolvida', () => {
+    const pilot = Autopilot.startingAt('low');
+    expect(pilot.rung.scale).toBe(0.65);
+    pilot.approve();
+    expect(pilot.leap(always)).toBe(true);
+    // O médio não coube, e menos pixels não mudaram nada.
+    expect(pilot.lower(30, always)).toBe(true);
+    expect(pilot.lower(30, always)).toBe(true);
+    expect(pilot.lower(30, always)).toBe(true);
+    expect(pilot.rung).toMatchObject({ quality: 'medium', scale: 1 });
+    while (pilot.rung.quality === 'medium') expect(pilot.lower(30, always)).toBe(true);
+    // O baixo agora é na resolução cheia, que ninguém mediu: não vale como aprovado.
+    expect(pilot.rung).toMatchObject({ quality: 'low', scale: 1 });
+    expect(pilot.approved).toBe(false);
   });
 
   it('pula os degraus que não mudariam nada para quem escolheu os gráficos', () => {
@@ -72,7 +170,7 @@ describe('piloto automático', () => {
   it('os personagens em 3D ficam até o fim: o 2D só vem depois do 3D mais simples', () => {
     const flat = LADDER.findIndex(({ quality }) => quality === 'minimal');
     const simplest = LADDER[flat - 1];
-    expect(simplest).toMatchObject({ quality: 'low', scale: 1 });
+    expect(simplest).toMatchObject({ quality: 'low', scale: 0.5 });
     expect(optionsOf('low', simplest.effects)).toMatchObject({ lights: 'off', detail: 'low' });
     expect(LADDER.slice(flat).every(({ quality }) => quality === 'minimal')).toBe(true);
   });

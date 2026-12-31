@@ -8,6 +8,7 @@ import {
   PlaneGeometry,
   Scene,
   ShaderMaterial,
+  Texture,
   Vector2,
   Vector3,
   Vector4,
@@ -47,6 +48,9 @@ export interface Footing {
   featured: boolean;
 }
 
+/** Quanto o piso devolve da imagem de quem dança. */
+const REFLECTIVITY = 0.2;
+
 /** Disco de luz sob cada personagem: largura em tamanhos dele, e força. */
 const DISC = { width: 1.5, featured: 1.25, power: 0.5, accent: 0.12 };
 
@@ -72,9 +76,11 @@ export class StageFloor {
     simple: boolean,
     /** Sombra dos pés. */
     private readonly contact = 1,
+    /** Piso encerado, que reflete de leve quem dança. */
+    glossy = false,
   ) {
     this.root.renderOrder = -3;
-    this.surface = new Mesh(this.geometry, floorMaterial(simple));
+    this.surface = new Mesh(this.geometry, floorMaterial(simple, glossy));
     this.shadows = new InstancedMesh(this.geometry, shadowMaterial(), MAX_ACTORS);
     this.shadows.renderOrder = 1;
     this.shadows.visible = contact > 0;
@@ -88,7 +94,16 @@ export class StageFloor {
     scene.add(this.root);
   }
 
-  resize(width: number, height: number): void {
+  /** Imagem de quem dança, de cabeça para baixo, para o piso refletir. */
+  reflect(image: Texture | null): void {
+    const { uReflection, uReflectivity } = this.surface.material.uniforms;
+    uReflection.value = image;
+    uReflectivity.value = image ? REFLECTIVITY : 0;
+  }
+
+  /** `pixels` é o tamanho real da imagem. */
+  resize(width: number, height: number, pixels: Vector2): void {
+    this.surface.material.uniforms['uScreen'].value.copy(pixels);
     const front = floorAt(width, height, 0),
       back = floorAt(width, height, HORIZON);
     const { surface } = this;
@@ -170,7 +185,7 @@ export class StageFloor {
   }
 }
 
-const floorMaterial = (simple: boolean) =>
+const floorMaterial = (simple: boolean, glossy: boolean) =>
   new ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -181,6 +196,9 @@ const floorMaterial = (simple: boolean) =>
       uFront: { value: new Vector2() },
       uGlow: { value: new Color() },
       uMarks: { value: 0 },
+      uReflection: { value: null as Texture | null },
+      uReflectivity: { value: 0 },
+      uScreen: { value: new Vector2(1, 1) },
       uPools: { value: Array.from({ length: MAX_POOLS }, () => new Vector4()) },
       uColors: { value: Array.from({ length: MAX_POOLS }, () => new Color(0)) },
     },
@@ -197,6 +215,7 @@ const floorMaterial = (simple: boolean) =>
       uniform vec3 uGlow, uColors[${MAX_POOLS}];
       uniform vec4 uPools[${MAX_POOLS}];
       varying vec2 vAt;
+      ${glossy ? 'uniform sampler2D uReflection; uniform float uReflectivity; uniform vec2 uScreen;' : ''}
       void main() {
         // Da tela para o chão: quanto mais no fundo, menor tudo fica.
         float depth = (vAt.y - uFront.x) / (uFront.y - uFront.x);
@@ -239,6 +258,19 @@ const floorMaterial = (simple: boolean) =>
           // Lá no fundo elas ficam menores que um pixel: somem, em vez de cintilar.
           light += tone * dash * lit * 0.42 * smoothstep(0.6, 0.2, max(blur.x, blur.y));
         }`
+        }
+        ${
+          glossy
+            ? `if (uReflectivity > 0.0) {
+          // Borrado mais na vertical, como em piso encerado.
+          vec2 at = gl_FragCoord.xy / uScreen;
+          vec3 seen = vec3(0.0);
+          for (int i = -2; i <= 2; i++) {
+            seen += textureLod(uReflection, at + vec2(0.0, float(i) * 0.006), 1.5).rgb;
+          }
+          light += min(seen / 5.0, vec3(1.0)) * uReflectivity;
+        }`
+            : ''
         }
         float fade = smoothstep(${HORIZON.toFixed(2)}, 0.95, depth);
         gl_FragColor = vec4(light * fade, uPresence * mix(0.0, 0.94, fade));
