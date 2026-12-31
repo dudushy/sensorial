@@ -183,6 +183,8 @@ export class App {
         // Uma etapa que trave não pode prender o diagnóstico inteiro.
         if (DIAGNOSIS) {
           setTimeout(() => this.leaveStep('failed', 'tempo esgotado'), STEP_PATIENCE_MILLISECONDS);
+          // Ninguém toca na tela durante a medição: sem isto, o celular a apagaria no meio.
+          void this.keepScreenOn();
         }
         await this.rehearse();
         finishBoot();
@@ -323,15 +325,23 @@ export class App {
       state.held = true;
       state.seek = seek;
     };
-    void runTrial(scene, clock, takes, speed, trial, held).then((report) => {
-      this.publish({ ...report, preset: chosen, load: trial.load }, scene);
-      if (DIAGNOSIS?.stage !== 'run') return;
-      const mode = fixed ? 'show' : untracked(settings.mode);
-      this.leaveStep(
-        { milliseconds: report.frame.average },
-        lineOf(DIAGNOSIS.level, report, chosen, mode),
-      );
-    });
+    runTrial(scene, clock, takes, speed, trial, held)
+      .then((report) => {
+        this.publish({ ...report, preset: chosen, load: trial.load }, scene);
+        if (DIAGNOSIS?.stage !== 'run') return;
+        const mode = fixed ? 'show' : untracked(settings.mode);
+        this.leaveStep(
+          { milliseconds: report.frame.average },
+          lineOf(DIAGNOSIS.level, report, chosen, mode),
+        );
+      })
+      .catch((error: unknown) => {
+        // Sem isto, um erro no meio da medição deixaria a tela parada sem explicação.
+        console.error('A medição parou.', error);
+        const reason = error instanceof Error ? error.message : String(error);
+        this.failure.set(reason);
+        this.leaveStep('failed', reason);
+      });
   }
 
   private createScene(): SceneRenderer {

@@ -14,7 +14,7 @@ export interface FilmParts {
 }
 
 /** Quanto do contraste entre vizinhos a ampliação devolve. */
-const SHARPNESS = 0.6;
+const SHARPNESS = 1;
 
 /**
  * O que brilha na cena, reduzido ao tamanho dos raios: cada ponto junta os nove pixels que
