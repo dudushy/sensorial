@@ -24,6 +24,8 @@ export interface TrialRequest {
   density: number;
   /** Tamanho da cena, em pixels; sem ele, o da janela. */
   screen?: { width: number; height: number };
+  /** Fração da resolução em que a cena é desenhada; 1 é a tela inteira. */
+  scale: number;
   /** Ajustes fora do pacote do nível, como `smoothing:medium`. */
   effects: Effects;
   /** Quadro do roteiro em que a imagem para, para ser fotografada. */
@@ -60,6 +62,7 @@ export function parseTrial(query: URLSearchParams): TrialRequest | undefined {
     mode: mode === 'bebe' ? 'baby' : mode === 'show' ? 'show' : undefined,
     density: Number(query.get('densidade')) || 1,
     screen: width > 0 && height > 0 ? { width, height } : undefined,
+    scale: Math.min(1, Number(query.get('escala')) || 1),
     effects,
     hold: query.has('parar') ? Number(query.get('parar')) : undefined,
     load: Math.max(1, Math.round(Number(query.get('carga')) || 1)),

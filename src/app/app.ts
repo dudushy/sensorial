@@ -218,8 +218,8 @@ export class App {
     const clock = { seconds: 0 };
     const preset: Preset | undefined = trial.quality && {
       quality: trial.quality,
-      definition: 'high',
-      scale: 1,
+      definition: trial.scale < 1 ? 'auto' : 'high',
+      scale: trial.scale,
       volume: 0,
       speed: this.baby ? BABY.speed : 1,
       density: this.baby ? BABY.density : trial.density,
