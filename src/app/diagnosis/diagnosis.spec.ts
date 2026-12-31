@@ -55,6 +55,9 @@ describe('diagnóstico do aparelho', () => {
       'minimal baby leve',
       'minimal baby leve-serrilhado',
       'low baby',
+      'medium baby',
+      'high baby',
+      'ultra baby',
       'minimal show',
       'low show',
       'medium show sem-brilho',
@@ -80,20 +83,28 @@ describe('diagnóstico do aparelho', () => {
       address = nextOf(step, lines, { milliseconds: 20 });
     }
     expect(parse(address)).toEqual({ stage: 'done', lines });
-    expect(lines).toHaveLength(12);
+    expect(lines).toHaveLength(15);
   });
 
-  it('só para de subir quando o 3D simples do show, ou algo mais pesado, não coube ou falhou', () => {
-    // O automático, o 2D e o 3D simples são sempre medidos: 2D lento não quer dizer 3D lento.
-    for (const step of [0, 1, 2, 3, 4, 5]) {
+  it('mede de ponta a ponta, e só pula o resto de um modo se o 3D falhar ou quase parar', () => {
+    // Nível lento também é medido: 90 ms por quadro não encerra nada.
+    for (let step = 0; step < DIAGNOSIS_STEPS.length - 1; step++) {
       expect(parse(nextOf(step, ['a'], { milliseconds: 90 }))).toMatchObject({ step: step + 1 });
+    }
+    // O automático, o 2D e as variações seguem mesmo falhando.
+    for (const step of [0, 1, 2, 3, 8, 10, 11]) {
       expect(parse(nextOf(step, ['a'], 'failed'))).toMatchObject({ stage: 'run', step: step + 1 });
     }
-    expect(parse(nextOf(6, ['a'], { milliseconds: 41 }))).toEqual({ stage: 'done', lines: ['a'] });
+    // O 3D do modo bebê falhou ou quase parou: pula para o show, que começa pelo 2D.
+    expect(parse(nextOf(4, ['a'], 'failed'))).toMatchObject({ step: 8, level: 'minimal' });
+    expect(parse(nextOf(5, ['a'], { milliseconds: 251 }))).toMatchObject({ step: 8, mode: 'show' });
+    // No show, que é o último modo, acaba.
     expect(parse(nextOf(9, ['a'], 'failed'))).toEqual({ stage: 'done', lines: ['a'] });
-    // Uma variação lenta não encerra: o nível inteiro ainda é medido.
-    expect(parse(nextOf(7, ['a'], { milliseconds: 90 }))).toMatchObject({ stage: 'run', step: 8 });
-    expect(parse(nextOf(6, ['a'], { milliseconds: 39 }))).toMatchObject({ stage: 'run', step: 7 });
+    expect(parse(nextOf(12, ['a'], { milliseconds: 300 }))).toEqual({
+      stage: 'done',
+      lines: ['a'],
+    });
+    expect(parse(nextOf(14, ['a'], { milliseconds: 20 }))).toEqual({ stage: 'done', lines: ['a'] });
   });
 
   it('resume uma etapa em uma linha, com o que o automático escolheu e o teste da abertura', () => {
