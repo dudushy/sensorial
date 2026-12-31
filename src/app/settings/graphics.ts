@@ -244,9 +244,12 @@ export function renderingOf(
 ): Rendering {
   const low = definition === 'low';
   const graphics = graphicsOf(quality, low ? { smoothing: 'off', ...effects } : effects);
+  // O Ultra só cede resolução onde o filme amplia a imagem com nitidez: sem HDR, como no modo
+  // bebê, quem ampliaria é a tela, e o borrão se nota mais que o próximo degrau.
+  const whole = definition === 'high' || (quality === 'ultra' && !graphics.hdr);
   return {
     ...graphics,
-    scale: low ? LOW_DEFINITION : definition === 'high' ? 1 : scale,
+    scale: low ? LOW_DEFINITION : whole ? 1 : scale,
     antialias: !graphics.hdr && graphics.smooth,
   };
 }
