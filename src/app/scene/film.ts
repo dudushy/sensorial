@@ -9,7 +9,12 @@ export interface FilmParts {
   rays: boolean;
   lens: boolean;
   grain: boolean;
+  /** A cena é menor que a tela: a ampliação devolve a nitidez das bordas. */
+  enlarged?: boolean;
 }
+
+/** Quanto do contraste entre vizinhos a ampliação devolve. */
+const SHARPNESS = 0.6;
 
 /**
  * O que brilha na cena, reduzido ao tamanho dos raios: cada ponto junta os nove pixels que
@@ -74,7 +79,7 @@ export interface FilmUniforms {
  */
 export const filmMaterial = (
   uniforms: FilmUniforms,
-  { bloom, rays, lens, grain }: FilmParts,
+  { bloom, rays, lens, grain, enlarged }: FilmParts,
 ): ShaderMaterial =>
   screenMaterial(
     { ...uniforms },
@@ -100,6 +105,22 @@ export const filmMaterial = (
         texture2D(tDiffuse, vUv).g,
         texture2D(tDiffuse, vUv + spread).b);`
           : 'vec3 color = texture2D(tDiffuse, vUv).rgb;'
+      }
+      ${
+        enlarged
+          ? `// Realça o que o ponto tem de diferente dos quatro vizinhos da cena, sem passar do
+      // mais claro nem do mais escuro deles: a borda volta a ser nítida e não ganha contorno.
+      vec2 texel = 1.0 / vec2(textureSize(tDiffuse, 0));
+      vec3 here = texture2D(tDiffuse, vUv).rgb;
+      vec3 north = texture2D(tDiffuse, vUv + vec2(0.0, texel.y)).rgb;
+      vec3 south = texture2D(tDiffuse, vUv - vec2(0.0, texel.y)).rgb;
+      vec3 east = texture2D(tDiffuse, vUv + vec2(texel.x, 0.0)).rgb;
+      vec3 west = texture2D(tDiffuse, vUv - vec2(texel.x, 0.0)).rgb;
+      vec3 low = min(here, min(min(north, south), min(east, west)));
+      vec3 top = max(here, max(max(north, south), max(east, west)));
+      vec3 sharp = here + (here - (north + south + east + west) * 0.25) * ${SHARPNESS.toFixed(2)};
+      color += clamp(sharp, low, top) - here;`
+          : ''
       }
       ${bloom ? 'color += texture2D(tBloom, vUv).rgb * uBloom;' : ''}
       ${

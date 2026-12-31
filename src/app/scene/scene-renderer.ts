@@ -912,7 +912,9 @@ export class SceneRenderer implements TrialStage {
       Math.min(this.pixelRatio, MAX_PIXEL_RATIO) * this.enlargement,
       Math.sqrt(MAX_PIXELS / (width * height)),
     );
-    renderer.setPixelRatio(ratio * this.graphics.scale);
+    // Com a cena em imagem própria, quem encolhe é ela: a tela fica inteira, e o grão, fino.
+    const { buffered } = this.pipeline;
+    renderer.setPixelRatio(buffered ? ratio : ratio * this.graphics.scale);
     renderer.setSize(width, height);
 
     const distance = height / 2 / Math.tan((FIELD_OF_VIEW * Math.PI) / 360);
@@ -933,8 +935,7 @@ export class SceneRenderer implements TrialStage {
       far: unit * 2.5 + Math.max(width, height) * 1.2,
     });
     key.shadow.camera.updateProjectionMatrix();
-    const pixels = renderer.getDrawingBufferSize(new Vector2());
-    this.pipeline.resize(height);
+    const pixels = this.pipeline.resize(height, this.graphics.scale);
     this.floor.resize(width, height, pixels);
     this.stage.floorHeight = height / 2 - floorAt(width, height, 0.3);
     this.stage.resize(height, pixels);

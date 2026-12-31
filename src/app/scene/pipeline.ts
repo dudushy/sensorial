@@ -13,7 +13,14 @@ import {
 } from '../engine';
 import { Graphics } from '../settings/graphics';
 import { wholeDepth } from './depth';
-import { FilmUniforms, SHAFT_SCALE, filmMaterial, lightsMaterial, shaftsMaterial } from './film';
+import {
+  FilmParts,
+  FilmUniforms,
+  SHAFT_SCALE,
+  filmMaterial,
+  lightsMaterial,
+  shaftsMaterial,
+} from './film';
 import { StageLights } from './stage-lights';
 
 /** Só o que passa do branco da tela brilha: reflexos, luzinhas e holofotes. */
@@ -55,7 +62,8 @@ export class Pipeline {
     material: ShaderMaterial;
   };
   private readonly texel = new Vector2();
-  private readonly film?: ShaderMaterial;
+  private film?: ShaderMaterial;
+  private parts: FilmParts = { bloom: false, rays: false, lens: false, grain: false };
   private readonly filmUniforms: FilmUniforms = {
     tDiffuse: { value: null },
     tBloom: { value: null },
@@ -112,12 +120,14 @@ export class Pipeline {
       this.shafts = { lights, gather, image, material };
       this.filmUniforms.tShafts.value = image.texture;
     }
-    this.film = filmMaterial(this.filmUniforms, {
+    this.parts = {
       bloom: !!this.bloom,
       rays: graphics.rays,
       lens: graphics.lens,
       grain: graphics.grain,
-    });
+      enlarged: false,
+    };
+    this.film = filmMaterial(this.filmUniforms, this.parts);
 
     if (graphics.reflections) {
       this.reflection = new RenderTarget(1, 1, {
@@ -129,12 +139,27 @@ export class Pipeline {
     }
   }
 
-  /** Chamar depois de mudar o tamanho do `renderer`. `height` é a altura da cena. */
-  resize(height: number): void {
+  /**
+   * A cena é desenhada em uma imagem própria, que pode ser menor que a tela: o último passo a
+   * amplia, e o grão e a conversão de cores continuam do tamanho da tela.
+   */
+  get buffered(): boolean {
+    return !!this.stageImage && !!this.film;
+  }
+
+  /**
+   * Chamar depois de mudar o tamanho do `renderer`. `height` é a altura da cena, e `scale`, a
+   * fração da tela em que ela é desenhada. Devolve o tamanho da cena, em pixels.
+   */
+  resize(height: number, scale = 1): Vector2 {
     this.height = height;
     this.frame = 0;
     const { renderer, reflection, pixels } = this;
     renderer.getDrawingBufferSize(pixels);
+    if (this.buffered && scale < 1) {
+      pixels.set(Math.ceil(pixels.x * scale), Math.ceil(pixels.y * scale));
+    }
+    this.sharpen(this.buffered && scale < 1);
     this.stageImage?.setSize(pixels.x, pixels.y);
     this.bloom?.setSize(pixels.x, pixels.y);
     this.texel.set(1 / pixels.x, 1 / pixels.y);
@@ -146,6 +171,15 @@ export class Pipeline {
       Math.ceil(pixels.x * this.reflectionScale),
       Math.ceil(pixels.y * this.reflectionScale),
     );
+    return pixels;
+  }
+
+  /** Troca o último passo pelo que amplia a cena com nitidez, ou de volta. */
+  private sharpen(enlarged: boolean): void {
+    if (!this.film || enlarged === this.parts.enlarged) return;
+    this.parts.enlarged = enlarged;
+    this.film.dispose();
+    this.film = filmMaterial(this.filmUniforms, this.parts);
   }
 
   render(seconds: number): void {
