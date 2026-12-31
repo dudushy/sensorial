@@ -155,23 +155,34 @@ export function trickNear(
   z: number,
 ): { root: number[]; way: number[] } | null {
   let nearest = Infinity;
-  let found: { root: number[]; way: number[] } | null = null;
+  let owner: BufferGeometry | undefined;
+  let vertex = 0;
+  // Só procura; a junta do vértice mais próximo é lida uma vez, no fim.
   for (const part of parts) {
-    const { array, count } = part.getAttribute('position');
-    const joints = LEVELS.map((level) => level.map((name) => part.getAttribute(name)?.array));
-    for (let index = 0; index < count; index++) {
-      const at = index * 3;
-      const distance = (array[at] - x) ** 2 + (array[at + 1] - y) ** 2 + (array[at + 2] - z) ** 2;
+    const { count } = part.getAttribute('position');
+    const array = part.getAttribute('position').array as Float32Array;
+    for (let index = 0, at = 0; index < count; index++, at += 3) {
+      const dx = array[at] - x,
+        dy = array[at + 1] - y,
+        dz = array[at + 2] - z;
+      const distance = dx * dx + dy * dy + dz * dz;
       if (distance >= nearest) continue;
       nearest = distance;
-      const level = joints.find(([, swing]) => swing && swing[index * 4 + 3] >= FIRST_TRICK);
-      const [root, way] = (level ?? []).map((values) =>
-        Array.from({ length: 4 }, (_, axis) => values[index * 4 + axis]),
-      );
-      found = root ? { root, way } : null;
+      owner = part;
+      vertex = index;
     }
   }
-  return found;
+  if (!owner) return null;
+  for (const names of LEVELS) {
+    const swing = owner.getAttribute(names[1])?.array;
+    if (!swing || swing[vertex * 4 + 3] < FIRST_TRICK) continue;
+    const [root, way] = names.map((name) => {
+      const values = owner.getAttribute(name).array;
+      return Array.from({ length: 4 }, (_, axis) => values[vertex * 4 + axis]);
+    });
+    return { root, way };
+  }
+  return null;
 }
 
 /** Prende a malha inteira à mesma junta. */

@@ -44,11 +44,14 @@ export const shaftsMaterial = (sun: Vector2): ShaderMaterial =>
       // O começo muda de pixel em pixel, em ordem, e a ampliação junta os vizinhos: sem faixas.
       vec2 cell = mod(floor(gl_FragCoord.xy), 2.0);
       vec2 stride = (uSun - vUv) / 24.0;
+      // Cada leitura cobre o passo até a seguinte: longe do holofote, uma luz pequena não
+      // vira uma fila de pontos.
+      float wide = log2(max(1.0, length(stride * vec2(textureSize(tDiffuse, 0))) * 0.5));
       vec2 at = vUv + stride * (0.125 + 0.25 * (cell.x + 2.0 * abs(cell.x - cell.y)));
       vec3 light = vec3(0.0);
       float weight = 1.0;
       for (int i = 0; i < 24; i++) {
-        light += texture2D(tDiffuse, at).rgb * weight;
+        light += textureLod(tDiffuse, at, wide).rgb * weight;
         at += stride;
         weight *= 0.95;
       }

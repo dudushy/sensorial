@@ -147,8 +147,12 @@ function* buildSpecies(character: Character): Generator<void, SpeciesParts> {
     if (character.profile !== undefined) faces.push(otherSide(geometry, character.profile));
     yield;
   }
+  yield;
   const anchors = anchorsOf(character, parts);
+  // Cada apoio percorre a malha inteira: poucos por etapa, para nenhuma delas engasgar o show.
+  let settled = 0;
   for (const anchor of Object.values(anchors).flat()) {
+    if (settled++ % 3 === 0) yield;
     anchor.ride = trickNear(parts, ...anchor.position);
   }
   return {
@@ -455,6 +459,12 @@ export class CharacterModel {
     // O rosto é um adesivo sobre a pele, e se deforma junto com ela.
     faceMaterial.onBeforeCompile = (shader) => {
       addMotion(shader, motion);
+      // Quase de perfil, o adesivo se estica e serrilha no relevo da casca: ele some antes.
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `#include <opaque_fragment>
+        gl_FragColor.a *= smoothstep(0.1, 0.36, abs(dot(normalize(vNormal), normalize(vViewPosition))));`,
+      );
       if (!graphics.economy) return;
       // O desenho já sai nas cores da tela, como a casca.
       shader.fragmentShader = shader.fragmentShader.replace(

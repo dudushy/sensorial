@@ -89,7 +89,7 @@ export class Ink {
       // Cada busca lê a versão reduzida em que um pixel cobre o vão até a busca vizinha.
       page.material.uniforms['uBlur'].value = Math.max(
         0,
-        Math.log2(SEEK_GAP * this.outline * size) + 0.5,
+        Math.log2(SEEK_GAP * (this.outline + RIM) * size) + 0.5,
       );
       renderer.setRenderTarget(sheet);
       renderer.render(this.desk, camera);
@@ -118,10 +118,14 @@ const SEEKS = 20;
  * borrado nessa medida.
  */
 const SEEK_GAP = (Math.PI * 2) / SEEKS;
-const AROUND = Array.from({ length: SEEKS }, (_, index) => {
-  const angle = (index / SEEKS) * Math.PI * 2;
-  return `vec2(${Math.cos(angle).toFixed(4)}, ${Math.sin(angle).toFixed(4)})`;
-});
+const ways = (turn: number) =>
+  Array.from({ length: SEEKS }, (_, index) => {
+    const angle = ((index + turn) / SEEKS) * Math.PI * 2;
+    return `vec2(${Math.cos(angle).toFixed(4)}, ${Math.sin(angle).toFixed(4)})`;
+  });
+const AROUND = ways(0);
+/** O fio claro é o que se vê contra o fundo: procura também no meio de cada vão. */
+const BETWEEN = ways(0.5);
 const seek = (way: string, distance: number, blur = 'uBlur') =>
   `textureLod(uDraft, vAt + ${way} * ${distance.toFixed(5)}, ${blur}).a`;
 
@@ -149,10 +153,17 @@ const penMaterial = (outline: number) =>
         float body = solid(paint.a);
         float line = body;
         float rim = body;
-        ${AROUND.map(
-          (way) => `line = max(line, solid(${seek(way, outline)}));
-        rim = max(rim, solid(${seek(way, outline + RIM)}));`,
-        ).join('\n        ')}
+        // Quantas buscas acham o corpo: quase todas, é um vão pequeno cercado por ele.
+        float around = 0.0;
+        float found;
+        ${AROUND.map((way) => `line = max(line, solid(${seek(way, outline)}));`).join('\n        ')}
+        ${[...AROUND, ...BETWEEN]
+          .map(
+            (way) => `found = solid(${seek(way, outline + RIM)});
+        rim = max(rim, found);
+        around += found;`,
+          )
+          .join('\n        ')}
         // A leitura borrada deixa a beirada mole: aqui ela volta a ser um traço firme.
         line = smoothstep(0.3, 0.7, line);
         rim = smoothstep(0.3, 0.7, rim);
@@ -162,6 +173,9 @@ const penMaterial = (outline: number) =>
           .join('\n        ')}
         float inner = smoothstep(0.018, 0.036, nearer - paint.a) * body;
         vec3 color = paint.rgb * (1.0 - inner * 0.88) * body;
+        // No vão pequeno, o fio claro viraria um borrão solto: ele fecha de preto.
+        float closed = smoothstep(0.72, 0.9, around / ${SEEKS * 2}.0) * rim;
+        line = max(line, closed);
         float edge = max(0.0, rim - line) * 0.75;
         gl_FragColor = vec4(color + edge * vec3(1.0, 0.97, 0.9), max(line, edge));
       }`,
@@ -184,7 +198,7 @@ export const cutoutMaterial = (
     blending: CustomBlending,
     blendSrc: OneFactor,
     blendDst: OneMinusSrcAlphaFactor,
-    uniforms: { uSheet: { value: sheet }, uOpacity: { value: 1 } },
+    uniforms: { uSheet: { value: sheet }, uOpacity: { value: 1 }, uSoft: { value: 0 } },
     vertexShader: `
       varying vec2 vAt;
       varying mediump vec3 vTint;
@@ -203,10 +217,12 @@ export const cutoutMaterial = (
     fragmentShader: `
       uniform sampler2D uSheet;
       uniform float uOpacity;
+      uniform float uSoft;
       varying vec2 vAt;
       varying mediump vec3 vTint;
       void main() {
-        gl_FragColor = texture2D(uSheet, vAt);
+        // Os enfeites passam pequenos: lidos um pouco mais borrados, o contorno não cintila.
+        gl_FragColor = texture2D(uSheet, vAt, ${tinted ? '0.75' : 'uSoft'});
         gl_FragColor.rgb *= vTint;
         ${mirrored ? 'gl_FragColor *= uOpacity * smoothstep(0.75, 0.12, vAt.y);' : ''}
       }`,

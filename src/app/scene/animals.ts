@@ -58,23 +58,26 @@ function blotch({ x, y, z }: Vector3, size: number): { edge: number; pick: numbe
   const cx = floor(px),
     cy = floor(py),
     cz = floor(pz);
-  let first = 9,
-    second = 9,
+  let first = 81,
+    second = 81,
     pick = 0;
   for (let i = cx - 1; i <= cx + 1; i++) {
     for (let j = cy - 1; j <= cy + 1; j++) {
       for (let k = cz - 1; k <= cz + 1; k++) {
-        const distance = hypot(
-          i + random(i, j, k) - px,
-          j + random(j, k, i) - py,
-          k + random(k, i, j) - pz,
-        );
-        if (distance < first) [first, second, pick] = [distance, first, random(i + 7, j, k)];
-        else if (distance < second) second = distance;
+        // Roda para cada vértice do casco e do pelo: compara os quadrados e só tira a raiz no fim.
+        const dx = i + random(i, j, k) - px,
+          dy = j + random(j, k, i) - py,
+          dz = k + random(k, i, j) - pz;
+        const distance = dx * dx + dy * dy + dz * dz;
+        if (distance < first) {
+          second = first;
+          first = distance;
+          pick = random(i + 7, j, k);
+        } else if (distance < second) second = distance;
       }
     }
   }
-  return { edge: second - first, pick };
+  return { edge: Math.sqrt(second) - Math.sqrt(first), pick };
 }
 
 /** Pelo malhado: algumas manchas escuras, com o contorno macio. */

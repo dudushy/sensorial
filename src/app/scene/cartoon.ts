@@ -10,6 +10,11 @@ import { Ink, cutoutMaterial } from './ink';
 const REACH = 168;
 /** Tamanhos possíveis da folha, em pixels: ela tem sempre pelo menos os pixels da tela. */
 const SHEETS = [192, 256, 320, 384, 448, 512, 640, 768, 1024];
+/**
+ * Até este tamanho, a folha pode aparecer bem menor que ela: quem encolhe só troca de folha
+ * ao chegar à metade, e abaixo da menor não há outra.
+ */
+const SHRUNK = SHEETS[0] * 2;
 /** Folga para o recorte girado não perder nitidez. */
 const CRISP = 1.12;
 /** O movimento das partes se repete a cada duas batidas. */
@@ -68,6 +73,8 @@ interface Cel {
 interface Drawing {
   sheet: RenderTarget;
   size: number;
+  /** A folha guarda as versões reduzidas dela. */
+  reducible: boolean;
   usedAt: number;
 }
 
@@ -77,6 +84,8 @@ interface Puppet {
   card: Mesh<PlaneGeometry, ShaderMaterial>;
   /** O reflexo no chão: o mesmo desenho, de cabeça para baixo. */
   mirror?: Mesh<PlaneGeometry, ShaderMaterial>;
+  /** Aparece bem menor que a folha. */
+  reduced: boolean;
   drawings: Map<string, Drawing>;
   size: number;
   view: number;
@@ -127,7 +136,20 @@ export class Cartoon {
       if (SHEETS[index] >= pixels * CRISP) size = SHEETS[index];
     }
     // Quem muda um pouco de tamanho no meio da dança não refaz os desenhos.
+    // Miniatura desenhada no próprio tamanho sai com o contorno picotado: ela é feita maior e
+    // mostrada pela versão reduzida da folha, que já vem lisa.
+    if (size === SHEETS[0]) size = SHRUNK;
     if (size > puppet.size || size <= puppet.size / 2) puppet.size = size;
+    // Encolhido pelo número ou longe, o recorte mostra a folha reduzida: sem as versões
+    // menores dela, serrilha e cintila.
+    const shrink = max(abs(pivot.scale.x * squash.x), abs(pivot.scale.y * squash.y)) / stature;
+    puppet.reduced = puppet.size <= SHRUNK || shrink < 0.7;
+    // Na miniatura, o contorno tem a largura de um pixel e sai picotado mesmo na versão reduzida:
+    // quanto menor ela aparece, mais borrada é lida, como os enfeites.
+    const small = Math.log2(puppet.size / max(1, pixels * shrink));
+    const soft = puppet.reduced ? min(1, max(0, (small - 0.5) * 0.6)) : 0;
+    puppet.card.material.uniforms['uSoft'].value = soft;
+    if (puppet.mirror) puppet.mirror.material.uniforms['uSoft'].value = soft;
 
     // Virar o corpo troca de desenho; a folga evita ficar entre dois.
     const { x: pitch, y: yaw, z: roll } = pivot.rotation;
@@ -168,14 +190,18 @@ export class Cartoon {
   draw(): void {
     this.frame++;
     let budget = this.fluidity.fresh;
+    // Quem chega não espera a vez, mas só um por quadro: vários juntos travavam a tela.
+    let arrivals = 1;
     for (let index = 0; index < this.cast.length; index++) {
       const puppet = this.cast[index];
       const { drawings, wanted, card, mirror } = puppet;
       if (!wanted) continue;
       let drawing = drawings.get(wanted.key);
-      const missing = !drawing || drawing.size !== puppet.size;
-      if (missing && (budget > 0 || !puppet.shown)) {
-        if (puppet.shown) budget--;
+      const missing =
+        !drawing || drawing.size !== puppet.size || (puppet.reduced && !drawing.reducible);
+      if (missing && (budget > 0 || (!puppet.shown && arrivals > 0))) {
+        budget--;
+        if (!puppet.shown) arrivals--;
         drawing = this.redraw(puppet, wanted, drawing);
       }
       // Sem a pose pronta, segura a anterior por um instante.
@@ -268,7 +294,7 @@ export class Cartoon {
     const mirror = this.reflections ? cutout(true) : undefined;
     // Por cima do chão e da luz, por baixo de quem dança.
     if (mirror) mirror.renderOrder = -5;
-    return { model, studio, card, mirror, drawings: new Map(), size: 0, view: 0 };
+    return { model, studio, card, mirror, drawings: new Map(), size: 0, reduced: false, view: 0 };
   }
 
   private celOf({ model, view }: Puppet, { beat, trick, arms, expression }: Acting): Cel {
@@ -313,14 +339,15 @@ export class Cartoon {
   }
 
   private redraw(puppet: Puppet, cel: Cel, old?: Drawing): Drawing {
-    const { model, studio, drawings, size } = puppet;
+    const { model, studio, drawings, size, reduced } = puppet;
     const { root } = model;
     root.position.set(0, 0, 0);
     root.scale.setScalar(1);
     model.strike(cel.yaw, cel.beat, cel.trick, cel.arms);
     model.express(cel.expression);
 
-    let sheet = old?.size === size ? old.sheet : undefined;
+    const fits = (drawing: Drawing) => drawing.size === size && drawing.reducible === reduced;
+    let sheet = old && fits(old) ? old.sheet : undefined;
     if (old && !sheet) old.sheet.dispose();
     const share = floor(this.fluidity.pixels / (size * size * this.puppets.size));
     const kept = max(KEPT.least, min(KEPT.most, share));
@@ -328,13 +355,14 @@ export class Cartoon {
       // A folha mais esquecida é apagada e serve para a nova.
       const [key, last] = [...drawings].reduce((a, b) => (b[1].usedAt < a[1].usedAt ? b : a));
       drawings.delete(key);
-      if (last.size === size && !sheet) ({ sheet } = last);
+      if (fits(last) && !sheet) ({ sheet } = last);
       else last.sheet.dispose();
       if (puppet.shown === last) puppet.shown = undefined;
     }
     const drawing: Drawing = {
-      sheet: this.ink.draw(studio, REACH, size, { middle: 100, sheet }),
+      sheet: this.ink.draw(studio, REACH, size, { middle: 100, sheet, mipmaps: reduced }),
       size,
+      reducible: reduced,
       usedAt: this.frame,
     };
     drawings.set(cel.key, drawing);

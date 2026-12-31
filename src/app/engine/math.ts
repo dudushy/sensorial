@@ -1210,6 +1210,12 @@ const hueToChannel = (p: number, q: number, turn: number): number => {
 
 const SCRATCH_HSL: HSL = { h: 0, s: 0, l: 0 };
 
+/** Os 256 tons de um canal já em luz linear: a potência é cara e as malhas pintam por vértice. */
+const LINEAR_BYTES = Float64Array.from({ length: 256 }, (_, byte) => toLinear(byte / 255));
+/** Textos de cor já lidos. Os modelos repetem as mesmas poucas cores milhares de vezes. */
+const STYLES = new Map<string, Color>();
+const MOST_STYLES = 4096;
+
 /** Cor em luz linear. Textos (`#rrggbb`, `hsl(...)`, `rgb(...)`) e HSL são sempre de tela. */
 export class Color {
   r = 1;
@@ -1229,12 +1235,10 @@ export class Color {
   }
 
   setHex(hex: number): this {
-    return this.setRGB(
-      ((hex >> 16) & 255) / 255,
-      ((hex >> 8) & 255) / 255,
-      (hex & 255) / 255,
-      SRGBColorSpace,
-    );
+    this.r = LINEAR_BYTES[(hex >> 16) & 255];
+    this.g = LINEAR_BYTES[(hex >> 8) & 255];
+    this.b = LINEAR_BYTES[hex & 255];
+    return this;
   }
 
   setRGB(r: number, g: number, b: number, space: ColorSpace = LinearSRGBColorSpace): this {
@@ -1250,6 +1254,15 @@ export class Color {
   }
 
   setStyle(style: string): this {
+    const known = STYLES.get(style);
+    if (known) return this.copy(known);
+    this.parseStyle(style);
+    if (STYLES.size >= MOST_STYLES) STYLES.clear();
+    STYLES.set(style, new Color(this.r, this.g, this.b));
+    return this;
+  }
+
+  private parseStyle(style: string): this {
     if (style[0] === '#') {
       const digits = style.slice(1);
       const full =

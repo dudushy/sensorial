@@ -449,25 +449,34 @@ export function frontRelief(
   const index = geometry.index;
   if (!index) throw new Error('A malha precisa ser indexada.');
 
-  const toColumn = (x: number) => ((x - region.x) / region.halfWidth + 1) * 0.5 * cells;
-  const toRow = (y: number) => ((y - region.y) / region.halfHeight + 1) * 0.5 * cells;
-  for (let face = 0; face < index.count; face += 3) {
-    const a = index.getX(face),
-      b = index.getX(face + 1),
-      c = index.getX(face + 2);
-    const [ax, bx, cx] = [a, b, c].map((vertex) => toColumn(position.getX(vertex)));
-    const [ay, by, cy] = [a, b, c].map((vertex) => toRow(position.getY(vertex)));
+  // Roda para cada apoio de enfeite, na malha inteira: lê os números direto, sem criar nada, e
+  // larga cedo o triângulo que passa fora da região.
+  const points = position.array;
+  const order = index.array;
+  const step = position.itemSize;
+  const { x: middleX, y: middleY, halfWidth, halfHeight } = region;
+  for (let face = 0; face < order.length; face += 3) {
+    const a = order[face] * step,
+      b = order[face + 1] * step,
+      c = order[face + 2] * step;
+    const ax = ((points[a] - middleX) / halfWidth + 1) * 0.5 * cells,
+      bx = ((points[b] - middleX) / halfWidth + 1) * 0.5 * cells,
+      cx = ((points[c] - middleX) / halfWidth + 1) * 0.5 * cells;
+    const left = Math.max(0, Math.ceil(Math.min(ax, bx, cx)));
+    const right = Math.min(cells, Math.floor(Math.max(ax, bx, cx)));
+    if (left > right) continue;
+    const ay = ((points[a + 1] - middleY) / halfHeight + 1) * 0.5 * cells,
+      by = ((points[b + 1] - middleY) / halfHeight + 1) * 0.5 * cells,
+      cy = ((points[c + 1] - middleY) / halfHeight + 1) * 0.5 * cells;
+    const bottom = Math.max(0, Math.ceil(Math.min(ay, by, cy)));
+    const top = Math.min(cells, Math.floor(Math.max(ay, by, cy)));
+    if (bottom > top) continue;
     const area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
     // Só triângulos virados para a frente.
     if (area <= 1e-9) continue;
-    const az = position.getZ(a),
-      bz = position.getZ(b),
-      cz = position.getZ(c);
-
-    const left = Math.max(0, Math.ceil(Math.min(ax, bx, cx)));
-    const right = Math.min(cells, Math.floor(Math.max(ax, bx, cx)));
-    const bottom = Math.max(0, Math.ceil(Math.min(ay, by, cy)));
-    const top = Math.min(cells, Math.floor(Math.max(ay, by, cy)));
+    const az = points[a + 2],
+      bz = points[b + 2],
+      cz = points[c + 2];
     for (let row = bottom; row <= top; row++) {
       for (let column = left; column <= right; column++) {
         const weightB = ((column - ax) * (cy - ay) - (cx - ax) * (row - ay)) / area;

@@ -613,8 +613,12 @@ export class Renderer implements Drawing {
       program.material = null;
       this.uploadFrame(program, camera, view, projection);
     }
-    if (program.material !== material) {
+    // As texturas ficam nas unidades, que são de todos os programas: o mesmo material só
+    // dispensa a carga se nada mais foi desenhado desde a vez dele. Sem isto, o enfeite da
+    // frente saía com a folha do último personagem.
+    if (program.material !== material || this.applied !== material) {
       program.material = material;
+      this.applied = material;
       const state = this.materials.get(material);
       if (state?.own) this.refresh(material as LitMaterial, state.own);
       const { bindings } = compiled;
@@ -1269,6 +1273,9 @@ export class Renderer implements Drawing {
 
   // Texturas e imagens de destino.
 
+  /** Material do último desenho, o único cujas texturas ainda estão nas unidades. */
+  private applied: Material | null = null;
+
   private activate(unit: number): void {
     if (this.unit === unit) return;
     this.gl.activeTexture(this.gl.TEXTURE0 + unit);
@@ -1288,6 +1295,7 @@ export class Renderer implements Drawing {
     const white = new Uint8Array([255, 255, 255, 255]);
     this.activate(0);
     this.bound[0] = null;
+    this.applied = null;
     const flat = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, flat);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, white);
@@ -1379,6 +1387,7 @@ export class Renderer implements Drawing {
     const handle = gl.createTexture()!;
     this.activate(0);
     this.bound[0] = null;
+    this.applied = null;
     gl.bindTexture(gl.TEXTURE_2D, handle);
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, size, size);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -1434,6 +1443,7 @@ export class Renderer implements Drawing {
     const handle = gl.createTexture()!;
     this.activate(0);
     this.bound[0] = null;
+    this.applied = null;
     gl.bindTexture(kind, handle);
     if (layers) gl.texImage3D(kind, 0, format, width, height, layers, 0, gl.RGBA, type, null);
     else gl.texImage2D(kind, 0, format, width, height, 0, gl.RGBA, type, null);
@@ -1528,6 +1538,7 @@ export class Renderer implements Drawing {
       const { handle, kind } = this.textures.get(texture)!;
       this.activate(0);
       this.bound[0] = null;
+      this.applied = null;
       gl.bindTexture(kind, handle);
       gl.texParameteri(kind, gl.TEXTURE_MAX_LEVEL, 1000);
       gl.generateMipmap(kind);

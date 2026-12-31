@@ -84,7 +84,12 @@ export class Pipeline {
       this.filmUniforms.uBloom.value = strength * graphics.bloom;
     }
     if (graphics.rays) {
-      const lights = new RenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
+      const lights = new RenderTarget(1, 1, {
+        type: HalfFloatType,
+        depthBuffer: false,
+        generateMipmaps: true,
+        minFilter: LinearMipmapLinearFilter,
+      });
       const image = new RenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
       const gather = lightsMaterial(this.texel);
       gather.uniforms['tDiffuse'].value = this.stageImage.texture;

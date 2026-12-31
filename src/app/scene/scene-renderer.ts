@@ -477,15 +477,15 @@ export class SceneRenderer {
       this.renderer.info.calls = this.renderer.info.triangles = 0;
       this.probe?.begin(now);
       this.draw();
+      // Monta aos poucos quem vai entrar, para nenhuma estreia travar o show, e depois refaz
+      // quem está em cena com o detalhe de antes. Conta no tempo medido: é trabalho do quadro.
+      this.prepareCast();
       this.probe?.end(this.renderer.info.calls, this.renderer.info.triangles);
     } catch (error) {
       // Sem isto, o show pararia em uma tela preta sem explicação.
       this.fail(error instanceof Error ? error.message : String(error));
       return;
     }
-    // Monta aos poucos quem vai entrar, para nenhuma estreia travar o show, e depois refaz
-    // quem está em cena com o detalhe de antes.
-    this.prepareCast();
     this.frame = requestAnimationFrame(this.tick);
   };
 

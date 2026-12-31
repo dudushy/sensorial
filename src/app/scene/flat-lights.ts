@@ -142,5 +142,7 @@ const beamMaterial = (glow: number) =>
         }
         gl_FragColor = vec4(uColor * (1.1 - 0.72 * inside) * light, 1.0);
         #include <colorspace_fragment>
+        // Menos que um degrau de cor, sorteado por pixel: o degradê escuro não forma faixas.
+        gl_FragColor.rgb += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
       }`,
   });

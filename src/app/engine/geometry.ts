@@ -362,22 +362,57 @@ export function mergeVertices(geometry: BufferGeometry, tolerance = 1e-4): Buffe
   const sources = names.map((name) => geometry.attributes[name]);
   const faces = geometry.index?.array;
   const count = faces ? faces.length : geometry.attributes['position'].count;
-  const seen = new Map<string, number>();
+  // Cada vértice vira uma linha de inteiros (os valores arredondados) e a tabela acha quem tem
+  // a mesma linha. Montar um texto por vértice, como antes, travava a estreia do personagem.
+  const total = geometry.attributes['position'].count;
+  let width = 0;
+  for (const { itemSize } of sources) width += itemSize;
+  const rows = new Int32Array(total * width);
+  let column = 0;
+  for (const { array, itemSize } of sources) {
+    for (let vertex = 0; vertex < total; vertex++) {
+      for (let item = 0; item < itemSize; item++) {
+        rows[vertex * width + column + item] = ~~(array[vertex * itemSize + item] * shift);
+      }
+    }
+    column += itemSize;
+  }
+  let room = 16;
+  while (room < total * 2) room *= 2;
+  /** Em cada casa, o lugar de um vértice guardado, mais um. */
+  const table = new Int32Array(room);
+  const placeOf = new Int32Array(total).fill(-1);
   const kept: number[] = [];
   const indices = new Uint32Array(count);
   for (let at = 0; at < count; at++) {
     const vertex = faces ? faces[at] : at;
-    let hash = '';
-    for (const { array, itemSize } of sources) {
-      for (let item = 0; item < itemSize; item++) {
-        hash += `${~~(array[vertex * itemSize + item] * shift)},`;
+    let place = placeOf[vertex];
+    if (place < 0) {
+      const row = vertex * width;
+      let hash = 0;
+      for (let item = 0; item < width; item++)
+        hash = Math.imul(hash ^ rows[row + item], 0x9e3779b1);
+      let slot = (hash ^ (hash >>> 15)) & (room - 1);
+      for (;;) {
+        const held = table[slot];
+        if (!held) {
+          place = kept.length;
+          table[slot] = place + 1;
+          kept.push(vertex);
+          break;
+        }
+        const other = kept[held - 1] * width;
+        let same = true;
+        for (let item = 0; same && item < width; item++) {
+          same = rows[row + item] === rows[other + item];
+        }
+        if (same) {
+          place = held - 1;
+          break;
+        }
+        slot = (slot + 1) & (room - 1);
       }
-    }
-    let place = seen.get(hash);
-    if (place === undefined) {
-      place = kept.length;
-      seen.set(hash, place);
-      kept.push(vertex);
+      placeOf[vertex] = place;
     }
     indices[at] = place;
   }
