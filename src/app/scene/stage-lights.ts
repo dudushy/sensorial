@@ -475,7 +475,10 @@ export class StageLights {
             outgoingLight += min(seen / 8.0, vec3(1.2)) * uReflectivity;
           }
           // Ruído mínimo, para o degradê escuro não formar faixas.
-          float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+          // Sem seno: ele repetia o desenho a cada poucos pixels e o grão virava uma grade.
+          vec3 mote = fract(vec3(gl_FragCoord.xyx) * 0.1031);
+          mote += dot(mote, mote.yzx + 33.33);
+          float grain = fract((mote.x + mote.y) * mote.z);
           outgoingLight *= 0.97 + 0.06 * grain;
           #include <opaque_fragment>`,
         );

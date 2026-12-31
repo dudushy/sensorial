@@ -175,6 +175,16 @@ const penMaterial = (outline: number) =>
         vec3 color = paint.rgb * (1.0 - inner * 0.88) * body;
         // No vão pequeno, o fio claro viraria um borrão solto: ele fecha de preto.
         float closed = smoothstep(0.72, 0.9, around / ${SEEKS * 2}.0) * rim;
+        // No buraco maior, como o da rosquinha, o fio viraria um anel solto lá dentro. Buraco é
+        // onde quase toda direção acha o corpo mais adiante; só olha quem está no fio.
+        if (rim > line + 0.01) {
+          float walls = 0.0;
+          ${AROUND.map(
+            (way) =>
+              `walls += step(0.12, max(max(${seek(way, outline * 3, 'uBlur + 1.5')}, ${seek(way, outline * 6, 'uBlur + 2.5')}), ${seek(way, outline * 10, 'uBlur + 3.0')}));`,
+          ).join('\n          ')}
+          closed = max(closed, smoothstep(0.84, 0.94, walls / ${SEEKS}.0) * rim);
+        }
         line = max(line, closed);
         float edge = max(0.0, rim - line) * 0.75;
         gl_FragColor = vec4(color + edge * vec3(1.0, 0.97, 0.9), max(line, edge));

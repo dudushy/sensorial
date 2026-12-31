@@ -83,7 +83,12 @@ export const filmMaterial = (
     uniform vec3 uSunColor;
     uniform float uBloom, uTime;
     varying vec2 vUv;
-    float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    float hash(vec2 p) {
+      // A conta com seno repetia o desenho a cada poucos pixels e o grão virava uma grade.
+      vec3 q = fract(vec3(p.xyx) * 0.1031);
+      q += dot(q, q.yzx + 33.33);
+      return fract((q.x + q.y) * q.z);
+    }
     void main() {
       vec2 away = vUv - 0.5;
       float edge = dot(away, away);
