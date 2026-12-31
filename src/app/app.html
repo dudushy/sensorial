@@ -8,7 +8,7 @@
 
   @if (failure()) {
     <p class="hint">Este aparelho não conseguiu desenhar o show. {{ failure() }}</p>
-  } @else if (loaded() && !started()) {
+  } @else if (loaded() && !started() && !panels()) {
     <p class="hint">Toque na tela para começar</p>
   }
 

@@ -80,8 +80,8 @@ export class App {
   /** Motivo de a cena não abrir, como falta de WebGL 2. */
   protected readonly failure = signal('');
   protected readonly controlsVisible = signal(true);
-  /** Com os ajustes ou a gravação abertos, os botões não se escondem. */
-  private readonly panels = signal(0);
+  /** Com os ajustes ou a gravação abertos, os botões não se escondem, e o convite sai da frente. */
+  protected readonly panels = signal(0);
   /** O navegador sabe gravar vídeo: em TV e navegador antigo, o botão nem aparece. */
   protected readonly canRecord = signal(false);
   protected readonly fullscreen = signal(false);
