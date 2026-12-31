@@ -4,7 +4,7 @@ import { OPTIONS, OPTION_KEYS, QUALITIES, optionsOf } from './graphics';
 const always = () => true;
 
 describe('piloto automático', () => {
-  it('começa com poucos objetos, cede um efeito por vez e só do médio para baixo a nitidez', () => {
+  it('começa com poucos objetos, cede um efeito por vez e o Alto nunca perde nitidez', () => {
     expect(LADDER[0].quality).toBe('ultra');
     LADDER.forEach(({ quality, density, scale }, index) => {
       const before = LADDER[index - 1];
@@ -12,11 +12,14 @@ describe('piloto automático', () => {
       expect(density).toBeLessThanOrEqual(before.density);
       expect(density).toBeLessThan(1);
       expect(QUALITIES.indexOf(quality)).toBeLessThanOrEqual(QUALITIES.indexOf(before.quality));
-      if (scale < 1) expect(['medium', 'low', 'minimal']).toContain(quality);
-      // Dentro do 3D e dentro do 2D, a nitidez nunca volta a subir no caminho para baixo.
-      if (quality !== 'minimal' || before.quality === 'minimal') {
-        expect(scale).toBeLessThanOrEqual(before.scale);
-      }
+      if (scale < 1) expect(['ultra', 'medium', 'low', 'minimal']).toContain(quality);
+      // Dentro do Ultra, do Alto para baixo no 3D e dentro do 2D, a nitidez nunca volta a subir
+      // no caminho para baixo. Só o Alto, que inteiro pesa menos que o fim do Ultra, e o 2D
+      // recomeçam na resolução cheia.
+      const restarts =
+        (quality === 'high' && before.quality === 'ultra') ||
+        (quality === 'minimal' && before.quality !== 'minimal');
+      if (!restarts) expect(scale).toBeLessThanOrEqual(before.scale);
       if (quality === 'minimal' && scale < 1) expect(density).toBe(0.3);
     });
     // Na placa de vídeo boa, os objetos cedem antes de qualquer efeito.
@@ -33,6 +36,44 @@ describe('piloto automático', () => {
     });
     // Se 3D não couber, o 2D começa caprichado.
     expect(Autopilot.startingAt('minimal').rung.effects).toBeUndefined();
+  });
+
+  it('o Ultra cede bordas, resolução interna e malhas antes de qualquer efeito que se nota', () => {
+    const ultra = LADDER.filter(({ quality }) => quality === 'ultra');
+    const full = optionsOf('ultra');
+    const path = ultra.map(({ scale, effects }) => ({ scale, ...optionsOf('ultra', effects) }));
+    // Primeiro metade das amostras das bordas, depois a resolução interna, até 67%.
+    expect(path.map(({ smoothing }) => smoothing).slice(2, 4)).toEqual(['medium', 'medium']);
+    expect(ultra.map(({ scale }) => scale)).toEqual([1, 1, 1, 0.8, 0.67, 0.67, 0.67, 0.67]);
+    expect(path[5].detail).toBe('high');
+    // Texturas, verniz, holofotes e brilho ficam em todos os degraus; sombras e reflexo nunca
+    // desligam; neblina e raios só saem no último.
+    for (const [index, options] of path.entries()) {
+      expect(options).toMatchObject({
+        textures: full.textures,
+        clearcoat: full.clearcoat,
+        lights: full.lights,
+        bloom: full.bloom,
+        lens: full.lens,
+        grain: full.grain,
+      });
+      expect(options.shadows).not.toBe('off');
+      expect(options.reflections).not.toBe('off');
+      const last = index === path.length - 1;
+      expect([options.fog, options.rays]).toEqual(last ? ['off', 'off'] : ['on', 'on']);
+    }
+  });
+
+  it('nitidez que não adiantou no Ultra não tira a nitidez dos níveis de baixo', () => {
+    const pilot = Autopilot.startingAt('ultra');
+    // A tela anda de quadro em quadro: o Ultra inteiro marca os mesmos 33 ms.
+    while (pilot.rung.quality === 'ultra') expect(pilot.lower(33, always)).toBe(true);
+    expect(pilot.rung).toMatchObject({ quality: 'high', scale: 1 });
+    while (pilot.rung.quality === 'high') pilot.lower(33, always);
+    expect(pilot.rung).toMatchObject({ quality: 'medium', scale: 1 });
+    expect(pilot.lower(33, always)).toBe(true);
+    expect(pilot.rung.scale).toBe(0.8);
+    expect(pilot.softestSolid).toBe(0.5);
   });
 
   it('muito longe de caber, desce dois degraus por vez', () => {

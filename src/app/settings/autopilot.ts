@@ -14,10 +14,17 @@ export interface Rung {
 const stages = (...steps: Effects[]): Effects[] =>
   steps.map((_, index) => Object.assign({}, ...steps.slice(0, index + 1)) as Effects);
 
-const ULTRA = stages(
+/**
+ * O Ultra cede primeiro o que menos se nota, medido em placa dedicada com a tela cheia: metade
+ * das amostras das bordas (16% do quadro), depois a resolução interna, que o filme amplia com
+ * nitidez (mais 12% e mais 5%), e as malhas mais finas (mais 10%). Texturas, verniz, holofotes,
+ * sombras, reflexo, neblina, raios e brilho ficam até o último degrau: só lá saem a neblina e os
+ * raios.
+ */
+const [SMOOTH, COARSER, CHEAPER, CLEAR] = stages(
   { smoothing: 'medium' },
-  { reflections: 'low' },
-  { shadows: 'medium' },
+  { detail: 'high' },
+  { reflections: 'low', shadows: 'medium' },
   { fog: 'off', rays: 'off' },
 );
 const HIGH = stages({ shadows: 'low' }, { reflections: 'off' }, { detail: 'medium' });
@@ -40,19 +47,33 @@ const FEWEST = 0.3;
 /** Frações da resolução que o 3D usa para continuar em cena em aparelho fraco. */
 const SOFT = 0.8;
 const SOFTER = 0.65;
+/** O mínimo da resolução interna do Ultra: abaixo disto, o nível Alto inteiro fica mais bonito. */
+const NEAR = 0.67;
 const SOFTEST = 0.5;
 
 /**
  * O que o automático cede, do primeiro ao último. A música nunca entra na conta. A quantidade
  * de objetos já começa baixa, para sobrar placa de vídeo para a beleza; depois vão os efeitos,
- * um de cada vez, do que menos se nota ao que mais se nota. Do médio para baixo, a imagem perde
+ * um de cada vez, do que menos se nota ao que mais se nota. O Ultra cede resolução interna antes
+ * de qualquer efeito e só então desce para o Alto. Do médio para baixo, a imagem perde
  * nitidez antes de perder detalhe: é o que mantém os personagens em 3D em aparelho fraco. Eles só
  * viram desenho em 2D, de novo na resolução cheia, quando nem o 3D mais simples passa.
  */
 export const LADDER: readonly Rung[] = [
   { quality: 'ultra', density: FEW, scale: 1 },
   { quality: 'ultra', density: 0.4, scale: 1 },
-  ...ULTRA.map((effects): Rung => ({ quality: 'ultra', density: 0.4, scale: 1, effects })),
+  ...[1, SOFT, NEAR].map((scale): Rung => ({
+    quality: 'ultra',
+    density: 0.4,
+    scale,
+    effects: SMOOTH,
+  })),
+  ...[COARSER, CHEAPER, CLEAR].map((effects): Rung => ({
+    quality: 'ultra',
+    density: 0.4,
+    scale: NEAR,
+    effects,
+  })),
   { quality: 'high', density: 0.4, scale: 1 },
   ...HIGH.map((effects): Rung => ({ quality: 'high', density: 0.4, scale: 1, effects })),
   ...[1, SOFT, SOFTER].map((scale): Rung => ({ quality: 'medium', density: 0.4, scale })),
@@ -170,7 +191,10 @@ export class Autopilot {
       return true;
     }
     if (blocked) return false;
-    if (softer) this.pending ??= { milliseconds, scale: before.scale };
+    // No Ultra a nitidez não é julgada: se não adiantar, o próximo passo é o Alto, que já volta
+    // à resolução cheia, e o veredito não pode tirar a nitidez dos níveis de baixo.
+    if (softer && before.quality !== 'ultra')
+      this.pending ??= { milliseconds, scale: before.scale };
     this.position = next;
     return true;
   }
