@@ -9,10 +9,29 @@ import { Preset, QUALITIES, Quality } from '../settings/graphics';
  * próprio endereço, depois do `#`: não depende de memória do navegador, e uma etapa que trave
  * o aparelho não apaga as anteriores.
  */
-export const DIAGNOSIS_LEVELS: readonly ('auto' | Quality)[] = ['auto', ...QUALITIES];
+/** Uma etapa: o automático do aparelho, ou um nível fixo em um dos modos. */
+export interface DiagnosisStep {
+  level: 'auto' | Quality;
+  mode?: 'baby' | 'show';
+}
+
+/**
+ * O modo bebê é o padrão do site e o show é o mais pesado: o 2D e o 3D mais simples são medidos
+ * nos dois, porque em aparelho fraco o 2D pode travar no script e o 3D não.
+ */
+export const DIAGNOSIS_STEPS: readonly DiagnosisStep[] = [
+  { level: 'auto' },
+  { level: 'minimal', mode: 'baby' },
+  { level: 'low', mode: 'baby' },
+  ...QUALITIES.map((level): DiagnosisStep => ({ level, mode: 'show' })),
+];
+/** Daqui em diante, uma etapa que não coube encerra a medição. */
+const HEAVY_FROM = DIAGNOSIS_STEPS.findIndex(
+  ({ level, mode }) => level === 'low' && mode === 'show',
+);
 
 /** Versão do formato do texto: quem lê sabe o que esperar. */
-export const DIAGNOSIS_VERSION = 1;
+export const DIAGNOSIS_VERSION = 2;
 /** Acima deste tempo por quadro (25 por segundo), os níveis mais pesados nem são tentados. */
 const TOO_SLOW_MILLISECONDS = 40;
 /** Segundos medidos por etapa, e até onde procurar as tomadas: TV fraca demora a chegar lá. */
@@ -23,8 +42,8 @@ const SEED = 7;
 const DENSITY = 0.5;
 
 export type Diagnosis =
-  /** Medindo: `step` é a posição em `DIAGNOSIS_LEVELS`. */
-  | { stage: 'run'; step: number; level: 'auto' | Quality; lines: string[] }
+  /** Medindo: `step` é a posição em `DIAGNOSIS_STEPS`. */
+  | ({ stage: 'run'; step: number; lines: string[] } & DiagnosisStep)
   /** Acabou neste aparelho: falta juntar os dados dele e mostrar. */
   | { stage: 'done'; lines: string[] }
   /** Aberto em outro aparelho, pelo QR Code: só mostra o texto. */
@@ -73,22 +92,31 @@ export function parseDiagnosis(query: URLSearchParams, hash: string): Diagnosis 
   if (value === 'ver') return { stage: 'view', lines };
   if (value === 'fim') return { stage: 'done', lines };
   const step = Math.floor(Number(value)) || 0;
-  if (step < 0 || step >= DIAGNOSIS_LEVELS.length) return { stage: 'done', lines };
-  return { stage: 'run', step, level: DIAGNOSIS_LEVELS[step], lines };
+  if (step < 0 || step >= DIAGNOSIS_STEPS.length) return { stage: 'done', lines };
+  return { stage: 'run', step, ...DIAGNOSIS_STEPS[step], lines };
 }
 
 /** O pedido de medição de uma etapa. No automático, o modo e os ajustes são os do aparelho. */
-export const trialOf = (level: 'auto' | Quality): TrialRequest => ({
+export const trialOf = ({ level, mode }: DiagnosisStep): TrialRequest => ({
   seconds: SECONDS,
   seed: SEED,
   quality: level === 'auto' ? undefined : level,
-  mode: level === 'auto' ? undefined : 'show',
+  mode,
   density: DENSITY,
   scale: 1,
   effects: {},
   load: 1,
   horizon: HORIZON_SECONDS,
 });
+
+/** O que o teste da abertura mediu antes de escolher os ajustes automáticos. */
+export interface OpeningTrace {
+  /** Milissegundos por quadro da tela sem desenhar nada; ausente se não deu para saber. */
+  rhythm?: number;
+  /** Tempo por quadro que um nível precisa caber. */
+  budget: number;
+  tests: { quality: Quality; scale: number; cost?: number }[];
+}
 
 const tenth = (value: number) => String(Math.round(value * 10) / 10);
 
@@ -98,6 +126,7 @@ export function lineOf(
   report: ProbeReport,
   preset: Preset,
   mode: 'baby' | 'show',
+  opening?: OpeningTrace,
 ): string {
   const { frame, script, gpu, late, frames, width, height, triangles, drawCalls } = report;
   const parts = [
@@ -120,6 +149,17 @@ export function lineOf(
       `esc ${preset.definition}:${preset.scale}`,
       `fx ${effects || '-'}`,
     );
+    // O que o teste da abertura viu: o ritmo da tela, o limite e o custo de cada tentativa.
+    if (opening) {
+      const tests = opening.tests
+        .map(({ quality, scale, cost }) => `${quality}@${scale}:${cost ? tenth(cost) : '?'}`)
+        .join(',');
+      parts.push(
+        `abertura ritmo ${opening.rhythm === undefined ? '?' : tenth(opening.rhythm)}`,
+        `limite ${tenth(opening.budget)}`,
+        `testes ${tests || '-'}`,
+      );
+    }
   }
   if (report.passes) {
     parts.push(
@@ -132,8 +172,8 @@ export function lineOf(
 }
 
 /** Uma etapa que não chegou ao fim. */
-export const failureLine = (level: 'auto' | Quality, reason: string): string =>
-  `${level} | falhou: ${reason.slice(0, 120)}`;
+export const failureLine = ({ level, mode }: DiagnosisStep, reason: string): string =>
+  `${level}${mode ? (mode === 'baby' ? ' bebe' : ' show') : ''} | falhou: ${reason.slice(0, 120)}`;
 
 /**
  * Para onde ir depois de uma etapa: a próxima, ou o fim, se a etapa não coube com folga
@@ -144,11 +184,10 @@ export function nextOf(
   lines: readonly string[],
   outcome: { milliseconds: number } | 'failed',
 ): string {
-  const level = DIAGNOSIS_LEVELS[step];
-  const last = step + 1 >= DIAGNOSIS_LEVELS.length;
+  const last = step + 1 >= DIAGNOSIS_STEPS.length;
   const stop =
     last ||
-    (level !== 'auto' && (outcome === 'failed' || outcome.milliseconds > TOO_SLOW_MILLISECONDS));
+    (step >= HEAVY_FROM && (outcome === 'failed' || outcome.milliseconds > TOO_SLOW_MILLISECONDS));
   return addressOf(stop ? 'fim' : String(step + 1), lines);
 }
 

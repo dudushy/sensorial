@@ -19,7 +19,7 @@ import {
 } from '@shyland-dev/ui';
 import { finishBoot, reportBoot } from '../boot';
 import {
-  DIAGNOSIS_LEVELS,
+  DIAGNOSIS_STEPS,
   failureLine,
   lineOf,
   nextOf,
@@ -51,7 +51,7 @@ const MEASURE = {
 };
 /** `?diagnostico` mede o aparelho em etapas e termina em um texto para copiar (`diagnosis.ts`). */
 const DIAGNOSIS = parseDiagnosis(query, location.hash);
-const TRIAL = DIAGNOSIS?.stage === 'run' ? trialOf(DIAGNOSIS.level) : parseTrial(query);
+const TRIAL = DIAGNOSIS?.stage === 'run' ? trialOf(DIAGNOSIS) : parseTrial(query);
 /** Uma etapa do diagnóstico que não acaba neste tempo é dada como travada. */
 const STEP_PATIENCE_MILLISECONDS = 180_000;
 const seed = TRIAL ? TRIAL.seed : query.has('semente') ? Number(query.get('semente')) : undefined;
@@ -134,7 +134,7 @@ export class App {
   };
   protected readonly canFullscreen = document.fullscreenEnabled;
   protected readonly diagnosis = DIAGNOSIS;
-  protected readonly diagnosisSteps = DIAGNOSIS_LEVELS.length;
+  protected readonly diagnosisSteps = DIAGNOSIS_STEPS.length;
 
   constructor() {
     this.clock.pause();
@@ -214,10 +214,7 @@ export class App {
   private leaveStep(outcome: { milliseconds: number } | 'failed', line: string): void {
     if (DIAGNOSIS?.stage !== 'run' || this.left) return;
     this.left = true;
-    const lines = [
-      ...DIAGNOSIS.lines,
-      outcome === 'failed' ? failureLine(DIAGNOSIS.level, line) : line,
-    ];
+    const lines = [...DIAGNOSIS.lines, outcome === 'failed' ? failureLine(DIAGNOSIS, line) : line];
     location.replace(nextOf(DIAGNOSIS.step, lines, outcome));
   }
 
@@ -329,10 +326,10 @@ export class App {
       .then((report) => {
         this.publish({ ...report, preset: chosen, load: trial.load }, scene);
         if (DIAGNOSIS?.stage !== 'run') return;
-        const mode = fixed ? 'show' : untracked(settings.mode);
+        const mode = this.baby ? 'baby' : 'show';
         this.leaveStep(
           { milliseconds: report.frame.average },
-          lineOf(DIAGNOSIS.level, report, chosen, mode),
+          lineOf(DIAGNOSIS.level, report, chosen, mode, fixed ? undefined : scene.opening),
         );
       })
       .catch((error: unknown) => {

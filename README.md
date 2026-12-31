@@ -130,7 +130,7 @@ Precisa de um navegador com WebCodecs e H.264, como Chrome, Edge ou Brave; nos o
 
 ### Diagnóstico do aparelho
 
-Abra o site com `?diagnostico` no fim do endereço (`https://sensorial.dudushy.dev/?diagnostico`) e não toque na tela. A página mede o aparelho sozinha, em até seis etapas de poucos segundos: o show com os ajustes automáticos e depois cada nível de gráficos, do Mínimo ao Ultra. Quando um nível passa de 40 ms por quadro ou falha, os mais pesados nem são tentados. Uma etapa que trave é abandonada depois de três minutos.
+Abra o site com `?diagnostico` no fim do endereço (`https://sensorial.dudushy.dev/?diagnostico`) e não toque na tela. A página mede o aparelho sozinha, em até oito etapas de poucos segundos: o show com os ajustes automáticos (com o que o teste da abertura mediu: ritmo da tela, limite e custo de cada tentativa), o 2D e o 3D mais simples no modo bebê e depois cada nível no modo show, do Mínimo ao Ultra. O 2D e o 3D mais simples são sempre medidos; do 3D mais simples do show em diante, quando um nível passa de 40 ms por quadro ou falha, os mais pesados nem são tentados. Uma etapa que trave é abandonada depois de três minutos.
 
 No fim aparece um texto com os dados do aparelho (navegador, placa de vídeo, tela, frequência, núcleos, memória e o que a placa sabe fazer) e uma linha por etapa, com o tempo de quadro, do script e da placa (média/p99/máximo, em ms), os quadros atrasados, os triângulos e o tempo de cada passe. Há um botão para copiar e um QR Code: em TV ou aparelho sem teclado, a câmera do celular abre o mesmo texto no celular, pronto para copiar.
 

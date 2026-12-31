@@ -1,7 +1,7 @@
 import type { ProbeReport } from '../scene/probe';
 import type { Preset } from '../settings/graphics';
 import {
-  DIAGNOSIS_LEVELS,
+  DIAGNOSIS_STEPS,
   addressOf,
   deviceLines,
   failureLine,
@@ -46,45 +46,71 @@ describe('diagnóstico do aparelho', () => {
     expect(parse('/?diagnostico')).toEqual({ stage: 'run', step: 0, level: 'auto', lines: [] });
   });
 
-  it('começa pelo automático e passa por todos os níveis, do mais leve ao mais pesado', () => {
-    expect(DIAGNOSIS_LEVELS).toEqual(['auto', 'minimal', 'low', 'medium', 'high', 'ultra']);
-    expect(trialOf('auto').quality).toBeUndefined();
-    expect(trialOf('ultra')).toMatchObject({ quality: 'ultra', mode: 'show', load: 1 });
+  it('começa pelo automático, mede o 2D e o 3D simples nos dois modos e sobe pelo show', () => {
+    expect(DIAGNOSIS_STEPS.map(({ level, mode }) => `${level} ${mode ?? '-'}`)).toEqual([
+      'auto -',
+      'minimal baby',
+      'low baby',
+      'minimal show',
+      'low show',
+      'medium show',
+      'high show',
+      'ultra show',
+    ]);
+    expect(trialOf({ level: 'auto' })).toMatchObject({ quality: undefined, mode: undefined });
+    expect(trialOf({ level: 'low', mode: 'baby' })).toMatchObject({ quality: 'low', mode: 'baby' });
+    expect(trialOf({ level: 'ultra', mode: 'show' })).toMatchObject({ quality: 'ultra', load: 1 });
   });
 
   it('leva o que já mediu de uma etapa para a outra, no próprio endereço', () => {
     const lines: string[] = [];
     let address = '/?diagnostico';
-    for (let step = 0; step < DIAGNOSIS_LEVELS.length; step++) {
+    for (let step = 0; step < DIAGNOSIS_STEPS.length; step++) {
       const diagnosis = parse(address);
       if (diagnosis?.stage !== 'run') throw new Error('devia estar medindo');
       expect(diagnosis.step).toBe(step);
       expect(diagnosis.lines).toEqual(lines);
-      lines.push(lineOf(diagnosis.level, REPORT, PRESET, 'show'));
+      lines.push(lineOf(diagnosis.level, REPORT, PRESET, diagnosis.mode ?? 'show'));
       address = nextOf(step, lines, { milliseconds: 20 });
     }
     expect(parse(address)).toEqual({ stage: 'done', lines });
-    expect(lines).toHaveLength(6);
+    expect(lines).toHaveLength(8);
   });
 
-  it('não tenta níveis mais pesados depois de um que não coube ou falhou', () => {
-    // O automático e o desenho em 2D são sempre medidos.
-    expect(parse(nextOf(0, ['a'], { milliseconds: 90 }))).toMatchObject({ stage: 'run', step: 1 });
-    expect(parse(nextOf(0, ['a'], 'failed'))).toMatchObject({ stage: 'run', step: 1 });
-    expect(parse(nextOf(2, ['a'], { milliseconds: 41 }))).toEqual({ stage: 'done', lines: ['a'] });
-    expect(parse(nextOf(2, ['a'], 'failed'))).toEqual({ stage: 'done', lines: ['a'] });
-    expect(parse(nextOf(2, ['a'], { milliseconds: 39 }))).toMatchObject({ stage: 'run', step: 3 });
+  it('só para de subir quando o 3D simples do show, ou algo mais pesado, não coube ou falhou', () => {
+    // O automático, o 2D e o 3D simples são sempre medidos: 2D lento não quer dizer 3D lento.
+    for (const step of [0, 1, 2, 3]) {
+      expect(parse(nextOf(step, ['a'], { milliseconds: 90 }))).toMatchObject({ step: step + 1 });
+      expect(parse(nextOf(step, ['a'], 'failed'))).toMatchObject({ stage: 'run', step: step + 1 });
+    }
+    expect(parse(nextOf(4, ['a'], { milliseconds: 41 }))).toEqual({ stage: 'done', lines: ['a'] });
+    expect(parse(nextOf(5, ['a'], 'failed'))).toEqual({ stage: 'done', lines: ['a'] });
+    expect(parse(nextOf(4, ['a'], { milliseconds: 39 }))).toMatchObject({ stage: 'run', step: 5 });
   });
 
-  it('resume uma etapa em uma linha, com o que o automático escolheu', () => {
+  it('resume uma etapa em uma linha, com o que o automático escolheu e o teste da abertura', () => {
     expect(lineOf('auto', REPORT, PRESET, 'baby')).toBe(
       'auto=low bebe | q 33.3/66.7/99 | js 12/24.1/99 | gpu - | atrasos 170/180 | 1920x1080 | ' +
         'tri 123k | des 41 | dens 0.4 | obj 0.3 | esc auto:0.65 | fx smoothing:off',
     );
+    const opening = {
+      rhythm: 11.12,
+      budget: 19.17,
+      tests: [
+        { quality: 'medium' as const, scale: 1, cost: 31.04 },
+        { quality: 'low' as const, scale: 0.65, cost: undefined },
+      ],
+    };
+    expect(lineOf('auto', REPORT, PRESET, 'show', opening)).toContain(
+      '| abertura ritmo 11.1 | limite 19.2 | testes medium@1:31,low@0.65:?',
+    );
     const timed = { ...REPORT, gpu: { ...spread(8), frames: 180 } };
     expect(lineOf('high', timed, PRESET, 'show')).toContain('high show | ');
     expect(lineOf('high', timed, PRESET, 'show')).toContain('| gpu 8/16/99 |');
-    expect(failureLine('ultra', 'contexto perdido')).toBe('ultra | falhou: contexto perdido');
+    expect(failureLine({ level: 'ultra', mode: 'show' }, 'contexto perdido')).toBe(
+      'ultra show | falhou: contexto perdido',
+    );
+    expect(failureLine({ level: 'auto' }, 'tempo esgotado')).toBe('auto | falhou: tempo esgotado');
   });
 
   it('abre o texto com os dados do aparelho', () => {
@@ -102,7 +128,7 @@ describe('diagnóstico do aparelho', () => {
       features: ['float'],
       kind: 'tv',
     });
-    expect(lines[0]).toBe('SENSORIAL DIAG 1');
+    expect(lines[0]).toBe('SENSORIAL DIAG 2');
     expect(lines).toContain('gpu Mali-G52');
     expect(lines).toContain('tela 1920x1080 @1 | 60 Hz | tv | nucleos 4 | mem 2 GB | forca 35');
     expect(lines).toContain('tex 4096 | amostras 4 | float');
