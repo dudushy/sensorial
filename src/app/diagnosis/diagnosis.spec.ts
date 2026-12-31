@@ -47,12 +47,18 @@ describe('diagnóstico do aparelho', () => {
   });
 
   it('começa pelo automático, mede o 2D e o 3D simples nos dois modos e sobe pelo show', () => {
-    expect(DIAGNOSIS_STEPS.map(({ level, mode }) => `${level} ${mode ?? '-'}`)).toEqual([
+    expect(
+      DIAGNOSIS_STEPS.map(({ level, mode, tag }) => `${level} ${mode ?? '-'} ${tag ?? ''}`.trim()),
+    ).toEqual([
       'auto -',
       'minimal baby',
+      'minimal baby leve',
+      'minimal baby leve-serrilhado',
       'low baby',
       'minimal show',
       'low show',
+      'medium show sem-brilho',
+      'medium show sem-sombra',
       'medium show',
       'high show',
       'ultra show',
@@ -74,18 +80,20 @@ describe('diagnóstico do aparelho', () => {
       address = nextOf(step, lines, { milliseconds: 20 });
     }
     expect(parse(address)).toEqual({ stage: 'done', lines });
-    expect(lines).toHaveLength(8);
+    expect(lines).toHaveLength(12);
   });
 
   it('só para de subir quando o 3D simples do show, ou algo mais pesado, não coube ou falhou', () => {
     // O automático, o 2D e o 3D simples são sempre medidos: 2D lento não quer dizer 3D lento.
-    for (const step of [0, 1, 2, 3]) {
+    for (const step of [0, 1, 2, 3, 4, 5]) {
       expect(parse(nextOf(step, ['a'], { milliseconds: 90 }))).toMatchObject({ step: step + 1 });
       expect(parse(nextOf(step, ['a'], 'failed'))).toMatchObject({ stage: 'run', step: step + 1 });
     }
-    expect(parse(nextOf(4, ['a'], { milliseconds: 41 }))).toEqual({ stage: 'done', lines: ['a'] });
-    expect(parse(nextOf(5, ['a'], 'failed'))).toEqual({ stage: 'done', lines: ['a'] });
-    expect(parse(nextOf(4, ['a'], { milliseconds: 39 }))).toMatchObject({ stage: 'run', step: 5 });
+    expect(parse(nextOf(6, ['a'], { milliseconds: 41 }))).toEqual({ stage: 'done', lines: ['a'] });
+    expect(parse(nextOf(9, ['a'], 'failed'))).toEqual({ stage: 'done', lines: ['a'] });
+    // Uma variação lenta não encerra: o nível inteiro ainda é medido.
+    expect(parse(nextOf(7, ['a'], { milliseconds: 90 }))).toMatchObject({ stage: 'run', step: 8 });
+    expect(parse(nextOf(6, ['a'], { milliseconds: 39 }))).toMatchObject({ stage: 'run', step: 7 });
   });
 
   it('resume uma etapa em uma linha, com o que o automático escolheu e o teste da abertura', () => {
@@ -109,6 +117,11 @@ describe('diagnóstico do aparelho', () => {
     expect(lineOf('high', timed, PRESET, 'show')).toContain('| gpu 8/16/99 |');
     expect(failureLine({ level: 'ultra', mode: 'show' }, 'contexto perdido')).toBe(
       'ultra show | falhou: contexto perdido',
+    );
+    // Uma variação leva o nome dela e os ajustes que mudam.
+    expect(trialOf(DIAGNOSIS_STEPS[3]).effects).toMatchObject({ smoothing: 'off', detail: 'low' });
+    expect(lineOf('minimal', REPORT, PRESET, 'baby', undefined, 'leve')).toContain(
+      'minimal+leve bebe | ',
     );
     expect(failureLine({ level: 'auto' }, 'tempo esgotado')).toBe('auto | falhou: tempo esgotado');
   });

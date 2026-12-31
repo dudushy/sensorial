@@ -329,7 +329,14 @@ export class App {
         const mode = this.baby ? 'baby' : 'show';
         this.leaveStep(
           { milliseconds: report.frame.average },
-          lineOf(DIAGNOSIS.level, report, chosen, mode, fixed ? undefined : scene.opening),
+          lineOf(
+            DIAGNOSIS.level,
+            report,
+            chosen,
+            mode,
+            fixed ? undefined : scene.opening,
+            DIAGNOSIS.tag,
+          ),
         );
       })
       .catch((error: unknown) => {

@@ -1,6 +1,6 @@
 import type { ProbeReport } from '../scene/probe';
 import type { TrialRequest } from '../scene/trial';
-import { Preset, QUALITIES, Quality } from '../settings/graphics';
+import { Effects, Preset, Quality } from '../settings/graphics';
 
 /**
  * Diagnóstico do aparelho: `?diagnostico` roda o roteiro de medição uma vez com os ajustes
@@ -13,7 +13,14 @@ import { Preset, QUALITIES, Quality } from '../settings/graphics';
 export interface DiagnosisStep {
   level: 'auto' | Quality;
   mode?: 'baby' | 'show';
+  /** Uma variação do nível, para saber o que pesa: o nome dela e o que muda. */
+  tag?: string;
+  effects?: Effects;
 }
+
+/** O 2D mais leve da escada, e o mesmo sem alisar as bordas, que em placa de TV pode pesar. */
+const LIGHT: Effects = { reflections: 'off', bloom: 'off', detail: 'low', fluidity: 'low' };
+const JAGGED: Effects = { ...LIGHT, smoothing: 'off' };
 
 /**
  * O modo bebê é o padrão do site e o show é o mais pesado: o 2D e o 3D mais simples são medidos
@@ -22,8 +29,17 @@ export interface DiagnosisStep {
 export const DIAGNOSIS_STEPS: readonly DiagnosisStep[] = [
   { level: 'auto' },
   { level: 'minimal', mode: 'baby' },
+  { level: 'minimal', mode: 'baby', tag: 'leve', effects: LIGHT },
+  { level: 'minimal', mode: 'baby', tag: 'leve-serrilhado', effects: JAGGED },
   { level: 'low', mode: 'baby' },
-  ...QUALITIES.map((level): DiagnosisStep => ({ level, mode: 'show' })),
+  { level: 'minimal', mode: 'show' },
+  { level: 'low', mode: 'show' },
+  // Do baixo para o médio entram a cena em HDR com brilho e as sombras: cada um é medido fora.
+  { level: 'medium', mode: 'show', tag: 'sem-brilho', effects: { bloom: 'off' } },
+  { level: 'medium', mode: 'show', tag: 'sem-sombra', effects: { shadows: 'off' } },
+  { level: 'medium', mode: 'show' },
+  { level: 'high', mode: 'show' },
+  { level: 'ultra', mode: 'show' },
 ];
 /** Daqui em diante, uma etapa que não coube encerra a medição. */
 const HEAVY_FROM = DIAGNOSIS_STEPS.findIndex(
@@ -97,14 +113,14 @@ export function parseDiagnosis(query: URLSearchParams, hash: string): Diagnosis 
 }
 
 /** O pedido de medição de uma etapa. No automático, o modo e os ajustes são os do aparelho. */
-export const trialOf = ({ level, mode }: DiagnosisStep): TrialRequest => ({
+export const trialOf = ({ level, mode, effects = {} }: DiagnosisStep): TrialRequest => ({
   seconds: SECONDS,
   seed: SEED,
   quality: level === 'auto' ? undefined : level,
   mode,
   density: DENSITY,
   scale: 1,
-  effects: {},
+  effects,
   load: 1,
   horizon: HORIZON_SECONDS,
 });
@@ -127,10 +143,11 @@ export function lineOf(
   preset: Preset,
   mode: 'baby' | 'show',
   opening?: OpeningTrace,
+  tag?: string,
 ): string {
   const { frame, script, gpu, late, frames, width, height, triangles, drawCalls } = report;
   const parts = [
-    `${level}${level === 'auto' ? `=${preset.quality}` : ''} ${mode === 'baby' ? 'bebe' : 'show'}`,
+    `${level}${level === 'auto' ? `=${preset.quality}` : ''}${tag ? `+${tag}` : ''} ${mode === 'baby' ? 'bebe' : 'show'}`,
     `q ${tenth(frame.average)}/${tenth(frame.p99)}/${tenth(frame.max)}`,
     `js ${tenth(script.average)}/${tenth(script.p99)}/${tenth(script.max)}`,
     gpu ? `gpu ${tenth(gpu.average)}/${tenth(gpu.p99)}/${tenth(gpu.max)}` : 'gpu -',
@@ -172,8 +189,8 @@ export function lineOf(
 }
 
 /** Uma etapa que não chegou ao fim. */
-export const failureLine = ({ level, mode }: DiagnosisStep, reason: string): string =>
-  `${level}${mode ? (mode === 'baby' ? ' bebe' : ' show') : ''} | falhou: ${reason.slice(0, 120)}`;
+export const failureLine = ({ level, mode, tag }: DiagnosisStep, reason: string): string =>
+  `${level}${tag ? `+${tag}` : ''}${mode ? (mode === 'baby' ? ' bebe' : ' show') : ''} | falhou: ${reason.slice(0, 120)}`;
 
 /**
  * Para onde ir depois de uma etapa: a próxima, ou o fim, se a etapa não coube com folga
@@ -187,7 +204,10 @@ export function nextOf(
   const last = step + 1 >= DIAGNOSIS_STEPS.length;
   const stop =
     last ||
-    (step >= HEAVY_FROM && (outcome === 'failed' || outcome.milliseconds > TOO_SLOW_MILLISECONDS));
+    // Uma variação não encerra nada: ela existe para explicar o nível inteiro, que vem depois.
+    (step >= HEAVY_FROM &&
+      !DIAGNOSIS_STEPS[step].tag &&
+      (outcome === 'failed' || outcome.milliseconds > TOO_SLOW_MILLISECONDS));
   return addressOf(stop ? 'fim' : String(step + 1), lines);
 }
 
