@@ -226,7 +226,7 @@ export async function runTrial(
   takes: readonly Take[],
   speed: number,
   { seed, hold }: Pick<TrialRequest, 'seed' | 'hold'>,
-  onHeld: () => void,
+  onHeld: (seek: (frame: number) => Promise<void>) => void,
 ): Promise<TrialReport> {
   const total = takes.reduce((sum, take) => sum + take.frames, 0);
   const probe = new FrameProbe(stage.context, total / 480 + 1);
@@ -251,7 +251,14 @@ export async function runTrial(
     for (let shot = 0; shot < take.frames; shot++) {
       if (probe.frames === hold) {
         stage.watch();
-        onHeld();
+        // Parado, o roteiro ainda anda para a frente, até o quadro do show que for pedido.
+        onHeld(async (to) => {
+          while (frame < to) {
+            go(frame + 1);
+            stage.step();
+          }
+          await stage.settle();
+        });
         // A imagem fica parada neste instante, redesenhada a cada quadro da tela.
         for (;;) stage.step(await frameOnScreen());
       }
