@@ -69,18 +69,47 @@ describe('piloto automático', () => {
     expect(pilot.rung).toMatchObject({ quality: 'minimal', density: 0.3, scale: 1 });
   });
 
-  it('durante o show, volta uma vez a cada degrau e não passa do teste da abertura', () => {
-    const pilot = Autopilot.startingAt('medium');
-    expect(pilot.raise(always)).toBe(true);
-    pilot.settle();
+  it('os personagens em 3D ficam até o fim: o 2D só vem depois do 3D mais simples', () => {
+    const flat = LADDER.findIndex(({ quality }) => quality === 'minimal');
+    const simplest = LADDER[flat - 1];
+    expect(simplest).toMatchObject({ quality: 'low', scale: 1 });
+    expect(optionsOf('low', simplest.effects)).toMatchObject({ lights: 'off', detail: 'low' });
+    expect(LADDER.slice(flat).every(({ quality }) => quality === 'minimal')).toBe(true);
+  });
+
+  it('no teste da abertura, sobe um nível inteiro por vez e volta ao que já coube', () => {
+    const pilot = Autopilot.startingAt('low');
+    pilot.approve();
+    const low = pilot.rung;
+    expect(pilot.leap(always)).toBe(true);
+    expect(pilot.rung).toMatchObject({ quality: 'medium' });
+    expect(pilot.rung.effects).toBeUndefined();
+    pilot.approve();
+    const medium = pilot.rung;
+    expect(pilot.leap(always)).toBe(true);
     expect(pilot.rung.quality).toBe('high');
-    const best = pilot.rung;
-    expect(pilot.raise(always)).toBe(false);
-    pilot.lower(30, always);
+    // O alto não coube: cede um efeito por vez e para no médio, que já tinha cabido.
+    const tried: Rung[] = [];
+    while (!pilot.approved && pilot.lower(20, always)) tried.push(pilot.rung);
+    expect(pilot.rung).toBe(medium);
+    expect(tried.length).toBeGreaterThan(1);
+    expect(tried.slice(0, -1).every(({ quality }) => quality === 'high')).toBe(true);
+    expect(LADDER.indexOf(low)).toBeGreaterThan(LADDER.indexOf(medium));
+    // No topo, não há para onde subir.
+    const top = Autopilot.startingAt('ultra');
+    expect(top.leap(always)).toBe(false);
+  });
+
+  it('durante o show, tenta cada degrau acima uma vez, mesmo além do teste da abertura', () => {
+    const pilot = Autopilot.startingAt('medium');
+    pilot.settle();
+    const start = LADDER.indexOf(pilot.rung);
     expect(pilot.raise(always)).toBe(true);
-    expect(pilot.rung).toBe(best);
+    const above = pilot.rung;
+    expect(LADDER.indexOf(above)).toBe(start - 1);
+    // Não deu: volta, e não insiste no mesmo degrau.
     pilot.lower(30, always);
     expect(pilot.raise(always)).toBe(false);
-    expect(pilot.rung.quality).toBe('medium');
+    expect(LADDER.indexOf(pilot.rung)).toBe(start);
   });
 });

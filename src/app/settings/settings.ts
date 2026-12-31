@@ -207,6 +207,21 @@ export class Settings {
     return this.autopilot.raise(this.matters) && this.climbed();
   }
 
+  /** O teste da abertura viu que os ajustes atuais cabem. */
+  approve(): void {
+    this.autopilot.approve();
+  }
+
+  /** Os ajustes atuais já foram aprovados pelo teste? */
+  get approved(): boolean {
+    return this.autopilot.approved;
+  }
+
+  /** Sobe um nível inteiro, para o teste da abertura. */
+  leap(): boolean {
+    return this.autopilot.leap(this.matters) && this.climbed();
+  }
+
   /** Fim do teste da abertura, com o tempo por quadro que ele mediu. */
   settle(milliseconds: number): void {
     this.autopilot.settle();

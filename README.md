@@ -67,12 +67,12 @@ Em **Música**, dá para escolher um ou mais estilos. No **Auto** do show, eles 
 
 O automático dos gráficos não é um pacote pronto: é uma escada (`autopilot.ts`) que o teste da abertura sobe ou desce até caber em 60 quadros por segundo. A prioridade é, do que mais se protege ao que cede primeiro:
 
-1. **Nitidez:** resolução cheia e bordas lisas. Só cai se, com todo o resto no mínimo, o show não passar de 28 quadros por segundo, e volta se a perda não deixar o show mais rápido.
-2. **Música:** nunca é reduzida.
-3. **Gráficos e efeitos:** os níveis da tabela, cedendo um efeito de cada vez (suavização, reflexos, sombras, neblina e raios) antes de descer de nível.
+1. **Música:** nunca é reduzida.
+2. **Qualidade:** personagens em 3D e imagem nítida. O desenho em 2D só entra quando nem o 3D mais simples (sem holofotes e com menos triângulos) cabe. A resolução só cai depois disso, se o show não passar de 28 quadros por segundo, e volta se a perda não deixar o show mais rápido.
+3. **Efeitos:** cedem um de cada vez (suavização, reflexos, sombras, neblina, raios, bloom, holofotes) antes de descer de nível.
 4. **Densidade:** já começa baixa, para sobrar placa de vídeo para a beleza, e é a primeira a cair.
 
-O teste começa pelo palpite de uma medição rápida da placa (`benchmark.ts` e `graphics.ts`), e o console mostra o que foi escolhido. TV e celular seguem a mesma regra dos outros aparelhos; o celular só começa um nível abaixo, porque esquenta. Com o quadro mais pesado abaixo de 10 ms, o teste sobe um degrau por vez, por até 5 segundos; acima de 15,5 ms, desce.
+O teste começa pelo palpite de uma medição rápida da placa (`benchmark.ts` e `graphics.ts`), e o console mostra o que foi escolhido. TV e celular seguem a mesma regra dos outros aparelhos; o celular só começa um nível abaixo, porque esquenta. O teste desenha o momento mais pesado do show um quadro por vez, no ritmo da tela, como o show faz: cronometrar a placa de vídeo à força errava muito no celular. Se couber em 60 quadros por segundo, ele tenta o nível de cima inteiro, por até 6 segundos; quando não cabe, cede um efeito por vez até caber. O teste não é a última palavra: durante o show, a cada 20 segundos de folga, o automático tenta o degrau de cima uma vez. Aba aberta em segundo plano espera ficar visível para testar.
 
 | Gráficos | Holofotes | Sombras | Reflexos | Bloom | Extras                                                   |
 | -------- | --------- | ------- | -------- | ----- | -------------------------------------------------------- |

@@ -56,7 +56,41 @@ const MAX_PIXEL_RATIO = 2;
  * Teste da abertura, em milissegundos por quadro. Abaixo de `easy`, tenta gráficos melhores;
  * acima de `fits`, cede. O alvo é 60 quadros por segundo, e quase todo o show é mais leve que o teste.
  */
-const REHEARSAL = { easy: 10, fits: 15.5, milliseconds: 360, burst: 30, climbFor: 5000, frames: 4 };
+const REHEARSAL = {
+  /** Tempo por quadro que o show quer: 60 por segundo. */
+  target: 1000 / 60,
+  /** Folga sobre o ritmo da tela: um quadro perdido de vez em quando não é lentidão. */
+  slack: 1.15,
+  /** Quadros de cada teste; os primeiros ainda esperam a placa de vídeo acelerar. */
+  frames: 22,
+  ignored: 6,
+  least: 4,
+  milliseconds: 700,
+  /** Quadros sem desenhar nada, para saber o ritmo da tela. */
+  idle: 14,
+  climbFor: 6000,
+  /** Tela mais lenta que isto é janela coberta, e não o ritmo do aparelho. */
+  slowest: 50,
+  /** Sem quadro por este tempo, a aba está escondida e não dá para testar. */
+  patience: 1000,
+};
+/** Espera o próximo quadro da tela e devolve a hora dele; `undefined` se a aba está escondida. */
+const nextFrame = () =>
+  new Promise<number | undefined>((resolve) => {
+    const timer = setTimeout(() => resolve(undefined), REHEARSAL.patience);
+    requestAnimationFrame((now) => {
+      clearTimeout(timer);
+      resolve(now);
+    });
+  });
+
+/** Tempo típico entre quadros, sem os primeiros nem o pior, que costuma ser um soluço à parte. */
+const typicalOf = (times: number[], ignored: number): number => {
+  const settled = times.slice(ignored).sort((a, b) => a - b);
+  if (settled.length > REHEARSAL.least) settled.pop();
+  return settled.reduce((sum, time) => sum + time, 0) / settled.length;
+};
+
 /** Tempo de montagem entre um quadro e outro da tela de carregamento. */
 const ASSEMBLY_MILLISECONDS = 12;
 /** Depois disto, o resto do elenco é montado com o show no ar. */
@@ -108,6 +142,11 @@ export interface Tuner {
   current(): Preset;
   lower(milliseconds: number): boolean;
   raise(): boolean;
+  /** Sobe um nível inteiro. */
+  leap(): boolean;
+  /** Os ajustes atuais cabem no aparelho. */
+  approve(): void;
+  readonly approved: boolean;
   settle(milliseconds: number): void;
 }
 
@@ -326,19 +365,26 @@ export class SceneRenderer {
       );
       return this.rehearse();
     };
+    // Quem manda é o ritmo da tela: na bateria, o navegador pode limitar a 30 quadros.
+    const rhythm = await this.rhythm();
+    const budget = Math.max(REHEARSAL.target, rhythm ?? 0) * REHEARSAL.slack;
     // O prazo da subida conta daqui: aparelho que demorou a montar o elenco também é testado.
     const testing = performance.now();
     let step = 1;
-    let cost = await test(step);
-    while (
-      cost < REHEARSAL.easy &&
-      performance.now() - testing < REHEARSAL.climbFor &&
-      this.tuner.raise()
-    ) {
+    let cost = rhythm === undefined ? undefined : await test(step);
+    // Coube: tenta o nível de cima inteiro, até não caber ou acabar o prazo.
+    while (cost !== undefined && cost <= budget) {
+      this.tuner.approve();
+      if (performance.now() - testing > REHEARSAL.climbFor || !this.tuner.leap()) break;
       cost = await test(++step);
     }
-    while (cost > REHEARSAL.fits && this.tuner.lower(cost)) cost = await test(++step);
-    this.tuner.settle(cost);
+    // Não coube: cede um efeito por vez, até caber ou voltar ao que já tinha cabido.
+    while (cost !== undefined && cost > budget && this.tuner.lower(cost)) {
+      if (this.tuner.approved) break;
+      cost = await test(++step);
+    }
+    this.tuner.settle(cost ?? 0);
+    this.configure(this.tuner.current());
 
     this.enlargement = 1;
     this.stage.rehearsing = false;
@@ -415,8 +461,33 @@ export class SceneRenderer {
     while (takeArrival() !== undefined);
   }
 
-  /** Tempo de um quadro com os ajustes atuais, em milissegundos. */
-  private async rehearse(): Promise<number> {
+  /** Tempo entre quadros que a tela permite, sem desenhar nada. */
+  private async rhythm(): Promise<number | undefined> {
+    // Aba aberta em segundo plano: o teste espera alguém olhar, em vez de ficar sem resposta.
+    if (document.visibilityState === 'hidden') {
+      await new Promise((resolve) =>
+        document.addEventListener('visibilitychange', resolve, { once: true }),
+      );
+    }
+    const times: number[] = [];
+    let last = await nextFrame();
+    while (last !== undefined && times.length < REHEARSAL.idle) {
+      const now = await nextFrame();
+      if (now === undefined) return undefined;
+      times.push(now - last);
+      last = now;
+    }
+    if (last === undefined) return undefined;
+    const rhythm = typicalOf(times, REHEARSAL.ignored);
+    return rhythm > REHEARSAL.slowest ? undefined : rhythm;
+  }
+
+  /**
+   * Tempo entre quadros com os ajustes atuais, em milissegundos, medido como no show: um
+   * desenho por quadro da tela. Cronometrar a placa de vídeo à força engana, principalmente no
+   * celular, onde ela trabalha por blocos. `undefined` se a aba está escondida.
+   */
+  private async rehearse(): Promise<number | undefined> {
     await breathe();
     const { density } = this.choreographer;
     this.configure(this.tuner.current());
@@ -424,33 +495,25 @@ export class SceneRenderer {
     if (this.choreographer.density !== density) this.choreographer.restart(true);
     await this.assemble(this.choreographer.opening, () => undefined);
     this.stage.rehearsing = true;
-    const gl = this.renderer.getContext();
-    const pixel = new Uint8Array(4);
-    const draw = (frames: number) => {
-      for (let frame = 0; frame < frames; frame++) {
-        this.draw();
-        // Sem mandar cada um para a placa, ela poderia descartar os que ninguém vai ver.
-        gl.flush();
-      }
-      // Ler um pixel obriga a placa a terminar. Uma vez por grupo: no show, ela não espera.
-      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-    };
     // Os primeiros compilam os materiais e não contam.
-    draw(2);
-    const costs: number[] = [];
-    const start = performance.now();
-    do {
-      await breathe();
-      const burst = performance.now();
-      // Rajadas, porque placa parada demora a acelerar.
-      do {
-        const before = performance.now();
-        draw(REHEARSAL.frames);
-        costs.push((performance.now() - before) / REHEARSAL.frames);
-      } while (performance.now() - burst < REHEARSAL.burst);
-    } while (performance.now() - start < REHEARSAL.milliseconds);
-    const settled = costs.slice(costs.length >> 1).sort((a, b) => a - b);
-    return settled[settled.length >> 1];
+    this.draw();
+    this.draw();
+    const times: number[] = [];
+    const start = await nextFrame();
+    let last = start;
+    while (last !== undefined && start !== undefined) {
+      const enough =
+        times.length >= REHEARSAL.frames ||
+        (times.length >= REHEARSAL.ignored + REHEARSAL.least &&
+          last - start > REHEARSAL.milliseconds);
+      if (enough) return typicalOf(times, REHEARSAL.ignored);
+      this.draw();
+      const now = await nextFrame();
+      if (now === undefined) return undefined;
+      times.push(now - last);
+      last = now;
+    }
+    return undefined;
   }
 
   /**
