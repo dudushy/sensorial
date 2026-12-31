@@ -122,7 +122,8 @@ const ring: FormationFactory = (width, height, random) => {
     let distance = Infinity;
     for (let step = 0; step < 48; step++) {
       const angle = (step / 48) * TURN;
-      const [a, b] = [point(angle), point(angle + TURN / count)];
+      const a = point(angle),
+        b = point(angle + TURN / count);
       distance = Math.min(distance, Math.hypot(a.x - b.x, a.y - b.y));
     }
     return distance;
@@ -305,9 +306,12 @@ const figure =
     const raw = Array.from({ length: steps }, (_, step) => outline((step / steps) * TURN));
     const upright = turnable && height > width;
     const points = upright ? raw.map(({ x, y }) => ({ x: y, y: x })) : raw;
-    const [xs, ys] = [points.map(({ x }) => x), points.map(({ y }) => y)];
-    const [left, top] = [Math.min(...xs), Math.min(...ys)];
-    const [spanX, spanY] = [Math.max(...xs) - left, Math.max(...ys) - top];
+    const xs = points.map(({ x }) => x),
+      ys = points.map(({ y }) => y);
+    const left = Math.min(...xs),
+      top = Math.min(...ys);
+    const spanX = Math.max(...xs) - left,
+      spanY = Math.max(...ys) - top;
 
     /** Traço ajustado à tela, com a distância percorrida até cada ponto. */
     const fit = (size: number) => {
@@ -325,21 +329,25 @@ const figure =
       });
       return (position: number): Vector => {
         const target = (position - Math.floor(position)) * lengths[steps];
-        let [low, high] = [0, steps];
+        let low = 0,
+          high = steps;
         while (high - low > 1) {
           const middle = (low + high) >> 1;
           if (lengths[middle] <= target) low = middle;
           else high = middle;
         }
         const ratio = (target - lengths[low]) / (lengths[high] - lengths[low] || 1);
-        const [a, b] = [path[low], path[high % steps]];
+        const a = path[low],
+          b = path[high % steps];
         return { x: a.x + (b.x - a.x) * ratio, y: a.y + (b.y - a.y) * ratio };
       };
     };
 
     const unit = Math.min(width, height);
     const wanted = random.int(7, 11);
-    let [count, size, at] = [3, unit * 0.12, fit(unit * 0.12)];
+    let count = 3,
+      size = unit * 0.12,
+      at = fit(unit * 0.12);
     // Prefere muitos personagens, para o desenho aparecer; só depois, personagens maiores.
     search: for (let tries = wanted; tries >= 5; tries--) {
       for (let share = 0.24; share >= 0.15; share -= 0.01) {
@@ -454,9 +462,11 @@ const pinwheel: FormationFactory = (width, height, random) => {
 /** Pares bem juntos, um girando em volta do outro, como em uma valsa. */
 const waltz: FormationFactory = (width, height, random) => {
   const portrait = height > width;
-  const [long, short] = [random.int(2, 4), random.int(1, 2)];
+  const long = random.int(2, 4),
+    short = random.int(1, 2);
   const [columns, rowCount] = portrait ? [short, long] : [long, short];
-  const [cellX, cellY] = [width / columns, height / rowCount];
+  const cellX = width / columns,
+    cellY = height / rowCount;
   const size = Math.min(cellX, cellY) * random.range(0.34, 0.4);
   const turns = TURN / random.range(28, 44);
   const checkered = random.chance(0.6);
@@ -464,7 +474,8 @@ const waltz: FormationFactory = (width, height, random) => {
     count: Math.min(MAX_ACTORS, columns * rowCount * 2),
     spotAt: (slot, beat) => {
       const pair = slot >> 1;
-      const [column, row] = [pair % columns, Math.floor(pair / columns)];
+      const column = pair % columns,
+        row = Math.floor(pair / columns);
       const direction = checkered && (column + row) % 2 ? -1 : 1;
       const angle = direction * beat * turns + (slot % 2) * Math.PI + pair * 0.8;
       return {

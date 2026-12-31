@@ -45,7 +45,8 @@ export const GESTURES = {
   up: (count) => both(arm(1.1 + 0.4 * hit(count), 0, 0, 0.1 - 0.3 * hit(count))),
   /** Um punho de cada vez. */
   pump: (count) => {
-    const [left, right] = [max(0, alternate(count)), max(0, -alternate(count))];
+    const left = max(0, alternate(count)),
+      right = max(0, -alternate(count));
     return [arm(0.35 + 1.15 * left, 0, 0, 0.5), arm(0.35 + 1.15 * right, 0, 0, 0.5)];
   },
   /** Mãos na cintura. */
@@ -63,7 +64,8 @@ export const GESTURES = {
   /** Robô: ângulos retos, um braço de cada vez. */
   robot: (count) => {
     const phase = Math.floor(count) % 4;
-    const [left, right] = [phase === 1 || phase === 2, phase >= 2];
+    const left = phase === 1 || phase === 2,
+      right = phase >= 2;
     return [arm(0.85, 0, 0, left ? 1.45 : -1.2), arm(0.85, 0, 0, right ? 1.45 : -1.2)];
   },
   /** Onda que passa de uma mão à outra. */

@@ -40,7 +40,9 @@ export function hollowness(parts: BufferGeometry[], views = 26): number {
       });
       const faces = part.index?.array ?? [];
       for (let face = 0; face < faces.length; face += 3) {
-        const [a, b, c] = [faces[face], faces[face + 1], faces[face + 2]];
+        const a = faces[face],
+          b = faces[face + 1],
+          c = faces[face + 2];
         const area = (xs[b] - xs[a]) * (ys[c] - ys[a]) - (xs[c] - xs[a]) * (ys[b] - ys[a]);
         if (Math.abs(area) < 1e-6) continue;
         const left = Math.max(0, Math.ceil(Math.min(xs[a], xs[b], xs[c])));
@@ -120,17 +122,23 @@ export function loosePieces(parts: BufferGeometry[], slack = PROBE.slack): strin
   ]) {
     const probes = new Map<number, Map<number, number[]>>();
     for (let at = 0; at < corners.length; at += 3) {
-      const [a, b, c] = [corners[at] * 3, corners[at + 1] * 3, corners[at + 2] * 3];
-      const [startU, startV] = [points[a + u], points[a + v]];
-      const [bu, bv] = [points[b + u] - startU, points[b + v] - startV];
-      const [cu, cv] = [points[c + u] - startU, points[c + v] - startV];
+      const a = corners[at] * 3,
+        b = corners[at + 1] * 3,
+        c = corners[at + 2] * 3;
+      const startU = points[a + u],
+        startV = points[a + v];
+      const bu = points[b + u] - startU,
+        bv = points[b + v] - startV;
+      const cu = points[c + u] - startU,
+        cv = points[c + v] - startV;
       const area = bu * cv - cu * bv;
       if (Math.abs(area) < 1e-9) continue;
       const lastU = Math.floor(cell(startU + Math.max(0, bu, cu)));
       const lastV = Math.floor(cell(startV + Math.max(0, bv, cv)));
       for (let i = Math.ceil(cell(startU + Math.min(0, bu, cu))); i <= lastU; i++) {
         for (let j = Math.ceil(cell(startV + Math.min(0, bv, cv))); j <= lastV; j++) {
-          const [pu, pv] = [(i + shift) * step - startU, (j + shift) * step - startV];
+          const pu = (i + shift) * step - startU,
+            pv = (j + shift) * step - startV;
           const toB = (pu * cv - cu * pv) / area;
           const toC = (bu * pv - pu * bv) / area;
           if (toB < 0 || toC < 0 || toB + toC > 1) continue;

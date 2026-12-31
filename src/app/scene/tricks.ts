@@ -231,7 +231,7 @@ const REST: BodyMove = {
 };
 
 /** O que o corpo faz em cada ponto do número. */
-export function bodyMove(trick: Trick, progress: number): BodyMove {
+export function bodyMove(trick: Trick, progress: number, out?: BodyMove): BodyMove {
   if (progress <= 0) return REST;
   const { times = 2, hop = 0, walk = 0, puff = 0, stretch = 0, widen = 0 } = trick;
   const { roll = 0, spin = 0, flip = 0, rock = 0, nod = 0, lively = 0 } = trick;
@@ -243,16 +243,17 @@ export function bodyMove(trick: Trick, progress: number): BodyMove {
   // Incha devagar, em dois sopros, e murcha de uma vez.
   const blow = 0.55 * smooth(progress / 0.18) + 0.45 * smooth((progress - 0.26) / 0.18);
   const air = puff * blow * (1 - smooth((progress - 0.76) / 0.2));
-  return {
-    x: walk * sin(2 * PI * progress),
-    y: hop * pulse,
-    wide: (1 + air) * (1 - stretch * 0.45 * pulse) * (1 + widen * pulse),
-    tall: (1 + air) * (1 + stretch * pulse) * (1 - widen * 0.12 * pulse),
-    tiltX: nod * wave + flip * turn,
-    tiltY: spin * turn,
-    tiltZ: rock * wave - roll * turn,
-    lively: lively * here,
-  };
+  // Quem chama a cada quadro passa onde escrever, para não criar um objeto novo.
+  const move = out ?? { ...REST };
+  move.x = walk * sin(2 * PI * progress);
+  move.y = hop * pulse;
+  move.wide = (1 + air) * (1 - stretch * 0.45 * pulse) * (1 + widen * pulse);
+  move.tall = (1 + air) * (1 + stretch * pulse) * (1 - widen * 0.12 * pulse);
+  move.tiltX = nod * wave + flip * turn;
+  move.tiltY = spin * turn;
+  move.tiltZ = rock * wave - roll * turn;
+  move.lively = lively * here;
+  return move;
 }
 
 /** Braços durante o número: saem do gesto da dança e voltam para ele. */

@@ -416,6 +416,16 @@ export class Euler {
   }
 }
 
+/** Sinal de cada termo cruzado, por ordem dos eixos. */
+const EULER_SIGNS: Record<EulerOrder, readonly [number, number, number, number]> = {
+  XYZ: [1, -1, 1, -1],
+  YXZ: [1, -1, -1, 1],
+  ZXY: [-1, 1, 1, -1],
+  ZYX: [-1, 1, -1, 1],
+  YZX: [1, 1, -1, -1],
+  XZY: [-1, -1, 1, 1],
+};
+
 export class Quaternion {
   onChange?: () => void;
 
@@ -449,18 +459,17 @@ export class Quaternion {
 
   setFromEuler(euler: Euler, silent = false): this {
     const { x, y, z, order } = euler;
-    const [c1, c2, c3] = [Math.cos(x / 2), Math.cos(y / 2), Math.cos(z / 2)];
-    const [s1, s2, s3] = [Math.sin(x / 2), Math.sin(y / 2), Math.sin(z / 2)];
-    // Sinal de cada termo cruzado, por ordem dos eixos.
-    const signs: Record<EulerOrder, [number, number, number, number]> = {
-      XYZ: [1, -1, 1, -1],
-      YXZ: [1, -1, -1, 1],
-      ZXY: [-1, 1, 1, -1],
-      ZYX: [-1, 1, -1, 1],
-      YZX: [1, 1, -1, -1],
-      XZY: [-1, -1, 1, 1],
-    };
-    const [a, b, c, d] = signs[order];
+    const c1 = Math.cos(x / 2),
+      c2 = Math.cos(y / 2),
+      c3 = Math.cos(z / 2);
+    const s1 = Math.sin(x / 2),
+      s2 = Math.sin(y / 2),
+      s3 = Math.sin(z / 2);
+    const signs = EULER_SIGNS[order];
+    const a = signs[0];
+    const b = signs[1];
+    const c = signs[2];
+    const d = signs[3];
     this.x = s1 * c2 * c3 + a * c1 * s2 * s3;
     this.y = c1 * s2 * c3 + b * s1 * c2 * s3;
     this.z = c1 * c2 * s3 + c * s1 * s2 * c3;
@@ -494,9 +503,15 @@ export class Quaternion {
   }
 
   setFromRotationMatrix({ elements: e }: Matrix4): this {
-    const [m11, m12, m13] = [e[0], e[4], e[8]];
-    const [m21, m22, m23] = [e[1], e[5], e[9]];
-    const [m31, m32, m33] = [e[2], e[6], e[10]];
+    const m11 = e[0],
+      m12 = e[4],
+      m13 = e[8];
+    const m21 = e[1],
+      m22 = e[5],
+      m23 = e[9];
+    const m31 = e[2],
+      m32 = e[6],
+      m33 = e[10];
     const trace = m11 + m22 + m33;
     if (trace > 0) {
       const s = 0.5 / Math.sqrt(trace + 1);
@@ -562,7 +577,11 @@ export class Quaternion {
     let { x, y, z, w } = to;
     let cosine = this.dot(to);
     if (cosine < 0) {
-      [x, y, z, w, cosine] = [-x, -y, -z, -w, -cosine];
+      x = -x;
+      y = -y;
+      z = -z;
+      w = -w;
+      cosine = -cosine;
     }
     if (cosine >= 1) return this;
     const sineSquared = 1 - cosine * cosine;
@@ -602,10 +621,18 @@ export class Matrix3 {
 
   /** A matriz que leva normais: inversa transposta do canto 3×3. */
   getNormalMatrix({ elements: e }: Matrix4): this {
-    const [a, b, c] = [e[0], e[1], e[2]];
-    const [d, f, g] = [e[4], e[5], e[6]];
-    const [h, i, j] = [e[8], e[9], e[10]];
-    const [x, y, z] = [f * j - g * i, g * h - d * j, d * i - f * h];
+    const a = e[0],
+      b = e[1],
+      c = e[2];
+    const d = e[4],
+      f = e[5],
+      g = e[6];
+    const h = e[8],
+      i = e[9],
+      j = e[10];
+    const x = f * j - g * i,
+      y = g * h - d * j,
+      z = d * i - f * h;
     const scale = 1 / (a * x + b * y + c * z || 1);
     const out = this.elements;
     out[0] = x * scale;
@@ -640,11 +667,41 @@ export class Matrix4 {
   }
 
   /** Em ordem de leitura: linha por linha. */
-  set(...rows: number[]): this {
+  set(
+    n11: number,
+    n12: number,
+    n13: number,
+    n14: number,
+    n21: number,
+    n22: number,
+    n23: number,
+    n24: number,
+    n31: number,
+    n32: number,
+    n33: number,
+    n34: number,
+    n41: number,
+    n42: number,
+    n43: number,
+    n44: number,
+  ): this {
     const e = this.elements;
-    for (let row = 0; row < 4; row++) {
-      for (let column = 0; column < 4; column++) e[column * 4 + row] = rows[row * 4 + column];
-    }
+    e[0] = n11;
+    e[1] = n21;
+    e[2] = n31;
+    e[3] = n41;
+    e[4] = n12;
+    e[5] = n22;
+    e[6] = n32;
+    e[7] = n42;
+    e[8] = n13;
+    e[9] = n23;
+    e[10] = n33;
+    e[11] = n43;
+    e[12] = n14;
+    e[13] = n24;
+    e[14] = n34;
+    e[15] = n44;
     return this;
   }
 
@@ -657,15 +714,28 @@ export class Matrix4 {
   }
 
   multiplyMatrices({ elements: a }: Matrix4, { elements: b }: Matrix4): this {
-    const [a11, a21, a31, a41, a12, a22, a32, a42, a13, a23, a33, a43, a14, a24, a34, a44] = a;
+    const a11 = a[0];
+    const a21 = a[1];
+    const a31 = a[2];
+    const a41 = a[3];
+    const a12 = a[4];
+    const a22 = a[5];
+    const a32 = a[6];
+    const a42 = a[7];
+    const a13 = a[8];
+    const a23 = a[9];
+    const a33 = a[10];
+    const a43 = a[11];
+    const a14 = a[12];
+    const a24 = a[13];
+    const a34 = a[14];
+    const a44 = a[15];
     const out = this.elements;
     for (let column = 0; column < 4; column++) {
-      const [b1, b2, b3, b4] = [
-        b[column * 4],
-        b[column * 4 + 1],
-        b[column * 4 + 2],
-        b[column * 4 + 3],
-      ];
+      const b1 = b[column * 4],
+        b2 = b[column * 4 + 1],
+        b3 = b[column * 4 + 2],
+        b4 = b[column * 4 + 3];
       out[column * 4] = a11 * b1 + a12 * b2 + a13 * b3 + a14 * b4;
       out[column * 4 + 1] = a21 * b1 + a22 * b2 + a23 * b3 + a24 * b4;
       out[column * 4 + 2] = a31 * b1 + a32 * b2 + a33 * b3 + a34 * b4;
@@ -683,22 +753,26 @@ export class Matrix4 {
   }
 
   makeRotationX(angle: number): this {
-    const [c, s] = [Math.cos(angle), Math.sin(angle)];
+    const c = Math.cos(angle),
+      s = Math.sin(angle);
     return this.set(1, 0, 0, 0, 0, c, -s, 0, 0, s, c, 0, 0, 0, 0, 1);
   }
 
   makeRotationY(angle: number): this {
-    const [c, s] = [Math.cos(angle), Math.sin(angle)];
+    const c = Math.cos(angle),
+      s = Math.sin(angle);
     return this.set(c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, 0, 0, 0, 1);
   }
 
   makeRotationZ(angle: number): this {
-    const [c, s] = [Math.cos(angle), Math.sin(angle)];
+    const c = Math.cos(angle),
+      s = Math.sin(angle);
     return this.set(c, -s, 0, 0, s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
   }
 
   makeRotationAxis({ x, y, z }: Vector3, angle: number): this {
-    const [c, s] = [Math.cos(angle), Math.sin(angle)];
+    const c = Math.cos(angle),
+      s = Math.sin(angle);
     const t = 1 - c;
     return this.set(
       t * x * x + c,
@@ -730,10 +804,18 @@ export class Matrix4 {
 
   /** Posição, giro e escala em uma matriz só. */
   compose(position: Vector3, { x, y, z, w }: Quaternion, scale: Vector3): this {
-    const [x2, y2, z2] = [x + x, y + y, z + z];
-    const [xx, xy, xz] = [x * x2, x * y2, x * z2];
-    const [yy, yz, zz] = [y * y2, y * z2, z * z2];
-    const [wx, wy, wz] = [w * x2, w * y2, w * z2];
+    const x2 = x + x,
+      y2 = y + y,
+      z2 = z + z;
+    const xx = x * x2,
+      xy = x * y2,
+      xz = x * z2;
+    const yy = y * y2,
+      yz = y * z2,
+      zz = z * z2;
+    const wx = w * x2,
+      wy = w * y2,
+      wz = w * z2;
     const e = this.elements;
     e[0] = (1 - (yy + zz)) * scale.x;
     e[1] = (xy + wz) * scale.x;
@@ -814,7 +896,22 @@ export class Matrix4 {
 
   determinant(): number {
     const e = this.elements;
-    const [n11, n21, n31, n41, n12, n22, n32, n42, n13, n23, n33, n43, n14, n24, n34, n44] = e;
+    const n11 = e[0];
+    const n21 = e[1];
+    const n31 = e[2];
+    const n41 = e[3];
+    const n12 = e[4];
+    const n22 = e[5];
+    const n32 = e[6];
+    const n42 = e[7];
+    const n13 = e[8];
+    const n23 = e[9];
+    const n33 = e[10];
+    const n43 = e[11];
+    const n14 = e[12];
+    const n24 = e[13];
+    const n34 = e[14];
+    const n44 = e[15];
     return (
       n41 *
         (n14 * n23 * n32 -
@@ -849,7 +946,22 @@ export class Matrix4 {
 
   invert(): this {
     const e = this.elements;
-    const [n11, n21, n31, n41, n12, n22, n32, n42, n13, n23, n33, n43, n14, n24, n34, n44] = e;
+    const n11 = e[0];
+    const n21 = e[1];
+    const n31 = e[2];
+    const n41 = e[3];
+    const n12 = e[4];
+    const n22 = e[5];
+    const n32 = e[6];
+    const n42 = e[7];
+    const n13 = e[8];
+    const n23 = e[9];
+    const n33 = e[10];
+    const n43 = e[11];
+    const n14 = e[12];
+    const n24 = e[13];
+    const n34 = e[14];
+    const n44 = e[15];
     const t11 =
       n23 * n34 * n42 -
       n24 * n33 * n42 +
@@ -1068,7 +1180,9 @@ export class Matrix4 {
 
 const ORIGIN = new Vector3();
 const ONE = new Vector3(1, 1, 1);
-const [LOOK_X, LOOK_Y, LOOK_Z] = [new Vector3(), new Vector3(), new Vector3()];
+const LOOK_X = new Vector3(),
+  LOOK_Y = new Vector3(),
+  LOOK_Z = new Vector3();
 
 /** Nome do espaço de cor das telas; as contas do motor são em luz linear. */
 export const SRGBColorSpace = 'srgb';
@@ -1157,7 +1271,8 @@ export class Color {
   /** Matiz, saturação e luz de 0 a 1, como na tela. */
   setHSL(h: number, s: number, l: number): this {
     const hue = ((h % 1) + 1) % 1;
-    const [saturation, light] = [clamp(s, 0, 1), clamp(l, 0, 1)];
+    const saturation = clamp(s, 0, 1),
+      light = clamp(l, 0, 1);
     if (!saturation) return this.setRGB(light, light, light, SRGBColorSpace);
     const q = light <= 0.5 ? light * (1 + saturation) : light + saturation - light * saturation;
     const p = 2 * light - q;
@@ -1171,12 +1286,14 @@ export class Color {
 
   getHSL<Target extends HSL>(target: Target, space: ColorSpace = SRGBColorSpace): Target {
     const screen = space === SRGBColorSpace;
-    const [r, g, b] = screen
-      ? [toScreen(this.r), toScreen(this.g), toScreen(this.b)]
-      : [this.r, this.g, this.b];
-    const [max, min] = [Math.max(r, g, b), Math.min(r, g, b)];
+    const r = screen ? toScreen(this.r) : this.r;
+    const g = screen ? toScreen(this.g) : this.g;
+    const b = screen ? toScreen(this.b) : this.b;
+    const max = Math.max(r, g, b),
+      min = Math.min(r, g, b);
     const light = (min + max) / 2;
-    let [hue, saturation] = [0, 0];
+    let hue = 0,
+      saturation = 0;
     if (min !== max) {
       const delta = max - min;
       saturation = light <= 0.5 ? delta / (max + min) : delta / (2 - max - min);

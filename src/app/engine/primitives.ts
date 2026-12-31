@@ -106,7 +106,9 @@ export class IcosahedronGeometry extends BufferGeometry {
     const positions: number[] = [];
     const columns = detail + 1;
     for (let face = 0; face < faces.length; face += 3) {
-      const [a, b, c] = [corner(faces[face]), corner(faces[face + 1]), corner(faces[face + 2])];
+      const a = corner(faces[face]),
+        b = corner(faces[face + 1]),
+        c = corner(faces[face + 2]);
       const grid: Vector3[][] = [];
       for (let column = 0; column <= columns; column++) {
         const left = a.clone().lerp(c, column / columns);
@@ -177,7 +179,8 @@ export class ConeGeometry extends BufferGeometry {
       const v = row / rows;
       for (let column = 0; column <= around; column++) {
         const angle = (column / around) * TURN;
-        const [sin, cos] = [Math.sin(angle), Math.cos(angle)];
+        const sin = Math.sin(angle),
+          cos = Math.cos(angle);
         positions.push(v * radius * sin, height / 2 - v * height, v * radius * cos);
         normals.push(sin / lean, slope / lean, cos / lean);
       }
@@ -232,7 +235,8 @@ export class LatheGeometry extends BufferGeometry {
     }
     for (let step = 0; step <= segments; step++) {
       const angle = (step / segments) * TURN;
-      const [sin, cos] = [Math.sin(angle), Math.cos(angle)];
+      const sin = Math.sin(angle),
+        cos = Math.cos(angle);
       for (let index = 0; index < count; index++) {
         positions.push(profile[index].x * sin, profile[index].y, profile[index].x * cos);
         normals.push(slopes[index].x * sin, slopes[index].y, slopes[index].x * cos);
@@ -309,7 +313,8 @@ function outwards(points: Vector2[]): Vector2[] {
   return points.map((point, index) => {
     const before = points[(index + points.length - 1) % points.length];
     const after = points[(index + 1) % points.length];
-    const [one, other] = [normal(before, point), normal(point, after)];
+    const one = normal(before, point),
+      other = normal(point, after);
     const stretch = 1 + one.dot(other);
     // Canto que dobra sobre si mesmo: anda só para o lado.
     if (stretch < 1e-6) return one;
@@ -396,7 +401,8 @@ export class ExtrudeGeometry extends BufferGeometry {
       for (let index = start; index < end; index++) {
         const next = index + 1 < end ? index + 1 : start;
         for (let layer = 0; layer < layers.length - 1; layer++) {
-          const [low, high] = [layer * count, (layer + 1) * count];
+          const low = layer * count,
+            high = (layer + 1) * count;
           face(low + index, low + next, high + next);
           face(low + index, high + next, high + index);
         }

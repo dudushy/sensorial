@@ -44,7 +44,8 @@ export abstract class Curve<P extends Point> {
     const lengths = this.getLengths();
     const last = lengths.length - 1;
     const target = u * lengths[last];
-    let [low, high] = [0, last];
+    let low = 0,
+      high = last;
     while (low <= high) {
       const middle = Math.floor(low + (high - low) / 2);
       const gap = lengths[middle] - target;
@@ -80,7 +81,9 @@ export function framesOf(
   );
   // Começa pelo eixo em que a linha menos anda.
   const [first] = tangents;
-  const [x, y, z] = [Math.abs(first.x), Math.abs(first.y), Math.abs(first.z)];
+  const x = Math.abs(first.x),
+    y = Math.abs(first.y),
+    z = Math.abs(first.z);
   const axis = new Vector3();
   let least = Number.MAX_VALUE;
   if (x <= least) {
@@ -144,7 +147,8 @@ export class CatmullRomCurve3 extends Curve<Vector3> {
       closed || index > 0
         ? points[(index - 1) % count]
         : points[0].clone().sub(points[1]).add(points[0]);
-    const [from, to] = [points[index % count], points[(index + 1) % count]];
+    const from = points[index % count],
+      to = points[(index + 1) % count];
     const after =
       closed || index + 2 < count
         ? points[(index + 2) % count]
@@ -235,8 +239,10 @@ class EllipseCurve extends Curve<Vector2> {
     let x = this.x + this.radiusX * Math.cos(angle);
     let y = this.y + this.radiusY * Math.sin(angle);
     if (this.rotation) {
-      const [cos, sin] = [Math.cos(this.rotation), Math.sin(this.rotation)];
-      const [dx, dy] = [x - this.x, y - this.y];
+      const cos = Math.cos(this.rotation),
+        sin = Math.sin(this.rotation);
+      const dx = x - this.x,
+        dy = y - this.y;
       x = dx * cos - dy * sin + this.x;
       y = dx * sin + dy * cos + this.y;
     }

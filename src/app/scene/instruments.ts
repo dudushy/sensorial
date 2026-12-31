@@ -94,7 +94,8 @@ export const INSTRUMENTS: Character[] = [
         ball([0, 38, 0], [80, 6, 80], '#fff6e0', 30),
         // Cordas em zigue-zague, fora do rosto.
         ...around(9, (angle, index) => {
-          const [a, b] = [0.9 + angle * 0.72, 0.9 + ((index + 1) / 9) * PI * 2 * 0.72];
+          const a = 0.9 + angle * 0.72,
+            b = 0.9 + ((index + 1) / 9) * PI * 2 * 0.72;
           const at = (turn: number, y: number): Point => [sin(turn) * 85, y, cos(turn) * 85];
           return tube(
             [at(a, index % 2 ? 30 : -68), at(b, index % 2 ? -68 : 30)],

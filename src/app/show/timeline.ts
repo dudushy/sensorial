@@ -3,9 +3,13 @@ import type { MusicStyle } from '../music/styles';
 import { Act, Cue, Request, Scene, LOOKAHEAD_BEATS, Score, wrapUp } from './score';
 
 /** Última de uma lista em ordem que já começou. */
-const latest = <T>(items: readonly T[], started: (item: T) => boolean): T => {
-  let found = items[0];
-  for (const item of items) if (started(item)) found = item;
+/** Estas consultas rodam várias vezes por quadro: laços simples, sem criar nada. */
+const latestAct = (acts: readonly Act[], value: number, bySeconds: boolean): Act => {
+  let found = acts[0];
+  for (let index = 0; index < acts.length; index++) {
+    const act = acts[index];
+    if ((bySeconds ? act.startSeconds : act.startBeat) <= value) found = act;
+  }
   return found;
 };
 
@@ -39,8 +43,7 @@ export class Timeline {
   }
 
   beatAt(seconds: number): number {
-    const scene = this.find((next) => next.startSeconds > seconds);
-    const act = latest(scene.acts, ({ startSeconds }) => startSeconds <= seconds);
+    const act = latestAct(this.find(seconds, true).acts, seconds, true);
     return act.startBeat + (seconds - act.startSeconds) / act.secondsPerBeat;
   }
 
@@ -50,27 +53,40 @@ export class Timeline {
   }
 
   sceneAt(beat: number): Scene {
-    return this.find((next) => next.startBeat > beat);
+    return this.find(beat, false);
   }
 
   /** Parte da música que está tocando. */
   actAt(beat: number): Act {
-    return latest(this.sceneAt(beat).acts, ({ startBeat }) => startBeat <= beat);
+    return latestAct(this.sceneAt(beat).acts, beat, false);
   }
 
   /** Última troca de formação até esta batida, e quando é a próxima. */
   cueAt(beat: number): Cue & { until: number } {
+    const { cues } = this.sceneAt(beat);
+    let cue = cues[0];
+    for (const one of cues) if (one.beat <= beat) cue = one;
+    return { ...cue, until: this.untilAt(beat) };
+  }
+
+  /** Quando é a próxima troca de formação depois desta batida. */
+  untilAt(beat: number): number {
     const { cues, startBeat, beats } = this.sceneAt(beat);
-    const cue = latest(cues, (one) => one.beat <= beat);
-    return { ...cue, until: cues[cues.indexOf(cue) + 1]?.beat ?? startBeat + beats };
+    let found = 0;
+    for (let index = 0; index < cues.length; index++) if (cues[index].beat <= beat) found = index;
+    return found + 1 < cues.length ? cues[found + 1].beat : startBeat + beats;
   }
 
   /** Última cena antes da primeira que ainda não começou, criando as que faltarem. */
-  private find(isAhead: (scene: Scene) => boolean): Scene {
+  private find(value: number, bySeconds: boolean): Scene {
+    const { scenes } = this;
     for (;;) {
-      const ahead = this.scenes.findIndex(isAhead);
-      if (ahead > 0) return this.scenes[ahead - 1];
-      if (ahead === 0) return this.scenes[0];
+      for (let index = 0; index < scenes.length; index++) {
+        const scene = scenes[index];
+        if ((bySeconds ? scene.startSeconds : scene.startBeat) > value) {
+          return scenes[index > 0 ? index - 1 : 0];
+        }
+      }
       this.append();
     }
   }

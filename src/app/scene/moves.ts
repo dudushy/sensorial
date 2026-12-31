@@ -366,7 +366,8 @@ export { STEP_KINDS };
 export function randomMove(random: Random, kinds?: readonly MoveKind[], vigor = 0.6): Move {
   const pool = kinds ?? (random.chance(0.2 + 0.6 * vigor) ? FAVORITES : FLOATING_KINDS);
   const mismatch = (kind: MoveKind) => Math.abs(MOVE_ENERGY[kind] - vigor);
-  const [first, second] = [random.pick(pool), random.pick(pool)];
+  const first = random.pick(pool),
+    second = random.pick(pool);
   const kind = mismatch(first) <= mismatch(second) ? first : second;
   return {
     kind,

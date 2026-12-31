@@ -84,7 +84,8 @@ function pair(
   round = 0.2,
 ): Mark {
   const side = member ? -1 : 1;
-  const [x, z] = [cos(angle) * side, sin(angle) * side];
+  const x = cos(angle) * side,
+    z = sin(angle) * side;
   return {
     x: centerX + x * size * 0.5,
     depth: min(1, max(0, depth + z * round)),

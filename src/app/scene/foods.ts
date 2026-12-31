@@ -431,7 +431,8 @@ export const FOODS: Character[] = [
       join(
         blob(
           ({ x, y, z }) => {
-            const [a, b] = [Math.sign(x) * abs(x) ** 0.6, Math.sign(y) * abs(y) ** 0.6];
+            const a = Math.sign(x) * abs(x) ** 0.6,
+              b = Math.sign(y) * abs(y) ** 0.6;
             return [a * 86, b * 44 - 24, z * 52];
           },
           () => mix('#fffdf6', '#fffdf6', 0),
@@ -761,7 +762,8 @@ export const FOODS: Character[] = [
       blob(
         ({ x, y, z }) => {
           // Quase retangular, fofo no meio e fino na borda.
-          const [a, b] = [Math.sign(x) * abs(x) ** 0.45, Math.sign(y) * abs(y) ** 0.45];
+          const a = Math.sign(x) * abs(x) ** 0.45,
+            b = Math.sign(y) * abs(y) ** 0.45;
           return [min(1, max(-1, a * 1.08)) * 92, min(1, max(-1, b * 1.08)) * 64, z * 40];
         },
         golden,

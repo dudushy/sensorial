@@ -357,7 +357,8 @@ const PIXEL_MOUTHS: Record<Mouth, string[]> = {
 /** Televisor de tubo: moldura, tela escura, linhas de varredura e pixels acesos. */
 function drawScreen(context: Context, style: FaceStyle, expression: Expression) {
   const panel = (inset: number, radius: number, color: string) => {
-    const [width, height] = [62 - inset, 44 - inset];
+    const width = 62 - inset,
+      height = 44 - inset;
     context.fillStyle = color;
     context.beginPath();
     context.moveTo(-width + radius, -height);

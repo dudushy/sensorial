@@ -80,6 +80,9 @@ interface Weather {
 }
 
 interface Particle {
+  /** Lote em que ele é desenhado, e de quando é essa escolha. */
+  mesh?: InstancedMesh;
+  epoch?: number;
   kind: ToyKind;
   front: boolean;
   /** Posição de 0 a 1; nos que atravessam a tela, a do meio do caminho. */
@@ -270,6 +273,8 @@ export class Ambience {
   private readonly particles: Particle[];
   private weather: Weather;
   private music: MusicCue = { beat: 0, accent: 0, part: 0 };
+  /** Muda quando os lotes são refeitos: o que cada objeto guardou deixa de valer. */
+  private epoch = 0;
 
   private readonly matrix = new Matrix4();
   private readonly position = new Vector3();
@@ -355,7 +360,10 @@ export class Ambience {
   }
 
   /** Lote de um modelo em uma camada, criado na primeira vez em que ele aparece. */
-  private meshOf({ kind, model, front }: Particle): InstancedMesh {
+  private meshOf(particle: Particle): InstancedMesh {
+    // O lote de cada um fica guardado nele: montar o nome a cada quadro custaria memória.
+    if (particle.mesh && particle.epoch === this.epoch) return particle.mesh;
+    const { kind, model, front } = particle;
     const layer = this.layers[front ? 'front' : 'back'];
     const key = `${kind} ${model}`;
     let mesh = layer.get(key);
@@ -376,14 +384,20 @@ export class Ambience {
       (front ? this.front : this.back).add(mesh);
       layer.set(key, mesh);
     }
+    particle.mesh = mesh;
+    particle.epoch = this.epoch;
     return mesh;
   }
 
   /** Monta uma malha que ainda falta, por quadro, para a troca de clima não engasgar. */
   private prepareNext(): void {
     if (this.shapes.size === MODELS.length) return;
-    const missing = MODELS.find(({ kind, model }) => !this.shapes.has(`${kind} ${model}`));
-    if (missing) this.shapeOf(missing.kind, missing.model);
+    for (let index = 0; index < MODELS.length; index++) {
+      const { kind, model } = MODELS[index];
+      if (this.shapes.has(`${kind} ${model}`)) continue;
+      this.shapeOf(kind, model);
+      return;
+    }
   }
 
   private clear(): void {
@@ -393,6 +407,7 @@ export class Ambience {
     }
     this.back.clear();
     this.front.clear();
+    this.epoch++;
     for (const shape of this.shapes.values()) shape.dispose();
     this.shapes.clear();
     for (const { sheet, material } of this.cutouts.values()) {
@@ -417,8 +432,8 @@ export class Ambience {
     this.music = music;
     const shape = width >= height ? 'landscape' : 'portrait';
     this.prepareNext();
-    const { back, front: ahead } = this.layers;
-    for (const mesh of [...back.values(), ...ahead.values()]) mesh.count = 0;
+    this.empty(this.back);
+    this.empty(this.front);
 
     for (let index = 0; index < this.particles.length; index++) {
       const { front, bornAt, life } = this.particles[index];
@@ -441,15 +456,29 @@ export class Ambience {
       mesh.count++;
     }
 
-    for (const mesh of [...back.values(), ...ahead.values()]) {
+    this.send(this.back);
+    this.send(this.front);
+  }
+
+  private empty(layer: Group): void {
+    const { children } = layer;
+    for (let index = 0; index < children.length; index++)
+      (children[index] as InstancedMesh).count = 0;
+  }
+
+  /** Manda para a placa só os que estão em uso, e não o lote inteiro. */
+  private send(layer: Group): void {
+    const { children } = layer;
+    for (let index = 0; index < children.length; index++) {
+      const mesh = children[index] as InstancedMesh;
       mesh.visible = mesh.count > 0;
       if (!mesh.visible) continue;
-      // Manda para a placa só os que estão em uso, e não o lote inteiro.
-      for (const attribute of [mesh.instanceMatrix, mesh.instanceColor]) {
-        if (!attribute) continue;
-        attribute.used = mesh.count * attribute.itemSize;
-        attribute.needsUpdate = true;
-      }
+      const { instanceMatrix, instanceColor } = mesh;
+      instanceMatrix.used = mesh.count * instanceMatrix.itemSize;
+      instanceMatrix.needsUpdate = true;
+      if (!instanceColor) continue;
+      instanceColor.used = mesh.count * instanceColor.itemSize;
+      instanceColor.needsUpdate = true;
     }
   }
 

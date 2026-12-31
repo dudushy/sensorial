@@ -97,7 +97,8 @@ export const isShift = (way: number): boolean =>
 /** Quanto uma parte já saiu do lugar no número, igual ao que o shader calcula. */
 export function trickShare(way: number, progress: number, beat: number): number {
   if (progress <= 0 || way < FIRST_TRICK) return 0;
-  const [kind, phase] = [Math.floor(way), way % 1];
+  const kind = Math.floor(way),
+    phase = way % 1;
   if (kind === trick('beat') || kind === trick('press')) {
     const pulse = 0.5 - 0.5 * Math.cos(TAU * (beat + phase));
     return pulse * smooth(progress / 0.12) * smooth((1 - progress) / 0.12);
@@ -245,11 +246,16 @@ const spring = (
   hertz: number,
   damping: number,
 ): void => {
+  // Conta aberta, sem chamadas: é o trecho mais repetido do quadro.
   const pace = TAU * hertz;
-  speed.addScaledVector(target, pace * pace * STEP);
-  speed.addScaledVector(value, -pace * pace * STEP);
-  speed.multiplyScalar(1 / (1 + 2 * damping * pace * STEP));
-  value.addScaledVector(speed, STEP);
+  const pull = pace * pace * STEP;
+  const drag = 1 / (1 + 2 * damping * pace * STEP);
+  speed.x = (speed.x + (target.x - value.x) * pull) * drag;
+  speed.y = (speed.y + (target.y - value.y) * pull) * drag;
+  speed.z = (speed.z + (target.z - value.z) * pull) * drag;
+  value.x += speed.x * STEP;
+  value.y += speed.y * STEP;
+  value.z += speed.z * STEP;
 };
 
 /**
@@ -319,18 +325,25 @@ export class Motion {
 
   private gesture(arms: readonly ArmPose[], share: number, amount: number): void {
     const { uArms } = this.uniforms;
-    arms.forEach(({ raise, reach, bend, curl }, side) => {
+    for (let side = 0; side < arms.length; side++) {
+      const arm = arms[side];
       const now = uArms.value[side];
-      const toward = (from: number, to: number) => from + (to * amount - from) * share;
-      now.set(toward(now.x, raise), toward(now.y, reach), toward(now.z, bend), toward(now.w, curl));
-    });
+      now.x += (arm.raise * amount - now.x) * share;
+      now.y += (arm.reach * amount - now.y) * share;
+      now.z += (arm.bend * amount - now.z) * share;
+      now.w += (arm.curl * amount - now.w) * share;
+    }
   }
 
   private settle(): void {
-    for (const { value, speed } of [...this.chain, this.flesh, this.twist]) {
-      value.set(0, 0, 0);
-      speed.set(0, 0, 0);
+    for (let link = 0; link < this.chain.length; link++) {
+      this.chain[link].value.set(0, 0, 0);
+      this.chain[link].speed.set(0, 0, 0);
     }
+    this.flesh.value.set(0, 0, 0);
+    this.flesh.speed.set(0, 0, 0);
+    this.twist.value.set(0, 0, 0);
+    this.twist.speed.set(0, 0, 0);
     this.spin.set(0, 0, 0);
   }
 
@@ -366,10 +379,11 @@ export class Motion {
     this.rest += gap;
     for (; this.rest >= STEP; this.rest -= STEP) {
       let target = force;
-      this.chain.forEach(({ value, speed }, link) => {
+      for (let link = 0; link < this.chain.length; link++) {
+        const { value, speed } = this.chain[link];
         spring(value, speed, target, CHAIN[link].hertz, CHAIN[link].damping);
         target = value;
-      });
+      }
       spring(this.flesh.value, this.flesh.speed, sag, feel.hertz, feel.damping);
       spring(this.twist.value, this.twist.speed, wring, feel.hertz, feel.damping);
     }
@@ -385,18 +399,18 @@ export class Motion {
   ): void {
     const { uPull, uSpin, uSoft, uRipple, uLimb } = this.uniforms;
     const { feel, flesh, twist, spin } = this;
-    this.chain.forEach(({ value }, link) => uPull.value[link].copy(value));
+    for (let link = 0; link < this.chain.length; link++)
+      uPull.value[link].copy(this.chain[link].value);
     const speed = spin.length();
     if (speed > 1e-3) {
       const { x, y, z } = spin;
       uSpin.value.set(x / speed, y / speed, z / speed, Math.min(1.1, speed * speed * 0.045));
     } else uSpin.value.set(0, 1, 0, 0);
-    const limit = (value: number, most: number) => most * Math.tanh(value / most);
     uSoft.value.set(
-      limit(flesh.value.x, 0.42),
-      limit(flesh.value.y, 0.24),
-      limit(flesh.value.z, 0.42),
-      limit(twist.value.x, 0.6),
+      0.42 * Math.tanh(flesh.value.x / 0.42),
+      0.24 * Math.tanh(flesh.value.y / 0.24),
+      0.42 * Math.tanh(flesh.value.z / 0.42),
+      0.6 * Math.tanh(twist.value.x / 0.6),
     );
     const shaking = Math.min(1, flesh.speed.length() * 0.9);
     uRipple.value.set(
@@ -405,15 +419,15 @@ export class Motion {
       this.seconds % 10_000,
       0,
     );
-    LIMB_NAMES.forEach((name, index) => {
-      const limb: (typeof LIMBS)[typeof name] & { snap?: boolean } = LIMBS[name];
+    for (let index = 0; index < LIMB_NAMES.length; index++) {
+      const limb: (typeof LIMBS)[Limb] & { snap?: boolean } = LIMBS[LIMB_NAMES[index]];
       uLimb.value[index].set(
         (beat * (limb.rate && Math.max(slowest, limb.rate))) % 1,
         limb.snap ? -1 : limb.delay,
         calm ? 0 : limb.loose,
         (1 - limb.eager + limb.eager * vigor) * (1 + lively),
       );
-    });
+    }
   }
 
   /** Onde vai parar um ponto do corpo, para os enfeites acompanharem a carne. */
@@ -421,7 +435,8 @@ export class Motion {
     const { x: leanX, y: stretch, z: leanZ, w: wring } = this.uniforms.uSoft.value;
     const height = point.y * 0.01;
     const lift = Math.max(0, height * 0.5 + 0.5) ** 2 * 100;
-    const [c, s] = [Math.cos(wring * height), Math.sin(wring * height)];
+    const c = Math.cos(wring * height),
+      s = Math.sin(wring * height);
     const wide = 1 - 0.5 * stretch;
     return point.set(
       (c * point.x + s * point.z) * wide + leanX * lift,

@@ -48,13 +48,17 @@ export function hitsOf({ club, tempo }: Genre, { drums, turn }: Groove): Hits {
 }
 
 /** Quanto do tempo forte ainda soa, de 0 a 1: sobe junto com a batida e se desfaz depois dela. */
-export function accentAt({ hits, pulse }: Scene, { role, startBeat, level }: Act, beat: number) {
-  const into = beat - startBeat;
+export function accentAt(scene: Scene, act: Act, beat: number) {
+  const { hits, pulse } = scene;
+  const { role, level } = act;
+  const into = beat - act.startBeat;
   const bar = Math.floor(into / BAR);
   const list = role === 'drop' ? hits.drop : bar % 4 === 3 ? hits.turn : hits.usual;
   const place = into - bar * BAR;
   // Antes do primeiro do compasso, ainda soa o último do anterior.
   let since = place + BAR - list[list.length - 1];
-  for (const hit of list) if (hit <= place) since = place - hit;
+  for (let index = 0; index < list.length; index++) {
+    if (list[index] <= place) since = place - list[index];
+  }
   return Math.min(1, since / 0.08) * Math.exp(-3 * pulse * since) * level;
 }

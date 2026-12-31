@@ -14,7 +14,7 @@ import {
   ShaderSource,
   Uniforms,
 } from './materials';
-import { Color, Matrix3, Matrix4, SRGBColorSpace, Vector2, Vector3 } from './math';
+import { Color, Matrix3, Matrix4, SRGBColorSpace, Vector2, Vector3, Vector4 } from './math';
 import {
   Camera,
   DirectionalLight,
@@ -175,6 +175,7 @@ export class Renderer implements Drawing {
   readonly maxAnisotropy: number;
   onShaderError?: (reason: string) => void;
   /** Chamadas de desenho e triângulos do último `render`, para medir. */
+  /** Soma de tudo que foi desenhado; quem lê é que zera. */
   readonly info = { calls: 0, triangles: 0 };
 
   private readonly anisotropic: EXT_texture_filter_anisotropic | null;
@@ -296,10 +297,8 @@ export class Renderer implements Drawing {
   setSize(width: number, height: number): void {
     this.width = width;
     this.height = height;
-    const [wide, tall] = [
-      Math.floor(width * this.pixelRatio),
-      Math.floor(height * this.pixelRatio),
-    ];
+    const wide = Math.floor(width * this.pixelRatio),
+      tall = Math.floor(height * this.pixelRatio);
     if (this.canvas.width !== wide) this.canvas.width = wide;
     if (this.canvas.height !== tall) this.canvas.height = tall;
   }
@@ -337,7 +336,6 @@ export class Renderer implements Drawing {
   render(scene: Object3D, camera: Camera): void {
     const { gl } = this;
     this.stamp++;
-    this.info.calls = this.info.triangles = 0;
     scene.updateMatrixWorld();
     if (!camera.parent) camera.updateMatrixWorld();
     camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
@@ -844,12 +842,7 @@ export class Renderer implements Drawing {
     instanced: InstancedMesh | null,
     shadow: boolean,
   ): Compiled | null {
-    let state = this.materials.get(material);
-    if (!state) {
-      state = this.sourceOf(material);
-      this.materials.set(material, state);
-      material.onDispose.add(() => this.materials.delete(material));
-    }
+    const state = this.materials.get(material) ?? this.adopt(material);
     const lit = material instanceof LitMaterial && material.shading !== 'depth';
     const screen = !this.target && !shadow;
     const key =
@@ -857,19 +850,26 @@ export class Renderer implements Drawing {
       (instanced?.instanceColor ? 2 : 0) |
       (screen ? 4 : 0) |
       ((lit && material.shading !== 'basic' ? this.setupId : 0) << 3);
-    let compiled = state.variants.get(key);
-    if (compiled === undefined) {
-      compiled = this.compile(material, state, {
-        ...this.setup,
-        instanced: !!instanced,
-        instanceColors: !!instanced?.instanceColor,
-        vertexColors: material.vertexColors,
-        screen,
-        toneMapped: material.toneMapped,
-      });
-      state.variants.set(key, compiled);
-    }
-    return compiled;
+    const compiled = state.variants.get(key);
+    if (compiled !== undefined) return compiled;
+    const made = this.compile(material, state, {
+      ...this.setup,
+      instanced: !!instanced,
+      instanceColors: !!instanced?.instanceColor,
+      vertexColors: material.vertexColors,
+      screen,
+      toneMapped: material.toneMapped,
+    });
+    state.variants.set(key, made);
+    return made;
+  }
+
+  /** Funções quentes não têm funções dentro: cada chamada criaria o contexto delas. */
+  private adopt(material: Material): MaterialState {
+    const state = this.sourceOf(material);
+    this.materials.set(material, state);
+    material.onDispose.add(() => this.materials.delete(material));
+    return state;
   }
 
   private sourceOf(material: Material): MaterialState {
@@ -914,7 +914,8 @@ export class Renderer implements Drawing {
 
   private compile(material: Material, state: MaterialState, variant: Variant): Compiled | null {
     const { source } = state;
-    let [vertex, fragment] = [source.vertexShader, source.fragmentShader];
+    let vertex = source.vertexShader,
+      fragment = source.fragmentShader;
     let extra = '';
     if (material instanceof LitMaterial) {
       const { defines, chunks } = litChunks(material.shading, variant, {
@@ -954,7 +955,8 @@ export class Renderer implements Drawing {
       gl.compileShader(handle);
       return handle;
     };
-    const [vs, fs] = [shader(gl.VERTEX_SHADER, vertex), shader(gl.FRAGMENT_SHADER, fragment)];
+    const vs = shader(gl.VERTEX_SHADER, vertex),
+      fs = shader(gl.FRAGMENT_SHADER, fragment);
     const handle = gl.createProgram()!;
     gl.attachShader(handle, vs);
     gl.attachShader(handle, fs);
@@ -1047,10 +1049,73 @@ export class Renderer implements Drawing {
           : width === 3
             ? () => gl.uniform3fv(location, flat)
             : () => gl.uniform4fv(location, flat);
-    if (size === 1) {
+    // Cada leitura abaixo vê sempre a mesma classe: lida de qualquer jeito, um número com
+    // vírgula vira um objeto novo a cada vez.
+    if (size === 1 && width === 3) {
       return (value) => {
-        flatten(value, flat, 0, width);
-        send();
+        if (value instanceof Color) {
+          flat[0] = value.r;
+          flat[1] = value.g;
+          flat[2] = value.b;
+        } else if (value instanceof Vector3) {
+          flat[0] = value.x;
+          flat[1] = value.y;
+          flat[2] = value.z;
+        } else flatten(value, flat, 0, width);
+        gl.uniform3fv(location, flat);
+      };
+    }
+    if (size === 1 && width === 2) {
+      return (value) => {
+        if (value instanceof Vector2) {
+          flat[0] = value.x;
+          flat[1] = value.y;
+        } else flatten(value, flat, 0, width);
+        gl.uniform2fv(location, flat);
+      };
+    }
+    if (size === 1 && width === 4) {
+      return (value) => {
+        if (value instanceof Vector4) {
+          flat[0] = value.x;
+          flat[1] = value.y;
+          flat[2] = value.z;
+          flat[3] = value.w;
+        } else flatten(value, flat, 0, width);
+        gl.uniform4fv(location, flat);
+      };
+    }
+    if (width === 4) {
+      return (value) => {
+        const list = value as unknown[];
+        for (let index = 0; index < size; index++) {
+          const item = list[index];
+          if (item instanceof Vector4) {
+            flat[index * 4] = item.x;
+            flat[index * 4 + 1] = item.y;
+            flat[index * 4 + 2] = item.z;
+            flat[index * 4 + 3] = item.w;
+          } else flatten(item, flat, index * 4, 4);
+        }
+        gl.uniform4fv(location, flat);
+      };
+    }
+    if (width === 3) {
+      return (value) => {
+        const list = value as unknown[];
+        for (let index = 0; index < size; index++) {
+          const item = list[index];
+          if (item instanceof Vector3) {
+            flat[index * 3] = item.x;
+            flat[index * 3 + 1] = item.y;
+            flat[index * 3 + 2] = item.z;
+          } else if (item instanceof Color) {
+            flat[index * 3] = item.r;
+            flat[index * 3 + 1] = item.g;
+            flat[index * 3 + 2] = item.b;
+          } else flatten(item, flat, index * 3, 3);
+        }
+        gl.uniform3fv(location, flat);
       };
     }
     return (value) => {
@@ -1087,32 +1152,35 @@ export class Renderer implements Drawing {
     state.version = attribute.version;
   }
 
+  private createGeometry(geometry: BufferGeometry): GeometryState {
+    const { gl } = this;
+    const created: GeometryState = { entries: [], index: null, vaos: new Map() };
+    for (const [name, attribute] of Object.entries(geometry.attributes)) {
+      created.entries.push({ name, attribute, state: this.bufferOf(attribute, gl.ARRAY_BUFFER) });
+    }
+    const { index } = geometry;
+    if (index) {
+      created.index = {
+        attribute: index,
+        state: this.bufferOf(index, gl.ELEMENT_ARRAY_BUFFER),
+        type: index.array instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT,
+      };
+    }
+    this.geometries.set(geometry, created);
+    geometry.onDispose.add(() => {
+      for (const entry of created.entries) gl.deleteBuffer(entry.state.buffer);
+      if (created.index) gl.deleteBuffer(created.index.state.buffer);
+      for (const vao of created.vaos.values()) gl.deleteVertexArray(vao);
+      if (this.vao && [...created.vaos.values()].includes(this.vao)) this.vao = null;
+      this.geometries.delete(geometry);
+    });
+    return created;
+  }
+
   private geometryOf(geometry: BufferGeometry): GeometryState {
     const { gl } = this;
-    let state = this.geometries.get(geometry);
-    if (!state) {
-      const created: GeometryState = { entries: [], index: null, vaos: new Map() };
-      for (const [name, attribute] of Object.entries(geometry.attributes)) {
-        created.entries.push({ name, attribute, state: this.bufferOf(attribute, gl.ARRAY_BUFFER) });
-      }
-      const { index } = geometry;
-      if (index) {
-        created.index = {
-          attribute: index,
-          state: this.bufferOf(index, gl.ELEMENT_ARRAY_BUFFER),
-          type: index.array instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT,
-        };
-      }
-      this.geometries.set(geometry, (state = created));
-      geometry.onDispose.add(() => {
-        for (const entry of created.entries) gl.deleteBuffer(entry.state.buffer);
-        if (created.index) gl.deleteBuffer(created.index.state.buffer);
-        for (const vao of created.vaos.values()) gl.deleteVertexArray(vao);
-        if (this.vao && [...created.vaos.values()].includes(this.vao)) this.vao = null;
-        this.geometries.delete(geometry);
-      });
-      return state;
-    }
+    const state = this.geometries.get(geometry);
+    if (!state) return this.createGeometry(geometry);
     const { entries } = state;
     for (let index = 0; index < entries.length; index++) {
       const entry = entries[index];
@@ -1123,22 +1191,25 @@ export class Renderer implements Drawing {
     return state;
   }
 
+  private createInstances(mesh: InstancedMesh): InstanceState {
+    const { gl } = this;
+    const created: InstanceState = {
+      matrix: this.bufferOf(mesh.instanceMatrix, gl.ARRAY_BUFFER),
+      color: mesh.instanceColor ? this.bufferOf(mesh.instanceColor, gl.ARRAY_BUFFER) : null,
+    };
+    this.instances.set(mesh, created);
+    mesh.onDispose.add(() => {
+      gl.deleteBuffer(created.matrix.buffer);
+      if (created.color) gl.deleteBuffer(created.color.buffer);
+      this.instances.delete(mesh);
+    });
+    return created;
+  }
+
   private instancesOf(mesh: InstancedMesh): InstanceState {
     const { gl } = this;
-    let state = this.instances.get(mesh);
-    if (!state) {
-      const created: InstanceState = {
-        matrix: this.bufferOf(mesh.instanceMatrix, gl.ARRAY_BUFFER),
-        color: mesh.instanceColor ? this.bufferOf(mesh.instanceColor, gl.ARRAY_BUFFER) : null,
-      };
-      this.instances.set(mesh, (state = created));
-      mesh.onDispose.add(() => {
-        gl.deleteBuffer(created.matrix.buffer);
-        if (created.color) gl.deleteBuffer(created.color.buffer);
-        this.instances.delete(mesh);
-      });
-      return state;
-    }
+    const state = this.instances.get(mesh);
+    if (!state) return this.createInstances(mesh);
     if (state.matrix.version !== mesh.instanceMatrix.version) {
       this.upload(mesh.instanceMatrix, state.matrix, gl.ARRAY_BUFFER);
     }
@@ -1249,17 +1320,7 @@ export class Renderer implements Drawing {
         this.bind(unit, kind, kind === gl.TEXTURE_2D ? flat : stack);
         return;
       }
-      const created: TextureState = {
-        handle: gl.createTexture()!,
-        version: -1,
-        kind: gl.TEXTURE_2D,
-      };
-      this.textures.set(texture, (state = created));
-      texture.onDispose.add(() => {
-        gl.deleteTexture(created.handle);
-        this.textures.delete(texture);
-        this.unbind(created.handle);
-      });
+      state = this.createTexture(texture);
     }
     this.bind(unit, state.kind, state.handle);
     if (texture.image && state.version !== texture.version) {
@@ -1272,6 +1333,22 @@ export class Renderer implements Drawing {
       if (texture.generateMipmaps) gl.generateMipmap(gl.TEXTURE_2D);
       state.version = texture.version;
     }
+  }
+
+  private createTexture(texture: Texture): TextureState {
+    const { gl } = this;
+    const created: TextureState = {
+      handle: gl.createTexture()!,
+      version: -1,
+      kind: gl.TEXTURE_2D,
+    };
+    this.textures.set(texture, created);
+    texture.onDispose.add(() => {
+      gl.deleteTexture(created.handle);
+      this.textures.delete(texture);
+      this.unbind(created.handle);
+    });
+    return created;
   }
 
   private unbind(handle: WebGLTexture): void {
@@ -1314,26 +1391,27 @@ export class Renderer implements Drawing {
   }
 
   private depthOf(target: DepthTarget): WebGLFramebuffer {
+    return this.depths.get(target) ?? this.createDepth(target);
+  }
+
+  private createDepth(target: DepthTarget): WebGLFramebuffer {
     const { gl } = this;
-    let framebuffer = this.depths.get(target);
-    if (!framebuffer) {
-      const handle = this.createDepthTexture(target.size);
-      const created = gl.createFramebuffer()!;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, created);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, handle, 0);
-      gl.drawBuffers([gl.NONE]);
-      gl.readBuffer(gl.NONE);
-      this.depths.set(target, (framebuffer = created));
-      this.textures.set(target.texture, { handle, version: 0, kind: gl.TEXTURE_2D });
-      target.onDispose.add(() => {
-        gl.deleteFramebuffer(created);
-        gl.deleteTexture(handle);
-        this.unbind(handle);
-        this.depths.delete(target);
-        this.textures.delete(target.texture);
-      });
-    }
-    return framebuffer;
+    const handle = this.createDepthTexture(target.size);
+    const created = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, created);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, handle, 0);
+    gl.drawBuffers([gl.NONE]);
+    gl.readBuffer(gl.NONE);
+    this.depths.set(target, created);
+    this.textures.set(target.texture, { handle, version: 0, kind: gl.TEXTURE_2D });
+    target.onDispose.add(() => {
+      gl.deleteFramebuffer(created);
+      gl.deleteTexture(handle);
+      this.unbind(handle);
+      this.depths.delete(target);
+      this.textures.delete(target.texture);
+    });
+    return created;
   }
 
   private bindDepth(unit: number, target: DepthTarget | null): void {
@@ -1342,9 +1420,11 @@ export class Renderer implements Drawing {
   }
 
   private targetOf(target: RenderTarget): TargetState {
+    return this.targets.get(target) ?? this.createTarget(target);
+  }
+
+  private createTarget(target: RenderTarget): TargetState {
     const { gl } = this;
-    let state = this.targets.get(target);
-    if (state) return state;
     const { width, height, texture } = target;
     const half = target.type === HalfFloatType;
     const format = half ? gl.RGBA16F : gl.RGBA8;
@@ -1391,8 +1471,8 @@ export class Renderer implements Drawing {
       attach();
       if (target.depthBuffer) storage(gl.DEPTH_ATTACHMENT, gl.DEPTH_COMPONENT24);
     }
-    const created: TargetState = { framebuffer, resolved, dirty: false };
-    this.targets.set(target, (state = created));
+    const state: TargetState = { framebuffer, resolved, dirty: false };
+    this.targets.set(target, state);
     this.textures.set(texture, { handle, version: 0, kind });
     target.onDispose.add(() => {
       gl.deleteFramebuffer(framebuffer);

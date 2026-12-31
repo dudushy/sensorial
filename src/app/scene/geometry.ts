@@ -175,14 +175,16 @@ export function ball(
 /** Tubo que segue os pontos, sempre fechado: as pontas são meias esferas emendadas nele. */
 export function tube(points: Point[], radius: number, paint: Paint, segments = 14): BufferGeometry {
   const curve = new CatmullRomCurve3(points.map((point) => new Vector3(...point)));
-  const [along, sides] = [lod(segments, 3), lod(10, 5)];
+  const along = lod(segments, 3),
+    sides = lod(10, 5);
   const geometry = new TubeGeometry(curve, along, radius, sides, false);
   const position = geometry.getAttribute('position');
   const positions = Array.from(position.array);
   const normals = Array.from(geometry.getAttribute('normal').array);
   const indices = Array.from(geometry.index?.array ?? []);
   const rings = detailLevel < 0.5 ? 1 : 3;
-  const [spoke, tip] = [new Vector3(), new Vector3()];
+  const spoke = new Vector3(),
+    tip = new Vector3();
 
   for (const end of [0, 1]) {
     const center = curve.getPointAt(end);
@@ -203,7 +205,10 @@ export function tube(points: Point[], radius: number, paint: Paint, segments = 1
         positions.push(tip.x, tip.y, tip.z);
       }
       for (let side = 0; side < sides; side++) {
-        const [a, b, c, d] = [previous + side, previous + side + 1, start + side, start + side + 1];
+        const a = previous + side,
+          b = previous + side + 1,
+          c = start + side,
+          d = start + side + 1;
         // Na última volta, todos os pontos são a ponta: um triângulo por lado basta.
         const faces = ring < rings ? [a, c, b, b, c, d] : [a, c, b];
         indices.push(...(end ? faces : faces.reverse()));
@@ -321,7 +326,9 @@ function signedVolume(geometry: BufferGeometry): number {
   const faces = geometry.index?.array ?? [];
   let volume = 0;
   for (let face = 0; face < faces.length; face += 3) {
-    const [a, b, c] = [faces[face] * 3, faces[face + 1] * 3, faces[face + 2] * 3];
+    const a = faces[face] * 3,
+      b = faces[face + 1] * 3,
+      c = faces[face + 2] * 3;
     volume +=
       array[a] * (array[b + 1] * array[c + 2] - array[b + 2] * array[c + 1]) +
       array[a + 1] * (array[b + 2] * array[c] - array[b] * array[c + 2]) +
@@ -357,7 +364,8 @@ export function lathe(
     : points;
   const around = lod(sides, 14);
   const parts = [new LatheGeometry(outline, around)];
-  const [first, last] = [outline[0], outline[outline.length - 1]];
+  const first = outline[0],
+    last = outline[outline.length - 1];
   // Perfil que volta ao começo é uma argola, já fechada.
   if (first.distanceTo(last) > 0.01) {
     for (const [rim, lid] of [
@@ -389,7 +397,8 @@ export function box(
   paint: Paint,
   round = Math.min(width, height, depth) * 0.2,
 ): BufferGeometry {
-  const [x, y] = [width / 2 - round, height / 2 - round];
+  const x = width / 2 - round,
+    y = height / 2 - round;
   const shape = new Shape();
   shape.absarc(x, -y, round, -Math.PI / 2, 0, false);
   shape.absarc(x, y, round, 0, Math.PI / 2, false);
@@ -443,13 +452,17 @@ export function frontRelief(
   const toColumn = (x: number) => ((x - region.x) / region.halfWidth + 1) * 0.5 * cells;
   const toRow = (y: number) => ((y - region.y) / region.halfHeight + 1) * 0.5 * cells;
   for (let face = 0; face < index.count; face += 3) {
-    const [a, b, c] = [index.getX(face), index.getX(face + 1), index.getX(face + 2)];
+    const a = index.getX(face),
+      b = index.getX(face + 1),
+      c = index.getX(face + 2);
     const [ax, bx, cx] = [a, b, c].map((vertex) => toColumn(position.getX(vertex)));
     const [ay, by, cy] = [a, b, c].map((vertex) => toRow(position.getY(vertex)));
     const area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
     // Só triângulos virados para a frente.
     if (area <= 1e-9) continue;
-    const [az, bz, cz] = [position.getZ(a), position.getZ(b), position.getZ(c)];
+    const az = position.getZ(a),
+      bz = position.getZ(b),
+      cz = position.getZ(c);
 
     const left = Math.max(0, Math.ceil(Math.min(ax, bx, cx)));
     const right = Math.min(cells, Math.floor(Math.max(ax, bx, cx)));

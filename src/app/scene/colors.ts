@@ -38,7 +38,9 @@ export function dominantHue(parts: (BufferGeometry | null)[]): number | null {
     const colors = part.getAttribute('color');
     const faces = part.index?.array ?? [];
     for (let face = 0; face < faces.length; face += 3) {
-      const [a, b, c] = [faces[face] * 3, faces[face + 1] * 3, faces[face + 2] * 3];
+      const a = faces[face] * 3,
+        b = faces[face + 1] * 3,
+        c = faces[face + 2] * 3;
       const [ux, uy, uz] = [0, 1, 2].map((axis) => array[b + axis] - array[a + axis]);
       const [vx, vy, vz] = [0, 1, 2].map((axis) => array[c + axis] - array[a + axis]);
       const area = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);

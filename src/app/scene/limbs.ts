@@ -90,7 +90,8 @@ export function rig(
   if (!level) throw new Error('Uma peça tem no máximo duas juntas.');
   const position = geometry.getAttribute('position');
   const [joints, swings] = [0, 1].map(() => new Float32Array(position.count * 4));
-  const [root, point] = [new Vector3(...at), new Vector3()];
+  const root = new Vector3(...at),
+    point = new Vector3();
   // A parte inteira é o tipo; a fração, a fase.
   const kind = LIMB_NAMES.indexOf(limb) + FIRST_LIMB + (((phase % 1) + 1) % 1) * 0.99;
   for (let index = 0; index < position.count; index++) {

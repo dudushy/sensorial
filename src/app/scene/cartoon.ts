@@ -1,7 +1,7 @@
 import { Mesh, PlaneGeometry, Scene, ShaderMaterial, Vector2, RenderTarget } from '../engine';
 import type { Renderer } from '../engine';
 import type { CharacterModel } from './character-model';
-import type { Expression } from './faces';
+import { EXPRESSIONS, type Expression } from './faces';
 import type { Graphics } from '../settings/graphics';
 import type { Arms } from './gestures';
 import { Ink, cutoutMaterial } from './ink';
@@ -81,6 +81,9 @@ interface Puppet {
   size: number;
   view: number;
   wanted?: Cel;
+  /** Resumo em números da pose pedida: muda só quando o desenho muda. */
+  pose?: number;
+  gesture?: number;
   shown?: Drawing;
 }
 
@@ -117,10 +120,12 @@ export class Cartoon {
   /** Põe o recorte no lugar de `model`, depois de `perform`. `unit` é a escala do personagem. */
   place(model: CharacterModel, order: number, unit: number, squash: Vector2, acting: Acting): void {
     const { root, pivot, stature } = model;
-    let puppet = this.puppets.get(model);
-    if (!puppet) this.puppets.set(model, (puppet = this.createPuppet(model)));
+    const puppet = this.puppets.get(model) ?? this.adopt(model);
     const pixels = REACH * 2 * unit * this.renderer.getPixelRatio();
-    const size = SHEETS.find((side) => side >= pixels * CRISP) ?? SHEETS[SHEETS.length - 1];
+    let size = SHEETS[SHEETS.length - 1];
+    for (let index = SHEETS.length - 1; index >= 0; index--) {
+      if (SHEETS[index] >= pixels * CRISP) size = SHEETS[index];
+    }
     // Quem muda um pouco de tamanho no meio da dança não refaz os desenhos.
     if (size > puppet.size || size <= puppet.size / 2) puppet.size = size;
 
@@ -131,7 +136,7 @@ export class Cartoon {
     if (abs(wrapped(yaw - puppet.view * view)) > view * 0.66) {
       puppet.view = (steps(wrapped(yaw), view) + views) % views;
     }
-    puppet.wanted = this.celOf(puppet, acting);
+    this.choose(puppet, acting);
 
     const { card } = puppet;
     const side = REACH * 2 * unit;
@@ -163,7 +168,8 @@ export class Cartoon {
   draw(): void {
     this.frame++;
     let budget = this.fluidity.fresh;
-    for (const puppet of this.puppets.values()) {
+    for (let index = 0; index < this.cast.length; index++) {
+      const puppet = this.cast[index];
       const { drawings, wanted, card, mirror } = puppet;
       if (!wanted) continue;
       let drawing = drawings.get(wanted.key);
@@ -191,12 +197,61 @@ export class Cartoon {
     puppet.mirror?.material.dispose();
     for (const { sheet } of puppet.drawings.values()) sheet.dispose();
     this.puppets.delete(model);
+    this.cast.splice(this.cast.indexOf(puppet), 1);
   }
 
   dispose(): void {
     for (const model of [...this.puppets.keys()]) this.remove(model);
     this.plane.dispose();
     this.ink.dispose();
+  }
+
+  /** Os mesmos de `puppets`, em lista: percorrer o mapa a cada quadro custaria memória. */
+  private readonly cast: Puppet[] = [];
+
+  private adopt(model: CharacterModel): Puppet {
+    const puppet = this.createPuppet(model);
+    this.puppets.set(model, puppet);
+    this.cast.push(puppet);
+    return puppet;
+  }
+
+  /**
+   * Escolhe a pose do instante. Quase sempre é a mesma do quadro anterior: dois números dizem
+   * se algo mudou, e só então o nome da pose é montado de novo.
+   */
+  private choose(puppet: Puppet, acting: Acting): void {
+    const { views, loop, few, trick: tricks } = this.fluidity;
+    const { view, model } = puppet;
+    const { beat, trick, arms, expression } = acting;
+    const facing = min(view, views - view) / views <= 0.13;
+    let pose = 0;
+    let gesture = 0;
+    if (trick > 0) {
+      const count = facing ? tricks.front : tricks.back;
+      pose = -1 - (view * 1024 + min(count - 1, floor(trick * count)));
+    } else {
+      let gesturing = false;
+      for (let side = 0; side < arms.length; side++) {
+        const arm = arms[side];
+        const raise = steps(arm.raise, 0.4);
+        if (raise * 0.4 > 0.5) gesturing = true;
+        gesture = gesture * 16 + ((raise + 8) & 15);
+        gesture = gesture * 16 + ((steps(arm.reach, 0.5) + 8) & 15);
+        gesture = gesture * 16 + ((steps(arm.bend, 0.6) + 8) & 15);
+        gesture = gesture * 16 + ((steps(arm.curl, 0.7) + 8) & 15);
+      }
+      if (!model.armed) gesturing = false;
+      const look = facing && expression !== 'half' ? expression : 'open';
+      const lively = facing && look === 'open' && !gesturing;
+      const frames = look === 'closed' ? 1 : lively ? loop : few;
+      const phase = floor((beat / LOOP_BEATS) * frames) % frames;
+      pose = ((view * 256 + phase) * 256 + frames) * 4 + EXPRESSIONS.indexOf(look);
+    }
+    if (puppet.wanted && puppet.pose === pose && puppet.gesture === gesture) return;
+    puppet.pose = pose;
+    puppet.gesture = gesture;
+    puppet.wanted = this.celOf(puppet, acting);
   }
 
   private createPuppet(model: CharacterModel): Puppet {

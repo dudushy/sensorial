@@ -315,7 +315,8 @@ export class Score {
 
     const acts: Act[] = [];
     const cues: Cue[] = [{ beat: startBeat }];
-    let [beat, seconds] = [startBeat, startSeconds];
+    let beat = startBeat,
+      seconds = startSeconds;
     for (const [name, share] of plan) {
       const role = roleOf(name);
       const act: Act = {

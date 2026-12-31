@@ -52,9 +52,15 @@ const random = (x: number, y: number, z: number): number => {
 
 /** Manchas de formato irregular, como as da girafa: `edge` é zero na divisa entre duas. */
 function blotch({ x, y, z }: Vector3, size: number): { edge: number; pick: number } {
-  const [px, py, pz] = [x / size, y / size, z / size];
-  const [cx, cy, cz] = [floor(px), floor(py), floor(pz)];
-  let [first, second, pick] = [9, 9, 0];
+  const px = x / size,
+    py = y / size,
+    pz = z / size;
+  const cx = floor(px),
+    cy = floor(py),
+    cz = floor(pz);
+  let first = 9,
+    second = 9,
+    pick = 0;
   for (let i = cx - 1; i <= cx + 1; i++) {
     for (let j = cy - 1; j <= cy + 1; j++) {
       for (let k = cz - 1; k <= cz + 1; k++) {
@@ -1552,7 +1558,8 @@ const SEA: Character[] = [
     clean: true,
     ...(() => {
       const arm = (geometry: BufferGeometry, angle: number, index: number) => {
-        const [x, z] = [cos(angle + 0.4), sin(angle + 0.4)];
+        const x = cos(angle + 0.4),
+          z = sin(angle + 0.4);
         const at: Point = [x * 34, -8, z * 34];
         rig(geometry, 'tentacle', {
           at,
@@ -1577,7 +1584,8 @@ const SEA: Character[] = [
             ),
             // Oito tentáculos de ponta enrolada.
             ...around(8, (angle, index) => {
-              const [x, z] = [cos(angle + 0.4), sin(angle + 0.4)];
+              const x = cos(angle + 0.4),
+                z = sin(angle + 0.4);
               return arm(
                 tube(
                   [
@@ -1599,7 +1607,8 @@ const SEA: Character[] = [
         detail: () =>
           join(
             ...around(8, (angle, index) => {
-              const [x, z] = [cos(angle + 0.4), sin(angle + 0.4)];
+              const x = cos(angle + 0.4),
+                z = sin(angle + 0.4);
               return arm(
                 join(
                   ...[0, 1, 2].map((ring) =>
@@ -1662,7 +1671,8 @@ const SEA: Character[] = [
         ),
         // Oito braços curtos e dois tentáculos longos, com a ponta larga.
         ...around(10, (angle, index) => {
-          const [x, z] = [cos(angle), sin(angle)];
+          const x = cos(angle),
+            z = sin(angle);
           const long = index % 5 === 0;
           const at: Point = [x * 24, -30, z * 22];
           const reach = long ? 1.42 : 1;
@@ -1705,7 +1715,8 @@ const SEA: Character[] = [
     clean: true,
     ...(() => {
       const swim = (geometry: BufferGeometry, at: Point, index: number, length: number) => {
-        const [x, z] = [at[0] / 50, at[2] / 50];
+        const x = at[0] / 50,
+          z = at[2] / 50;
         const limb = rig(geometry, 'tentacle', {
           at,
           axis: [z * -0.3 + 0.1, 0.12, x * 0.3 + 0.1],
@@ -1736,7 +1747,8 @@ const SEA: Character[] = [
             ),
             // Fitas onduladas no meio.
             ...around(5, (angle, index) => {
-              const [x, z] = [cos(angle + 0.3), sin(angle + 0.3)];
+              const x = cos(angle + 0.3),
+                z = sin(angle + 0.3);
               const at: Point = [x * 22, -4, z * 20];
               const points: Point[] = [0, 1, 2, 3, 4, 5].map((knot) => [
                 x * (22 + knot * 3) + (knot % 2 ? 7 : -7) * (knot ? 1 : 0),
@@ -1747,7 +1759,8 @@ const SEA: Character[] = [
             }),
             // Tentáculos finos em volta.
             ...around(10, (angle, index) => {
-              const [x, z] = [cos(angle), sin(angle)];
+              const x = cos(angle),
+                z = sin(angle);
               const at: Point = [x * 54, -2, z * 49];
               const long = 74 + (index % 3) * 12;
               const points: Point[] = [
@@ -3142,7 +3155,8 @@ const TINY: Character[] = [
             blob(
               ({ x, y, z }) => [x * 58 + 34, y * 58 + 6, z * 36 - 6],
               ({ x, y }) => {
-                const [dx, dy] = [x - 34, y - 6];
+                const dx = x - 34,
+                  dy = y - 6;
                 const spiral = sin(hypot(dx, dy) * 0.34 - atan2(dy, dx));
                 return mix('#8a3f5f', '#ff9ac0', step(-0.5, 0.2, spiral));
               },

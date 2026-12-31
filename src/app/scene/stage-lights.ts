@@ -14,7 +14,7 @@ import {
   Texture,
   Vector2,
 } from '../engine';
-import { LightPlan, lampAt } from '../show/direction';
+import { LampPlace, LightPlan, lampAt } from '../show/direction';
 import { Random } from '../show/random';
 import { contrastingHue } from './colors';
 import { sliceDepth } from './depth';
@@ -269,9 +269,11 @@ export class StageLights {
     this.brightest = 0;
     this.sun.color.setScalar(0);
     this.dust?.update(seconds, width, height);
-    this.lamps.forEach((lamp, index) => {
+    const place = this.place;
+    for (let index = 0; index < this.lamps.length; index++) {
+      const lamp = this.lamps[index];
       if (seconds > lamp.offAt + FADE_SECONDS) {
-        this.aim(lamp, seconds + this.random.range(...OFF_SECONDS));
+        this.aim(lamp, seconds + this.random.range(OFF_SECONDS[0], OFF_SECONDS[1]));
       }
       // Na parte calma, um só passeia; na dança, cada um tem o seu lugar no desenho.
       const idle = index
@@ -279,16 +281,14 @@ export class StageLights {
         : 0.8 *
           smooth((seconds - lamp.onAt) / FADE_SECONDS) *
           (1 - smooth((seconds - lamp.offAt) / FADE_SECONDS));
-      const place = lampAt(plan, calm ? 0 : beat, index, this.lamps.length);
-      const blend = (low: number, high: number) => low + (high - low) * share;
+      lampAt(plan, calm ? 0 : beat, index, this.lamps.length, place);
       const { now } = lamp;
-      const approach = (key: keyof Lamp['now'], target: number) =>
-        (now[key] += (target - now[key]) * glide);
-      approach('x', blend(lamp.x, place.x));
-      approach('y', blend(lamp.y, 0.52));
-      approach('from', blend(lamp.from, place.from));
-      approach('radius', blend(lamp.radius, SHOW_RADIUS));
-      approach('power', blend(idle, place.power));
+      // Cada valor vai do passeio para o desenho da dança, e chega aos poucos.
+      now.x += (lamp.x + (place.x - lamp.x) * share - now.x) * glide;
+      now.y += (lamp.y + (0.52 - lamp.y) * share - now.y) * glide;
+      now.from += (lamp.from + (place.from - lamp.from) * share - now.from) * glide;
+      now.radius += (lamp.radius + (SHOW_RADIUS - lamp.radius) * share - now.radius) * glide;
+      now.power += (idle + (place.power - idle) * share - now.power) * glide;
       // As cores giram juntas pelo arco-íris, sempre distantes umas das outras.
       const turn = Math.floor(beat / COLOR_BEATS) * 0.382 + index / this.lamps.length;
       this.wanted.setHSL(((turn % 1) + 1) % 1, 0.9, 0.65).lerp(lamp.idleColor, 1 - share);
@@ -304,17 +304,22 @@ export class StageLights {
         this.sun.color.copy(lamp.color).multiplyScalar(power);
       }
       this.placeLamp(lamp, power, seconds, width, height, calm ? 0 : 1 - share);
-      Object.assign(this.pools[index], {
-        x: lamp.light.target.position.x,
-        radius: unit * now.radius,
-        power,
-      });
+      const pool = this.pools[index];
+      pool.x = lamp.light.target.position.x;
+      pool.radius = unit * now.radius;
+      pool.power = power;
       this.placeLens(lamp, index, power, unit, width, height);
-    });
-    for (const mesh of [this.flares, this.ghosts]) {
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
+    this.flares.instanceMatrix.needsUpdate = true;
+    if (this.flares.instanceColor) this.flares.instanceColor.needsUpdate = true;
+    this.ghosts.instanceMatrix.needsUpdate = true;
+    if (this.ghosts.instanceColor) this.ghosts.instanceColor.needsUpdate = true;
+  }
+
+  private put(mesh: InstancedMesh, at: number, scale: number, x: number, y: number): void {
+    this.matrix.makeScale(scale, scale, 1).setPosition(x, y, 0);
+    mesh.setMatrixAt(at, this.matrix);
+    mesh.setColorAt(at, this.tint);
   }
 
   resize(width: number, height: number, cameraDistance: number, pixels: Vector2): void {
@@ -362,6 +367,8 @@ export class StageLights {
       mesh.dispose();
     }
   }
+
+  private readonly place: LampPlace = { x: 0, from: 0, power: 0 };
 
   private aim(lamp: Lamp, onAt: number): void {
     const { random } = this;
@@ -417,29 +424,27 @@ export class StageLights {
   }
 
   private placeLens(
-    { now: { from }, color }: Lamp,
+    lamp: Lamp,
     index: number,
     power: number,
     unit: number,
     width: number,
     height: number,
   ): void {
-    const [x, y] = [(from - 0.5) * width, height * 0.49];
-    const put = (mesh: InstancedMesh, at: number, scale: number, px: number, py: number) => {
-      this.matrix.makeScale(scale, scale, 1).setPosition(px, py, 0);
-      mesh.setMatrixAt(at, this.matrix);
-      mesh.setColorAt(at, this.tint);
-    };
+    const { color } = lamp;
+    const x = (lamp.now.from - 0.5) * width;
+    const y = height * 0.49;
     this.tint.copy(color).multiplyScalar(power * 0.75);
-    put(this.flares, index, unit * 0.32, x, y);
-    GHOSTS.forEach(([along, radius, strength], ghost) => {
+    this.put(this.flares, index, unit * 0.32, x, y);
+    for (let ghost = 0; ghost < GHOSTS.length; ghost++) {
+      const part = GHOSTS[ghost];
       this.tint
         .copy(color)
         .offsetHSL(ghost * 0.09 - 0.18, 0, 0)
-        .multiplyScalar(power * strength * 0.075);
-      const at = 1 - along;
-      put(this.ghosts, index * GHOSTS.length + ghost, unit * radius, x * at, y * at);
-    });
+        .multiplyScalar(power * part[2] * 0.075);
+      const at = 1 - part[0];
+      this.put(this.ghosts, index * GHOSTS.length + ghost, unit * part[1], x * at, y * at);
+    }
   }
 
   /** Parede que só responde aos holofotes: a luz geral e o ambiente não chegam nela. */

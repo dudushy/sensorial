@@ -304,7 +304,8 @@ export const SWEETS: Character[] = [
       blob(
         ({ x, y, z }) => [x * 66, y * 66 + 32, max(-20, min(20, z * 50))],
         ({ x, y }) => {
-          const [dx, dy] = [x, y - 32];
+          const dx = x,
+            dy = y - 32;
           const swirl = sin(atan2(dy, dx) * 5 + hypot(dx, dy) * 0.075);
           return mix('#fff4f8', '#ff3d7f', step(-0.12, 0.12, swirl));
         },

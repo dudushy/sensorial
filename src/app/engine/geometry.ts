@@ -101,7 +101,9 @@ export class InstancedBufferAttribute extends BufferAttribute {}
 
 let nextId = 0;
 
-const [POINT, EDGE_A, EDGE_B] = [new Vector3(), new Vector3(), new Vector3()];
+const POINT = new Vector3(),
+  EDGE_A = new Vector3(),
+  EDGE_B = new Vector3();
 const NORMAL_MATRIX = new Matrix3();
 const TRANSFORM = new Matrix4();
 
@@ -340,7 +342,8 @@ export function mergeGeometries(parts: BufferGeometry[]): BufferGeometry | null 
     const total = parts.reduce((sum, part) => sum + (part.index as BufferAttribute).count, 0);
     const vertices = parts.reduce((sum, part) => sum + part.attributes['position'].count, 0);
     const faces = vertices > 65_535 ? new Uint32Array(total) : new Uint16Array(total);
-    let [offset, base] = [0, 0];
+    let offset = 0,
+      base = 0;
     for (const part of parts) {
       const source = (part.index as BufferAttribute).array;
       for (let at = 0; at < source.length; at++) faces[offset + at] = source[at] + base;

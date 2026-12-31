@@ -30,7 +30,7 @@ import { finishOf, occlusionDirections, occlusionSteps } from './occlusion';
 import { settlePalette } from './palette';
 import { FOLIAGE, SkinGraphics, skinMaterial, trimSkin } from './skin';
 import { TONES } from './tones';
-import { Trick, bodyMove, trickArms, trickOf, trickProgress } from './tricks';
+import { BodyMove, Trick, bodyMove, trickArms, trickOf, trickProgress } from './tricks';
 
 const FACE_CELLS = 28;
 /** Distância entre o rosto e a casca, para os dois não disputarem o mesmo pixel. */
@@ -248,7 +248,8 @@ function collarOf(
 ): Anchor[] {
   if (!neck) return [];
   const [x, y, scale = 0.86] = neck;
-  const [chest, belly] = [depthAt(x, y), depthAt(x, y - 10)];
+  const chest = depthAt(x, y),
+    belly = depthAt(x, y - 10);
   if (chest === -Infinity) return [];
   const lean = belly === -Infinity ? 0 : Math.atan2(chest - belly, 10);
   return [
@@ -280,7 +281,8 @@ function hatSeat(
 ): Anchor | null {
   for (const shift of [0, -8, 8, -16, 16, -24, 24, -32, 32]) {
     const at = x + shift;
-    const [left, right] = [heightAt(at - 16, 0), heightAt(at + 16, 0)];
+    const left = heightAt(at - 16, 0),
+      right = heightAt(at + 16, 0);
     const sides = [left, right, heightAt(at, 8), heightAt(at, -8)];
     const lean = Math.atan2(right - left, 32);
     const seat = (left + right) / 2;
@@ -316,7 +318,8 @@ function faceGeometry(body: BufferGeometry, face: Face, single: boolean): Buffer
 
   for (let row = 0; row < side; row++) {
     for (let column = 0; column < side; column++) {
-      const [u, v] = [(column / FACE_CELLS) * 2 - 1, (row / FACE_CELLS) * 2 - 1];
+      const u = (column / FACE_CELLS) * 2 - 1,
+        v = (row / FACE_CELLS) * 2 - 1;
       const vertex = row * side + column;
       positions.set(
         [face.x + u * half, face.y + v * half, relief(column, row) + FACE_LIFT],
@@ -351,6 +354,18 @@ function otherSide(face: BufferGeometry, turned: number): BufferGeometry {
 /** Um personagem pronto para dançar. `root` fica no chão; `pivot`, no centro dos giros. */
 export class CharacterModel {
   readonly root = new Group();
+  /** Último quadro em que esteve em cena. */
+  seenAt = 0;
+  private readonly body: BodyMove = {
+    x: 0,
+    y: 0,
+    wide: 1,
+    tall: 1,
+    tiltX: 0,
+    tiltY: 0,
+    tiltZ: 0,
+    lively: 0,
+  };
   /** Não é um `Group`: um grupo aqui dentro anularia a ordem de desenho de `root`. */
   readonly pivot = new Object3D();
   private readonly texture: Texture;
@@ -481,7 +496,7 @@ export class CharacterModel {
   perform(beat: number, calm: boolean): void {
     const { pivot, trick, fit } = this;
     this.progress = calm ? 0 : trickProgress(trick, beat, this.turn);
-    const move = bodyMove(trick, this.progress);
+    const move = bodyMove(trick, this.progress, this.body);
     this.lively = move.lively;
     pivot.position.set(move.x, 100 + move.y, 0);
     pivot.scale.set(fit * move.wide, fit * move.tall, fit * move.wide);
@@ -547,7 +562,8 @@ export class CharacterModel {
     // O passo achata o corpo, até no meio de um giro. O enfeite é duro: desfaz o achatamento e
     // guarda só o tamanho, senão os óculos ficariam tortos.
     const { rigid, step, pivot, root } = this;
-    const [tall, wide] = [root.scale.y, root.scale.x];
+    const tall = root.scale.y,
+      wide = root.scale.x;
     const size = Math.sqrt(tall * wide * pivot.scale.x * pivot.scale.y);
     this.back.copy(pivot.quaternion).invert();
     rigid
@@ -555,23 +571,22 @@ export class CharacterModel {
       .multiply(step.makeRotationFromQuaternion(this.back))
       .multiply(step.makeScale(size / wide, size / tall, size / wide))
       .multiply(step.makeRotationFromQuaternion(pivot.quaternion));
-    for (const {
-      mesh,
-      anchor: { position, rotation, ride, scale },
-    } of this.worn) {
+    for (let index = 0; index < this.worn.length; index++) {
+      const { mesh, anchor } = this.worn[index];
+      const { position, rotation, ride, scale } = anchor;
       const height = position[1] / 100;
       const slope = Math.max(0, height * 0.5 + 0.5);
-      mesh.position.set(...position);
+      mesh.position.set(position[0], position[1], position[2]);
       let tip = 0;
       if (ride) {
-        const [x, y, z, kind] = ride.way;
-        const share = trickShare(kind, uTrick.value.x, uTrick.value.y) * ride.root[3];
-        if (isShift(kind)) mesh.position.add(this.shift.set(x, y, z).multiplyScalar(share));
+        const { way, root: base } = ride;
+        const kind = way[3];
+        const share = trickShare(kind, uTrick.value.x, uTrick.value.y) * base[3];
+        this.shift.set(way[0], way[1], way[2]).multiplyScalar(share);
+        if (isShift(kind)) mesh.position.add(this.shift);
         else {
-          const [rootX, rootY, rootZ] = ride.root;
-          this.shift.set(x, y, z).multiplyScalar(share);
           tip = this.shift.x;
-          mesh.position.sub(this.hinge.set(rootX, rootY, rootZ));
+          mesh.position.sub(this.hinge.set(base[0], base[1], base[2]));
           mesh.position.applyEuler(this.tilt.setFromVector3(this.shift)).add(this.hinge);
         }
       }

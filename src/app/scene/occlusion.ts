@@ -68,7 +68,9 @@ export function* occlusionSteps(
     heights.fill(-Infinity);
     for (const { points } of parts) {
       for (let index = 0; index < points.length; index += 3) {
-        const [x, y, z] = [points[index], points[index + 1], points[index + 2]];
+        const x = points[index],
+          y = points[index + 1],
+          z = points[index + 2];
         const at = cellOf(x, y, z);
         heights[at] = Math.max(heights[at], x * sky.x + y * sky.y + z * sky.z);
       }
@@ -78,7 +80,9 @@ export function* occlusionSteps(
         const facing =
           normals[index] * sky.x + normals[index + 1] * sky.y + normals[index + 2] * sky.z;
         if (facing <= 0.05) continue;
-        const [x, y, z] = [points[index], points[index + 1], points[index + 2]];
+        const x = points[index],
+          y = points[index + 1],
+          z = points[index + 2];
         const height = x * sky.x + y * sky.y + z * sky.z;
         // A própria inclinação da superfície dentro da célula não conta como obstáculo.
         const above = heights[cellOf(x, y, z)] - height - (cell * 1.5) / Math.max(facing, 0.25);

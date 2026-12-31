@@ -221,7 +221,7 @@ describe('coreografia', () => {
     const show = new Choreographer(random, new Timeline(random), 390, 844);
     for (let beat = 0; beat < 45; beat += 0.1) show.stageAt(beat);
     show.resize(844, 390, 45);
-    const before = new Map(show.stageAt(45).map((performer) => [performer.look, performer]));
+    const before = new Map(show.stageAt(45).map((performer) => [performer.look, { ...performer }]));
     for (const performer of show.stageAt(45.05)) {
       const old = before.get(performer.look);
       if (old) expect(Math.hypot(performer.x - old.x, performer.y - old.y)).toBeLessThan(10);

@@ -22,6 +22,14 @@ import { VideoStudio } from './video/video-studio';
 
 const HIDE_CONTROLS_AFTER_MILLISECONDS = 4000;
 /** Teclas que o navegador não aceita como permissão, ou que só navegam. */
+/** `?medir=20&semente=7&espera=5` mede o show por 20 segundos, com o mesmo roteiro sempre. */
+const query = new URLSearchParams(location.search);
+const MEASURE = {
+  seconds: Number(query.get('medir')) || 0,
+  settle: Number(query.get('espera') ?? 8),
+};
+const seed = query.has('semente') ? Number(query.get('semente')) : undefined;
+
 const IGNORED_KEYS = ['Escape', 'Tab', 'Shift', 'Control', 'Alt', 'Meta'];
 
 @Component({
@@ -45,7 +53,7 @@ export class App {
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('scene');
   private readonly settings = inject(Settings);
   private readonly studio = inject(VideoStudio);
-  private readonly random = new Random();
+  private readonly random = seed === undefined ? new Random() : Random.seeded(seed);
   private readonly clock = new ShowClock();
   private readonly timeline = new Timeline(this.random, {
     styles: untracked(this.settings.styles),
@@ -123,6 +131,7 @@ export class App {
       this.loaded.set(true);
       if (!document.hidden) this.clock.resume();
       scene.start();
+      if (MEASURE.seconds) this.measure(scene);
       if (this.started()) this.setMusic(true);
       void this.keepScreenOn();
     } catch (error) {
@@ -130,6 +139,16 @@ export class App {
       this.failure.set(error instanceof Error ? error.message : String(error));
     }
     finishBoot();
+  }
+
+  /** Rodada de medição: espera o show assentar e deixa o resultado na página. */
+  private measure(scene: SceneRenderer): void {
+    setTimeout(() => {
+      scene.measure(MEASURE.seconds, (report) => {
+        console.info('Medição do show', JSON.stringify(report));
+        (window as unknown as { sensorialReport?: unknown }).sensorialReport = report;
+      });
+    }, MEASURE.settle * 1000);
   }
 
   private createScene(): SceneRenderer {

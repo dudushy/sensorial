@@ -138,6 +138,8 @@ interface Actor {
   moveStart: number;
   moveBeats: number;
   offstage: boolean;
+  /** O que a cena recebe dele a cada quadro: o mesmo objeto, reescrito. */
+  performer?: Performer;
 }
 
 export interface Performer {
@@ -245,6 +247,14 @@ export class Choreographer {
     return this.actors.filter(({ offstage }) => offstage).map(({ look }) => look.species);
   }
 
+  /** O mesmo que `waiting`, escrito em uma lista de quem chama. */
+  collectWaiting(out: number[]): void {
+    for (let index = 0; index < this.actors.length; index++) {
+      const actor = this.actors[index];
+      if (actor.offstage) out.push(actor.look.species);
+    }
+  }
+
   /** Quem está na primeira formação. */
   get opening(): number[] {
     return this.actors.filter(({ slot }) => slot !== -1).map(({ look }) => look.species);
@@ -296,18 +306,25 @@ export class Choreographer {
     this.snapshot = spots;
   }
 
-  /** Estado do palco em uma batida. Deve ser chamado com o tempo sempre avançando. */
+  private readonly stage: Performer[] = [];
+
+  /**
+   * Estado do palco em uma batida. Deve ser chamado com o tempo sempre avançando. A lista e os
+   * itens dela são reaproveitados: valem até a próxima chamada.
+   */
   stageAt(beat: number): Performer[] {
     // A pessoa trocou o estilo da música: esta dança acaba antes do previsto.
-    const { until } = this.timeline.cueAt(this.current.startBeat);
+    const until = this.timeline.untilAt(this.current.startBeat);
     if (until < this.current.endBeat) this.current.endBeat = Math.max(until, beat);
     while (beat >= this.current.endBeat) this.nextDance(this.current.endBeat);
 
-    const stage: Performer[] = [];
+    const { stage } = this;
+    stage.length = 0;
     const ground = this.groundAt(beat);
     const groove = this.grooveAt(beat);
     let energy = 0;
-    for (const actor of this.actors) {
+    for (let index = 0; index < this.actors.length; index++) {
+      const actor = this.actors[index];
       while (beat >= actor.moveStart + actor.moveBeats) this.nextMove(actor);
       const home = this.homeOf(actor, beat);
       const offstage = this.isOffstage(home);
@@ -326,18 +343,31 @@ export class Choreographer {
         pose.scaleY *= 1 - groove;
         // No chão, o corpo se inclina a partir dos pés, e não da barriga.
         pose.dx += ground * Math.sin(pose.angle) * size * 0.36;
-        stage.push({
+        const arms = armsOf(actor.move, progress, counts);
+        const y = home.y + ((home.size - size) / 2) * ground;
+        const performer = (actor.performer ??= {
           look: actor.look,
-          x: home.x,
-          y: home.y + ((home.size - size) / 2) * ground,
-          size,
+          x: 0,
+          y: 0.5,
+          size: 0.5,
           pose,
           axis: actor.move.axis,
-          progress,
-          arms: armsOf(actor.move, progress, counts),
-          yaw: home.yaw ?? 0,
-          depth: home.depth ?? 0,
+          progress: 0.5,
+          arms,
+          yaw: 0.5,
+          depth: 0.5,
         });
+        performer.look = actor.look;
+        performer.x = home.x;
+        performer.y = y;
+        performer.size = size;
+        performer.pose = pose;
+        performer.axis = actor.move.axis;
+        performer.progress = progress;
+        performer.arms = arms;
+        performer.yaw = home.yaw ?? 0;
+        performer.depth = home.depth ?? 0;
+        stage.push(performer);
       }
       actor.offstage = offstage;
     }
@@ -365,12 +395,10 @@ export class Choreographer {
     const crowd = 0.8 + 0.2 * Math.min(1, count / 8);
     const raw = count ? (energy / count) * crowd : 0;
     const movement = Math.min(1, Math.max(0, (raw - 0.25) / 0.55));
-    const before = this.measured ?? { movement, beat };
+    const before = (this.measured ??= { movement, beat });
     const weight = 1 - Math.exp((before.beat - beat) / MOVEMENT_SMOOTHING_BEATS);
-    this.measured = {
-      movement: before.movement + (movement - before.movement) * Math.max(0, weight),
-      beat,
-    };
+    before.movement += (movement - before.movement) * Math.max(0, weight);
+    before.beat = beat;
   }
 
   /** A cena acabou: quem espera fora já é da próxima, e quem sai volta como outro. */
@@ -628,7 +656,8 @@ export class Choreographer {
         return Math.min(1, Math.max(0, (dance.spots[slot]?.x ?? 0) / dance.width)) * WAVE_BEATS;
       case 'bloom': {
         const { x, y } = dance.spots[slot] ?? { x: 0, y: 0 };
-        const [halfX, halfY] = [dance.width / 2, dance.height / 2];
+        const halfX = dance.width / 2,
+          halfY = dance.height / 2;
         return (
           Math.min(1, Math.hypot(x - halfX, y - halfY) / Math.hypot(halfX, halfY)) * WAVE_BEATS
         );

@@ -526,7 +526,8 @@ function drawWaves(waves: Electronic['waves']): Float32Array<ArrayBuffer> {
       // Seno por recorrência: sem chamar Math.sin a cada amostra.
       const step = (2 * Math.PI * frequency * harmonic) / WAVE_RATE;
       const twice = 2 * Math.cos(step);
-      let [before, now] = [-Math.sin(step), 0];
+      let before = -Math.sin(step),
+        now = 0;
       for (let index = 0; index < WAVE_RATE; index++) {
         samples[index] += now * level;
         [before, now] = [now, twice * now - before];

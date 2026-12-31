@@ -63,7 +63,8 @@ export const STEPS = {
     const count = progress * counts;
     const hold = within(progress, counts);
     const side = walk(count) % 4;
-    const [x, near] = [min(1, side, 4 - side) * 2 - 1, smooth(side - 1) - smooth(side - 3)];
+    const x = min(1, side, 4 - side) * 2 - 1,
+      near = smooth(side - 1) - smooth(side - 3);
     return {
       dx: direction * room.x * x * hold * 0.8,
       tiltY: direction * 0.3 * x * hold,

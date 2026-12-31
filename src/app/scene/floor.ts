@@ -76,7 +76,8 @@ export class StageFloor {
   }
 
   resize(width: number, height: number): void {
-    const [front, back] = [floorAt(width, height, 0), floorAt(width, height, HORIZON)];
+    const front = floorAt(width, height, 0),
+      back = floorAt(width, height, HORIZON);
     const { surface } = this;
     // Do horizonte até a borda de baixo da tela.
     surface.scale.set(width * 1.02, height - back, 1);
@@ -119,12 +120,13 @@ export class StageFloor {
     shadows.count = Math.min(MAX_ACTORS, feet.length);
     const { uPresence: shade } = shadows.material.uniforms;
     shade.value = presence * this.contact;
-    feet.slice(0, MAX_ACTORS).forEach(({ x, y, size, lift }, index) => {
+    for (let index = 0; index < shadows.count; index++) {
+      const { x, y, size, lift } = feet[index];
       // Quanto mais alto o pulo, menor e mais fraca a sombra.
       const near = 1 / (1 + (lift / size) * 2.4);
       matrix.makeScale(size * 1.05 * near, size * 1.05 * FLATTEN * near, near);
       shadows.setMatrixAt(index, matrix.setPosition(at.set(x, y, 0)));
-    });
+    }
     shadows.instanceMatrix.needsUpdate = true;
   }
 

@@ -39,7 +39,8 @@ export function starShape(radius: number): Shape {
   for (let point = 0; point < 10; point++) {
     const angle = Math.PI / 2 + (point * Math.PI) / 5;
     const reach = point % 2 ? radius * 0.52 : radius;
-    const [x, y] = [Math.cos(angle) * reach, Math.sin(angle) * reach];
+    const x = Math.cos(angle) * reach,
+      y = Math.sin(angle) * reach;
     if (point) shape.lineTo(x, y);
     else shape.moveTo(x, y);
   }
@@ -179,7 +180,8 @@ const HATS = {
       ),
       ...Array.from({ length: 6 }, (_, index) => {
         const angle = ((index + 0.5) / 6) * PI * 2;
-        const [x, z] = [sin(angle) * 25.5, cos(angle) * 25.5];
+        const x = sin(angle) * 25.5,
+          z = cos(angle) * 25.5;
         return join(
           spike([x, 10, z], [0, 1, 0], 22, 9, 9, () => new Color(GOLD)),
           ball([x, 33, z], 4, '#ffffff', 10),
@@ -269,7 +271,8 @@ const EYEWEAR = {
   roundGlasses: () => join(ring(-29), ring(29), bridge()),
   squareGlasses: () =>
     eyewear((angle) => {
-      const [x, y] = [cos(angle), sin(angle)];
+      const x = cos(angle),
+        y = sin(angle);
       const reach = (abs(x) ** 5 + abs(y) ** 5) ** (-1 / 5);
       return [x * reach * 21, y * reach * 20];
     }),
@@ -463,7 +466,8 @@ function wrapped(kind: Accessory, wrap: number): BufferGeometry {
   }
   if (kind === 'monocle') return front;
   // As hastes nascem na ponta da armação, seja redonda ou de estrela.
-  let [edge, depth] = [0, 0];
+  let edge = 0,
+    depth = 0;
   for (let index = 0; index < position.count; index++) {
     if (abs(position.getY(index) - 4) > 5 || position.getX(index) <= edge) continue;
     [edge, depth] = [position.getX(index), position.getZ(index)];

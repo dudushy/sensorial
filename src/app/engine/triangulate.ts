@@ -12,8 +12,10 @@ export const signedArea = (points: Vector2[]): number =>
 
 /** Se os segmentos se cruzam de verdade: encostar a ponta não conta. */
 function crosses(a: Vector2, b: Vector2, c: Vector2, d: Vector2): boolean {
-  const [d1, d2] = [cross(a, b, c), cross(a, b, d)];
-  const [d3, d4] = [cross(c, d, a), cross(c, d, b)];
+  const d1 = cross(a, b, c),
+    d2 = cross(a, b, d);
+  const d3 = cross(c, d, a),
+    d4 = cross(c, d, b);
   return d1 * d2 < 0 && d3 * d4 < 0;
 }
 
@@ -46,7 +48,8 @@ export function triangulate(points: Vector2[], rings: number[]): number[] {
   for (const { indices, right } of holes) {
     const from = points[right];
     // Liga o buraco ao ponto do contorno mais perto que ele enxerga.
-    let [best, distance] = [-1, Infinity];
+    let best = -1,
+      distance = Infinity;
     ring.forEach((vertex, place) => {
       const to = points[vertex];
       const away = (to.x - from.x) ** 2 + (to.y - from.y) ** 2;
@@ -84,11 +87,9 @@ export function triangulate(points: Vector2[], rings: number[]): number[] {
     }
     // Sem orelha, por erro de arredondamento: tira o canto mais achatado e segue.
     const place = ear < 0 ? fallback : ear;
-    const [a, b, c] = [
-      ring[(place + ring.length - 1) % ring.length],
-      ring[place],
-      ring[(place + 1) % ring.length],
-    ];
+    const a = ring[(place + ring.length - 1) % ring.length],
+      b = ring[place],
+      c = ring[(place + 1) % ring.length];
     if (ear >= 0 || cross(points[a], points[b], points[c]) > 0) triangles.push(a, b, c);
     ring.splice(place, 1);
   }

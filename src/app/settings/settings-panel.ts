@@ -163,7 +163,8 @@ export class SettingsPanel {
       : 'Definição',
   );
   protected readonly levels = computed(() => {
-    const [choices, current] = [this.settings.choices(), this.settings.current()];
+    const choices = this.settings.choices(),
+      current = this.settings.current();
     return LEVELS.map(({ key, label }) => ({
       key,
       label: choices[key] === undefined ? `${label}: automático` : label,
@@ -176,7 +177,8 @@ export class SettingsPanel {
   /** Só os ajustes que fazem diferença no nível atual. */
   protected readonly sections = computed(() => {
     const { quality } = this.settings.current();
-    const [chosen, active] = [this.settings.choices().effects ?? {}, this.settings.options()];
+    const chosen = this.settings.choices().effects ?? {},
+      active = this.settings.options();
     const graphics = graphicsOf(quality, active);
     return SECTIONS.map(({ label, options }) => ({
       label,

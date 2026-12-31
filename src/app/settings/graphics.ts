@@ -182,7 +182,8 @@ export function graphicsOf(quality: Quality, effects: Effects = {}): Graphics {
   const economy = quality === 'minimal';
   const on = (option: 'textures' | 'fog' | 'rays' | 'flares' | 'lens' | 'grain' | 'clearcoat') =>
     !economy && options[option] === 'on';
-  const [bloom, reflections] = [BLOOM[options.bloom], REFLECTIONS[options.reflections]];
+  const bloom = BLOOM[options.bloom],
+    reflections = REFLECTIONS[options.reflections];
   const [rays, lens, grain] = [on('rays'), on('lens'), on('grain')];
   const hdr = !economy && !!(bloom || reflections || rays || lens || grain);
   const samples = SMOOTHING[options.smoothing];

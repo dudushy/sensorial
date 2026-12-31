@@ -8,7 +8,7 @@ import {
   Vector2,
   Vector4,
 } from '../engine';
-import { LightPlan, lampAt } from '../show/direction';
+import { LampPlace, LightPlan, lampAt } from '../show/direction';
 import { FLATTEN } from './floor';
 
 /** Até onde vão o halo e a borda, em vezes a meia largura do facho. */
@@ -65,8 +65,10 @@ export class FlatLights {
     this.last = seconds;
     const glide = jump ? 1 : 1 - Math.exp(-elapsed / GLIDE_SECONDS);
     const { share, plan, beat, accent } = cue;
-    this.beams.forEach((beam, index) => {
-      const place = lampAt(plan, beat, index, this.beams.length);
+    const place = this.place;
+    for (let index = 0; index < this.beams.length; index++) {
+      const beam = this.beams[index];
+      lampAt(plan, beat, index, this.beams.length, place);
       beam.x += (place.x - beam.x) * glide;
       beam.from += (place.from - beam.from) * glide;
       beam.power += (place.power * share - beam.power) * glide;
@@ -78,8 +80,10 @@ export class FlatLights {
       uEnds.value.set((beam.from - 0.5) * width, height * 0.52, (beam.x - 0.5) * width, bottom);
       uReach.value.set(Math.min(width, height) * 0.27, Math.min(width, height) * 0.27 * FLATTEN);
       uColor.value.copy(beam.color).multiplyScalar(beam.power * (0.2 * (1 + ACCENT * accent)));
-    });
+    }
   }
+
+  private readonly place: LampPlace = { x: 0, from: 0, power: 0 };
 
   dispose(): void {
     for (const { mesh } of this.beams) {

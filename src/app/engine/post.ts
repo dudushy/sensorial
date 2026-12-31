@@ -122,10 +122,8 @@ export class Bloom {
   /** Tamanho da cena, em pixels: o brilho começa na metade. */
   setSize(width: number, height: number): void {
     for (let level = 0; level < LEVELS; level++) {
-      const [wide, tall] = [
-        Math.max(1, Math.round(width / 2 ** (level + 1))),
-        Math.max(1, Math.round(height / 2 ** (level + 1))),
-      ];
+      const wide = Math.max(1, Math.round(width / 2 ** (level + 1))),
+        tall = Math.max(1, Math.round(height / 2 ** (level + 1)));
       this.down[level].setSize(wide, tall);
       if (level < LEVELS - 1) this.up[level].setSize(wide, tall);
     }

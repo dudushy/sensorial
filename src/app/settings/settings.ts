@@ -143,7 +143,8 @@ export class Settings {
 
   constructor() {
     effect(() => {
-      const [mode, saved] = [this.mode(), this.saved()];
+      const mode = this.mode(),
+        saved = this.saved();
       try {
         localStorage.setItem(MODE_KEY, mode);
         for (const key of MODES) {

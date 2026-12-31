@@ -11,9 +11,10 @@ import { Preset, Quality, Rendering, renderingOf } from '../settings/graphics';
 import { Direction, directionOf } from '../show/direction';
 import { Random } from '../show/random';
 import { accentAt } from '../show/pulse';
+import type { Act } from '../show/score';
 import { ShowClock, Timeline } from '../show/timeline';
 import { Ambience } from './ambience';
-import { Cartoon } from './cartoon';
+import { Acting, Cartoon } from './cartoon';
 import { Choreographer, Performer } from './choreographer';
 import { Expression } from './faces';
 import { clearAccessories } from './accessories';
@@ -29,15 +30,17 @@ import {
   trimSpecies,
 } from './character-model';
 import { FlatLights } from './flat-lights';
-import { StageFloor } from './floor';
+import { Footing, StageFloor } from './floor';
+import { MAX_ACTORS } from './formations';
 import { setDetail } from './geometry';
 import { setOcclusion } from './occlusion';
 import { Look } from './looks';
+import { FrameProbe, ProbeReport } from './probe';
 import { Pace } from './pace';
 import { Pipeline } from './pipeline';
 import { clearSurfaces, loadSurfaces, surfaceUniforms } from './surfaces';
 import { floorAt } from './stage';
-import { StageLights } from './stage-lights';
+import { LightCue, StageLights } from './stage-lights';
 
 const FIELD_OF_VIEW = 24;
 
@@ -74,6 +77,11 @@ const REFOCUS_SECONDS = 2.2;
 const LONGEST_FRAME_SECONDS = 0.25;
 
 const EXPOSURE = 0.95;
+
+const NO_ARMS = [
+  { raise: 0, reach: 0, bend: 0, curl: 0 },
+  { raise: 0, reach: 0, bend: 0, curl: 0 },
+] as unknown as Acting['arms'];
 
 const BLINK_EVERY_SECONDS = 5;
 const BLINK_SECONDS = 0.35;
@@ -127,6 +135,29 @@ export class SceneRenderer {
   private width: number;
   private height: number;
   private frame = 0;
+  /** Número do quadro: quem não foi visto nele saiu de cena. */
+  private turn = 0;
+  /** Objetos reaproveitados a cada quadro, para o desenho não criar memória. */
+  private readonly footings: Footing[] = Array.from({ length: MAX_ACTORS }, () => ({
+    x: 0,
+    y: 0,
+    size: 1,
+    lift: 0,
+  }));
+  private readonly feet: Footing[] = [];
+  private readonly floorLight = { glow: 0, pools: 0 };
+  private readonly musicCue = { beat: 0, accent: 0, part: 0 };
+  private readonly lightCue: LightCue = { share: 0, plan: 'drift', beat: 0, accent: 0 };
+  private readonly stance: Acting = {
+    floor: 0,
+    ground: 0,
+    beat: 0,
+    trick: 0,
+    arms: NO_ARMS,
+    expression: 'open',
+  };
+  private directed?: Act;
+  private probe?: FrameProbe;
   private readonly key = new DirectionalLight('#fff4e0');
   private readonly rim = new DirectionalLight('#9db8ff');
   private readonly sky = new HemisphereLight('#ffffff', '#6a5a80');
@@ -225,6 +256,14 @@ export class SceneRenderer {
   get reading(): { frames: number; width: number; height: number } {
     const { width, height } = this.canvas;
     return { frames: this.drawn, width, height };
+  }
+
+  /** Mede o show por alguns segundos, do jeito que ele está. */
+  measure(seconds: number, onDone: (report: ProbeReport) => void): void {
+    this.probe = new FrameProbe(this.renderer.getContext(), seconds, (report) => {
+      this.probe = undefined;
+      onDone(report);
+    });
   }
 
   private fail(reason: string): void {
@@ -435,7 +474,10 @@ export class SceneRenderer {
       this.configure(this.tuner.current());
     }
     try {
+      this.renderer.info.calls = this.renderer.info.triangles = 0;
+      this.probe?.begin(now);
       this.draw();
+      this.probe?.end(this.renderer.info.calls, this.renderer.info.triangles);
     } catch (error) {
       // Sem isto, o show pararia em uma tela preta sem explicação.
       this.fail(error instanceof Error ? error.message : String(error));
@@ -443,17 +485,42 @@ export class SceneRenderer {
     }
     // Monta aos poucos quem vai entrar, para nenhuma estreia travar o show, e depois refaz
     // quem está em cena com o detalhe de antes.
-    const { waiting } = this.choreographer;
-    const cast = [...waiting, ...[...this.models.keys()].map((look) => look.species)];
-    this.pending = waiting.filter((species) => !isBuilt(species));
-    const stale = cast.filter((species) => !isReady(species));
-    const [next] = this.pending.length ? this.pending : stale;
-    if (next === undefined) trimSpecies(new Set(cast));
-    else if (this.pending.length || this.drawn % REFRESH_EVERY_FRAMES === 0) {
-      if (prepareSpecies(next)) this.recast(next);
-    }
+    this.prepareCast();
     this.frame = requestAnimationFrame(this.tick);
   };
+
+  private readonly cast: number[] = [];
+  private readonly castSet = new Set<number>();
+
+  private prepareCast(): void {
+    const { cast, pending } = this;
+    cast.length = 0;
+    pending.length = 0;
+    this.choreographer.collectWaiting(cast);
+    for (let index = 0; index < cast.length; index++) {
+      if (!isBuilt(cast[index])) pending.push(cast[index]);
+    }
+    for (const look of this.models.keys()) cast.push(look.species);
+    let next = pending.length ? pending[0] : undefined;
+    for (let index = 0; next === undefined && index < cast.length; index++) {
+      if (!isReady(cast[index])) next = cast[index];
+    }
+    if (next !== undefined) {
+      if (pending.length || this.drawn % REFRESH_EVERY_FRAMES === 0) {
+        if (prepareSpecies(next)) this.recast(next);
+      }
+      return;
+    }
+    // O elenco só muda de vez em quando: a limpeza só roda quando ele muda.
+    let changed = cast.length !== this.castSet.size;
+    for (let index = 0; !changed && index < cast.length; index++) {
+      changed = !this.castSet.has(cast[index]);
+    }
+    if (!changed) return;
+    this.castSet.clear();
+    for (let index = 0; index < cast.length; index++) this.castSet.add(cast[index]);
+    trimSpecies(this.castSet);
+  }
 
   /** Luz de estúdio: principal quente, contraluz fria e reflexos suaves do ambiente. */
   private addLights(): void {
@@ -595,12 +662,11 @@ export class SceneRenderer {
     // Aparecem aos poucos, sem troca visível.
     if (uSurfaces.value) uSurfaceFade.value = Math.min(1, uSurfaceFade.value + 0.01);
     const calm = this.reducedMotion.matches;
-    const cue = {
-      share: stage.rehearsing ? 1 : this.backdrop.lights,
-      plan: this.direction.plan,
-      beat: calm ? 0 : beat,
-      accent: calm ? 0 : this.accentAt(beat),
-    };
+    const cue = this.lightCue;
+    cue.share = stage.rehearsing ? 1 : this.backdrop.lights;
+    cue.plan = this.direction.plan;
+    cue.beat = calm ? 0 : beat;
+    cue.accent = calm ? 0 : this.accentAt(beat);
     stage.update(seconds, this.width, this.height, calm, cue);
     const bottom = stage.floorHeight * this.ground - this.height * 0.54 * (1 - this.ground);
     this.flatLights?.update(seconds, this.width, this.height, bottom, cue);
@@ -617,24 +683,36 @@ export class SceneRenderer {
     const beat = this.timeline.beatAt(seconds);
     this.updateBackdrop(seconds, beat);
 
-    const gone = new Set(this.models.keys());
     this.ground = this.choreographer.groundAt(beat);
     // Quem está mais perto da beira do palco passa na frente.
-    const performers = this.choreographer.stageAt(beat).sort((a, b) => b.depth - a.depth);
-    performers.forEach((performer, order) => {
-      gone.delete(performer.look);
-      this.place(performer, order, seconds, beat);
-    });
-    for (const look of gone) {
-      const model = this.models.get(look);
-      if (model) this.dismiss(look, model);
+    const performers = this.choreographer.stageAt(beat);
+    // Ordena no lugar: são poucos, e a ordenação pronta copia a lista.
+    for (let index = 1; index < performers.length; index++) {
+      const performer = performers[index];
+      let at = index;
+      for (; at > 0 && performers[at - 1].depth < performer.depth; at--) {
+        performers[at] = performers[at - 1];
+      }
+      performers[at] = performer;
     }
+    const turn = ++this.turn;
+    for (let order = 0; order < performers.length; order++) {
+      this.place(performers[order], order, seconds, beat).seenAt = turn;
+    }
+    // Só procura quem saiu quando alguém saiu.
+    if (this.models.size > performers.length) this.dismissGone(turn);
     this.stage.ground = this.ground;
     this.updateLights(seconds, beat);
     this.updateFloor(seconds, beat, performers);
     this.cartoon?.draw();
     this.pipeline.render(seconds);
     this.drawn++;
+  }
+
+  private dismissGone(turn: number): void {
+    for (const [look, model] of [...this.models]) {
+      if (model.seenAt !== turn) this.dismiss(look, model);
+    }
   }
 
   /** O tempo forte que se ouve, de 0 a 1: é o do bumbo e da caixa desta música. */
@@ -646,17 +724,22 @@ export class SceneRenderer {
   private updateFloor(seconds: number, beat: number, performers: Performer[]): void {
     const { width, height, floor, stage } = this;
     const accent = this.accentAt(beat);
-    const feet = performers.map(({ x, y, size, pose }) => ({
-      x: x + pose.dx - width / 2,
-      y: height / 2 - (y + size / 2),
-      size,
-      lift: Math.max(0, -pose.dy),
-    }));
+    const { feet, floorLight } = this;
+    feet.length = Math.min(performers.length, this.footings.length);
+    for (let index = 0; index < feet.length; index++) {
+      const { x, y, size, pose } = performers[index];
+      const foot = (feet[index] = this.footings[index]);
+      foot.x = x + pose.dx - width / 2;
+      foot.y = height / 2 - (y + size / 2);
+      foot.size = size;
+      foot.lift = Math.max(0, -pose.dy);
+    }
     const { glow, pools } = this.backdrop;
     // Com os holofotes desligados nos ajustes, só a luz do próprio piso mostra onde se dança.
     const least = this.graphics.spotlights ? 0 : 0.35;
-    const light = stage.rehearsing ? { glow: 1, pools: 1 } : { glow: Math.max(least, glow), pools };
-    floor.update(seconds, this.ground, accent, stage.pools, feet, light);
+    floorLight.glow = stage.rehearsing ? 1 : Math.max(least, glow);
+    floorLight.pools = stage.rehearsing ? 1 : pools;
+    floor.update(seconds, this.ground, accent, stage.pools, feet, floorLight);
   }
 
   /** Um foco de cada vez: na dança, o fundo se esvazia; na parte calma, os objetos passeiam. */
@@ -664,7 +747,11 @@ export class SceneRenderer {
     const { backdrop, ambience, stage } = this;
     const act = this.timeline.actAt(beat);
     const { level: target } = act;
-    this.direction = directionOf(this.timeline.sceneAt(beat), act);
+    // A direção só muda quando a parte da música muda.
+    if (act !== this.directed) {
+      this.directed = act;
+      this.direction = directionOf(this.timeline.sceneAt(beat), act);
+    }
     const elapsed = Math.min(LONGEST_FRAME_SECONDS, Math.max(0, seconds - backdrop.at));
     backdrop.at = seconds;
     if (Number.isNaN(backdrop.level)) {
@@ -677,17 +764,28 @@ export class SceneRenderer {
     backdrop.glow += (this.direction.floor.glow - backdrop.glow) * refocus;
     backdrop.pools += (this.direction.floor.pools - backdrop.pools) * refocus;
     backdrop.level += (target - backdrop.level) * (1 - Math.exp(-elapsed / BACKDROP.seconds));
-    const between = ([low, high]: readonly [number, number]) => low + (high - low) * backdrop.level;
-    backdrop.seconds += elapsed * between(BACKDROP.pace);
+    const [slow, fast] = BACKDROP.pace;
+    backdrop.seconds += elapsed * (slow + (fast - slow) * backdrop.level);
     ambience.flow = stage.rehearsing ? 1 : backdrop.objects;
-    ambience.update(backdrop.seconds, this.width, this.height, this.reducedMotion.matches, {
-      beat,
-      accent: this.accentAt(beat),
-      part: act.startBeat,
-    });
+    const { musicCue } = this;
+    musicCue.beat = beat;
+    musicCue.accent = this.accentAt(beat);
+    musicCue.part = act.startBeat;
+    ambience.update(
+      backdrop.seconds,
+      this.width,
+      this.height,
+      this.reducedMotion.matches,
+      musicCue,
+    );
   }
 
-  private place(performer: Performer, order: number, seconds: number, beat: number): void {
+  private place(
+    performer: Performer,
+    order: number,
+    seconds: number,
+    beat: number,
+  ): CharacterModel {
     const { look, pose, size } = performer;
     let model = this.models.get(look);
     if (!model) {
@@ -705,18 +803,18 @@ export class SceneRenderer {
     const { root, pivot } = model;
     root.renderOrder = order;
     // Balanço leve o tempo todo, para o volume aparecer mesmo com o personagem parado.
-    const rotation = {
-      x: 0.09 * Math.sin(time * 0.6),
-      y: performer.yaw + 0.24 * Math.sin(time * 0.45) * (1 - 0.6 * this.ground),
-      z: 0,
-    };
+    let turnX = 0.09 * Math.sin(time * 0.6);
+    let turnY = performer.yaw + 0.24 * Math.sin(time * 0.45) * (1 - 0.6 * this.ground);
+    let turnZ = 0;
     if (!calm) {
-      rotation.x += pose.tiltX;
-      rotation.y += pose.tiltY;
-      rotation.z -= pose.angle;
-      rotation[performer.axis] += performer.axis === 'z' ? -pose.turn : pose.turn;
+      turnX += pose.tiltX;
+      turnY += pose.tiltY;
+      turnZ -= pose.angle;
+      if (performer.axis === 'x') turnX += pose.turn;
+      else if (performer.axis === 'y') turnY += pose.turn;
+      else turnZ -= pose.turn;
     }
-    pivot.rotation.set(rotation.x, rotation.y, rotation.z);
+    pivot.rotation.set(turnX, turnY, turnZ);
     model.perform(beat, calm);
     root.position.set(
       performer.x + pose.dx * reach - this.width / 2,
@@ -724,25 +822,24 @@ export class SceneRenderer {
       0,
     );
     // Metal não amassa; gelatina amassa mais que a coreografia pede.
-    const squash = (scale: number) => 1 + (scale - 1) * model.squash;
-    this.squash.set(squash(pose.scaleX), squash(pose.scaleY));
+    const give = model.squash;
+    this.squash.set(1 + (pose.scaleX - 1) * give, 1 + (pose.scaleY - 1) * give);
     const expression = this.expressionOf(performer, time);
     if (this.cartoon) {
-      const { arms } = performer;
-      const floor = this.height / 2 - (performer.y + size / 2);
-      this.cartoon.place(model, order, unit, this.squash, {
-        floor,
-        ground: this.ground,
-        beat: calm ? 0 : beat,
-        trick: model.performed,
-        arms,
-        expression,
-      });
-      return;
+      const { stance } = this;
+      stance.floor = this.height / 2 - (performer.y + size / 2);
+      stance.ground = this.ground;
+      stance.beat = calm ? 0 : beat;
+      stance.trick = model.performed;
+      stance.arms = performer.arms;
+      stance.expression = expression;
+      this.cartoon.place(model, order, unit, this.squash, stance);
+      return model;
     }
     root.scale.set(this.squash.x, this.squash.y, this.squash.x).multiplyScalar(unit);
     model.move(seconds, beat, this.choreographer.movement, unit, calm, performer.arms);
     model.express(expression);
+    return model;
   }
 
   private expressionOf(performer: Performer, time: number): Expression {

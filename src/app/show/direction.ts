@@ -101,26 +101,52 @@ export function lampAt(
   beat: number,
   index: number,
   count: number,
-): { x: number; from: number; power: number } {
+  /** Onde escrever a resposta: quem chama a cada quadro passa sempre o mesmo. */
+  out: LampPlace = { x: 0, from: 0, power: 0 },
+): LampPlace {
   const side = count > 1 ? (index / (count - 1)) * 2 - 1 : 0;
-  const wave = (beats: number, shift = 0) => Math.cos((beat / beats + shift) * Math.PI * 2);
-  const from = 0.5 + side * 0.42;
+  out.from = 0.5 + side * 0.42;
   switch (plan) {
     case 'sweep':
-      return { x: 0.5 + 0.3 * wave(16, side * 0.14), from, power: 0.85 };
+      out.x = 0.5 + 0.3 * wave(beat, 16, side * 0.14);
+      out.power = 0.85;
+      break;
     case 'cross':
-      return { x: 0.5 + (side || 0.4) * 0.34 * wave(16), from, power: 0.85 };
+      out.x = 0.5 + (side || 0.4) * 0.34 * wave(beat, 16, 0);
+      out.power = 0.85;
+      break;
     case 'chase': {
-      const turn = 0.5 + 0.5 * wave(8, -index / count);
-      return { x: 0.5 + side * 0.32, from, power: 0.2 + 0.8 * turn * turn };
+      const turn = 0.5 + 0.5 * wave(beat, 8, -index / count);
+      out.x = 0.5 + side * 0.32;
+      out.power = 0.2 + 0.8 * turn * turn;
+      break;
     }
     case 'breathe':
-      return { x: 0.5 + side * 0.28, from, power: 0.65 - 0.3 * wave(8) };
+      out.x = 0.5 + side * 0.28;
+      out.power = 0.65 - 0.3 * wave(beat, 8, 0);
+      break;
     case 'solo':
-      return index
-        ? { x: 0.5 + (side || 0.8) * 0.36, from, power: 0.22 }
-        : { x: 0.5 + 0.06 * wave(32), from: 0.5, power: 1 };
+      if (index) {
+        out.x = 0.5 + (side || 0.8) * 0.36;
+        out.power = 0.22;
+      } else {
+        out.x = 0.5 + 0.06 * wave(beat, 32, 0);
+        out.from = 0.5;
+        out.power = 1;
+      }
+      break;
     default:
-      return { x: 0.5, from, power: index ? 0 : 0.7 };
+      out.x = 0.5;
+      out.power = index ? 0 : 0.7;
   }
+  return out;
 }
+
+export interface LampPlace {
+  x: number;
+  from: number;
+  power: number;
+}
+
+const wave = (beat: number, beats: number, shift: number) =>
+  Math.cos((beat / beats + shift) * Math.PI * 2);
