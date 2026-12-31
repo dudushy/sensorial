@@ -1,5 +1,5 @@
 import type { Skin } from './skin';
-import { BufferGeometry, Shape } from 'three';
+import { BufferGeometry, Shape } from '../engine';
 import { Character, around, curved, mirrored } from './character';
 import {
   Point,

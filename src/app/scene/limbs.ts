@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Vector3 } from '../engine';
 import type { Point } from './geometry';
 
 interface LimbMotion {

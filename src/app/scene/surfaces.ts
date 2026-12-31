@@ -1,4 +1,4 @@
-import type { Texture, WebGLRenderer } from 'three';
+import type { Texture, Renderer } from '../engine';
 
 /** Materiais com mapa de textura próprio, na ordem das camadas do mapa. */
 export const SURFACES = [
@@ -152,7 +152,7 @@ let request = 0;
  * Desenha os mapas na placa de vídeo. O código só é baixado quando um nível que usa mapas
  * é ligado: os outros níveis não gastam rede nem memória com isto.
  */
-export async function loadSurfaces(renderer: WebGLRenderer): Promise<void> {
+export async function loadSurfaces(renderer: Renderer): Promise<void> {
   const current = ++request;
   if (release) return;
   const { drawSurfaces } = await import('./surface-maps');

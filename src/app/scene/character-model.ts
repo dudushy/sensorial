@@ -15,7 +15,7 @@ import {
   Texture,
   Vector3,
   ZeroFactor,
-} from 'three';
+} from '../engine';
 import { Slot, accessoryGeometry, accessorySkin } from './accessories';
 import { sliceDepth } from './depth';
 import { EXPRESSIONS, Expression, FACE_REACH, createFaceTexture } from './faces';
@@ -446,7 +446,6 @@ export class CharacterModel {
         'gl_FragColor = sRGBTransferOETF(gl_FragColor);',
       );
     };
-    faceMaterial.customProgramCacheKey = () => (graphics.economy ? 'face-flat' : 'face');
     for (const face of parts.faces) this.add(face, faceMaterial, 2).castShadow = false;
 
     for (const slot of Object.keys(look.outfit) as Slot[]) {

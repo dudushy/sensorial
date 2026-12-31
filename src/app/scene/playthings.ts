@@ -1,5 +1,5 @@
 import type { Skin } from './skin';
-import { BufferGeometry, Vector3 } from 'three';
+import { BufferGeometry, Vector3 } from '../engine';
 import { starShape } from './accessories';
 import { Character, around, polygon, shaded } from './character';
 import {

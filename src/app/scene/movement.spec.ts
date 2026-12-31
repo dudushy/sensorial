@@ -1,4 +1,4 @@
-import { BufferGeometry, Vector3 } from 'three';
+import { BufferGeometry, Vector3 } from '../engine';
 import { Random } from '../show/random';
 import { Timeline } from '../show/timeline';
 import { Choreographer } from './choreographer';

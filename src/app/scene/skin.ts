@@ -1,4 +1,4 @@
-import { Color, Material, MeshPhysicalMaterial, MeshStandardMaterial } from 'three';
+import { Color, Material, MeshPhysicalMaterial, MeshStandardMaterial } from '../engine';
 import type { Graphics } from '../settings/graphics';
 import { economyMaterial } from './economy';
 import { Markings, blushColor } from './markings';
@@ -363,6 +363,5 @@ export function skinMaterial(
         }`,
       );
   };
-  material.customProgramCacheKey = () => (cinematic ? 'skin-cinematic' : 'skin');
   return material;
 }

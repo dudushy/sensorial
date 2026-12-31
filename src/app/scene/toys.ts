@@ -1,4 +1,4 @@
-import { BufferGeometry, Color, Path, PlaneGeometry, Shape, Vector2, Vector3 } from 'three';
+import { BufferGeometry, Color, Path, PlaneGeometry, Shape, Vector2, Vector3 } from '../engine';
 import { heartShape, starShape } from './accessories';
 import { mirrored, polygon } from './character';
 import {

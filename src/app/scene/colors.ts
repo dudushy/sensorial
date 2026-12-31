@@ -1,4 +1,4 @@
-import { BufferGeometry, Color, SRGBColorSpace } from 'three';
+import { BufferGeometry, Color, SRGBColorSpace } from '../engine';
 import type { Random } from '../show/random';
 
 const BINS = 36;

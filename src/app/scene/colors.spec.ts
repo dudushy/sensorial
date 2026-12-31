@@ -1,4 +1,4 @@
-import { InstancedMesh, Color } from 'three';
+import { InstancedMesh, Color } from '../engine';
 import { Random } from '../show/random';
 import { Timeline } from '../show/timeline';
 import { Ambience } from './ambience';

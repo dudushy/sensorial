@@ -1,11 +1,10 @@
 import {
+  ArrayRenderTarget,
   LinearMipmapLinearFilter,
+  Renderer,
   RepeatWrapping,
-  ShaderMaterial,
-  WebGLArrayRenderTarget,
-  WebGLRenderer,
-} from 'three';
-import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+  screenMaterial,
+} from '../engine';
 import { SURFACES } from './surfaces';
 
 const SIDE = 1024;
@@ -260,26 +259,18 @@ const nextFrame = () =>
 
 /** Uma camada por quadro, para o show não engasgar. Devolve nada se alguém desistiu no meio. */
 export async function drawSurfaces(
-  renderer: WebGLRenderer,
+  renderer: Renderer,
   wanted: () => boolean,
-): Promise<WebGLArrayRenderTarget | undefined> {
-  const target = new WebGLArrayRenderTarget(SIDE, SIDE, SURFACES.length, {
+): Promise<ArrayRenderTarget | undefined> {
+  const target = new ArrayRenderTarget(SIDE, SIDE, SURFACES.length, {
     depthBuffer: false,
     generateMipmaps: false,
     minFilter: LinearMipmapLinearFilter,
     wrapS: RepeatWrapping,
     wrapT: RepeatWrapping,
-    anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()),
+    anisotropy: Math.min(8, renderer.maxAnisotropy),
   });
-  const material = new ShaderMaterial({
-    uniforms: { uKind: { value: 0 } },
-    vertexShader:
-      'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-    fragmentShader: FRAGMENT,
-    depthTest: false,
-    depthWrite: false,
-  });
-  const quad = new FullScreenQuad(material);
+  const material = screenMaterial({ uKind: { value: 0 } }, FRAGMENT);
   let complete = true;
   for (let layer = 0; layer < SURFACES.length; layer++) {
     await nextFrame();
@@ -288,10 +279,9 @@ export async function drawSurfaces(
     // As versões reduzidas são feitas uma vez só, com todas as camadas prontas.
     target.texture.generateMipmaps = layer === SURFACES.length - 1;
     renderer.setRenderTarget(target, layer);
-    quad.render(renderer);
+    renderer.drawQuad(material);
     renderer.setRenderTarget(null);
   }
-  quad.dispose();
   material.dispose();
   if (complete) return target;
   target.dispose();

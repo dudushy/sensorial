@@ -1,5 +1,5 @@
 import type { Skin } from './skin';
-import { Vector3 } from 'three';
+import { Vector3 } from '../engine';
 import { heartShape } from './accessories';
 import { Character, around, mirrored, shaded, sprinkles } from './character';
 import {

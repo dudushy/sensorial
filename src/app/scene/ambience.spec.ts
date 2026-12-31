@@ -1,4 +1,4 @@
-import { InstancedMesh, Matrix4, Vector3 } from 'three';
+import { InstancedMesh, Matrix4, Vector3 } from '../engine';
 import { Random } from '../show/random';
 import { Ambience } from './ambience';
 import { TOY_KINDS, TOYS } from './toys';

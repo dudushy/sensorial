@@ -6,7 +6,7 @@ import {
   SRGBColorSpace,
   Shape,
   TorusGeometry,
-} from 'three';
+} from '../engine';
 import { Random } from '../show/random';
 import {
   Paint,

@@ -1,4 +1,4 @@
-import { IUniform, ShaderMaterial } from 'three';
+import { IUniform, ShaderMaterial } from '../engine';
 import { MOTION_SHADER } from './motion';
 import { SKIN_NOISE } from './noise';
 

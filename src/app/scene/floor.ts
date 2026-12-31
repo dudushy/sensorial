@@ -10,7 +10,7 @@ import {
   Vector2,
   Vector3,
   Vector4,
-} from 'three';
+} from '../engine';
 import type { FloorLight } from '../show/direction';
 import { sliceDepth } from './depth';
 import { MAX_ACTORS } from './formations';

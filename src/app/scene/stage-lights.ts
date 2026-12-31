@@ -9,12 +9,11 @@ import {
   PerspectiveCamera,
   PlaneGeometry,
   Scene,
-  ShaderChunk,
   ShaderMaterial,
   SpotLight,
   Texture,
   Vector2,
-} from 'three';
+} from '../engine';
 import { LightPlan, lampAt } from '../show/direction';
 import { Random } from '../show/random';
 import { contrastingHue } from './colors';
@@ -340,7 +339,7 @@ export class StageLights {
 
   /** Posiciona a câmera que vê o palco pelo outro lado do espelho da parede. */
   mirror(camera: PerspectiveCamera, mirrored: PerspectiveCamera): void {
-    mirrored.copy(camera, false);
+    mirrored.copy(camera);
     mirrored.position.z = 2 * this.wall.position.z - camera.position.z;
     mirrored.rotation.set(0, Math.PI, 0);
     mirrored.updateMatrixWorld();
@@ -457,14 +456,6 @@ export class StageLights {
           uniform vec2 uScreen;`,
         )
         .replace(
-          '#include <lights_fragment_begin>',
-          ShaderChunk.lights_fragment_begin
-            .replaceAll('NUM_DIR_LIGHTS', '0')
-            .replaceAll('NUM_HEMI_LIGHTS', '0'),
-        )
-        .replace('#include <lights_fragment_maps>', '')
-        .replace('#include <envmap_fragment>', '')
-        .replace(
           '#include <opaque_fragment>',
           `if (uReflectivity > 0.0) {
             vec2 at = gl_FragCoord.xy / uScreen;
@@ -484,7 +475,6 @@ export class StageLights {
           #include <opaque_fragment>`,
         );
     };
-    material.customProgramCacheKey = () => 'wall';
     return material;
   }
 }

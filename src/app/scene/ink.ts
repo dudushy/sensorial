@@ -12,9 +12,9 @@ import {
   Scene,
   ShaderMaterial,
   Texture,
-  WebGLRenderTarget,
-  WebGLRenderer,
-} from 'three';
+  RenderTarget,
+  Renderer,
+} from '../engine';
 
 /** Grossuras em fração do lado do desenho: contorno, linhas de dentro e fio claro por fora. */
 const OUTLINE = 0.015;
@@ -22,10 +22,10 @@ const INNER_LINE = 0.005;
 /** Sem ele, o contorno preto sumiria no fundo preto. */
 const RIM = 0.0078;
 
-const createTarget = (size: number, draft: boolean, mipmaps = false): WebGLRenderTarget => {
+const createTarget = (size: number, draft: boolean, mipmaps = false): RenderTarget => {
   // O rascunho sai com a borda lisa: ele é feito poucas vezes, então o capricho custa pouco.
   const options = { depthBuffer: draft, samples: draft ? 4 : 0, generateMipmaps: mipmaps };
-  const target = new WebGLRenderTarget(size, size, options);
+  const target = new RenderTarget(size, size, options);
   target.texture.minFilter = mipmaps ? LinearMipmapLinearFilter : LinearFilter;
   return target;
 };
@@ -36,14 +36,14 @@ const createTarget = (size: number, draft: boolean, mipmaps = false): WebGLRende
  */
 export class Ink {
   /** Folha de rascunho de cada tamanho: o contorno é passado a limpo a partir dela. */
-  private readonly drafts = new Map<number, WebGLRenderTarget>();
+  private readonly drafts = new Map<number, RenderTarget>();
   private readonly camera = new OrthographicCamera();
   private readonly desk = new Scene();
   private readonly page: Mesh<PlaneGeometry, ShaderMaterial>;
   private readonly clear = new Color();
 
   constructor(
-    private readonly renderer: WebGLRenderer,
+    private readonly renderer: Renderer,
     /** Grossura do contorno; 1 é a normal. */
     thickness = 1,
   ) {
@@ -66,7 +66,7 @@ export class Ink {
       mipmaps = false,
       sheet = createTarget(size, false, mipmaps),
     } = {},
-  ): WebGLRenderTarget {
+  ): RenderTarget {
     const { renderer, camera, page } = this;
     Object.assign(camera, { left: -reach, right: reach, top: reach, bottom: -reach });
     Object.assign(camera, { near: 0, far: reach * 2 });

@@ -20,7 +20,7 @@ Tudo é sorteado e desenhado na hora; não há vídeo, imagem nem arquivo de áu
 - **Danças de palco** (`stage.ts`, `steps.ts` e `gestures.ts`): às vezes o grupo desce para um chão (`floor.ts`) e dança com o pé nele; nas outras, flutua e dá cambalhotas. O sorteio pesa o estilo e a parte da música (a explosão pede voo) e o que veio antes: depois de duas danças no chão a próxima é no ar, e um tempo longo no ar puxa o grupo de volta. A luz do chão também muda a cada parte (`direction.ts`): aceso, à meia-luz, só com as manchas dos holofotes ou quase escuro. No chão, os grupos são casal, baile, tango, fila de coristas, corpo de balé, quadrilha, conga e solos em que cada um tem a sua vez antes de todos juntos.
 - **Número de cada um** (`tricks.ts`): o caranguejo anda de lado, o baiacu incha, a banana se descasca, os anéis do brinquedo saem do lugar, o polvo e a lula nadam com os tentáculos.
 - **Braços** (`arms.ts`): só os bichos que têm patas da frente, e curtas. Peixe tem nadadeira, ave tem asa, polvo tem tentáculo, e objeto não tem braço.
-- **Personagens** (`cast.ts`, `faces.ts` e `looks.ts`): 176 modelos 3D feitos em código e desenhados com WebGL ([three.js](https://threejs.org)), em sete categorias: `fruits.ts`, `vegetables.ts`, `sweets.ts`, `foods.ts`, `instruments.ts`, `playthings.ts` e `animals.ts`. Vários têm versões inteira, cortada ao meio, descascada ou em fatia. Cor e rosto são sorteados, e chapéu, óculos, enfeite e gravata (`accessories.ts`) também, cada um à parte: o mesmo personagem aparece com ou sem cada um deles. Quem sai da tela volta como outro. Cada cena mistura todas as categorias ou fica em duas ou três.
+- **Personagens** (`cast.ts`, `faces.ts` e `looks.ts`): 176 modelos 3D feitos em código e desenhados com WebGL 2 por um motor próprio (`src/app/engine`), sem biblioteca de terceiros, em sete categorias: `fruits.ts`, `vegetables.ts`, `sweets.ts`, `foods.ts`, `instruments.ts`, `playthings.ts` e `animals.ts`. Vários têm versões inteira, cortada ao meio, descascada ou em fatia. Cor e rosto são sorteados, e chapéu, óculos, enfeite e gravata (`accessories.ts`) também, cada um à parte: o mesmo personagem aparece com ou sem cada um deles. Quem sai da tela volta como outro. Cada cena mistura todas as categorias ou fica em duas ou três.
 - **Rostos** (`faces.ts` e `natures.ts`): cada um tem a cara do que é. Bicho tem focinho, íris e boca na própria malha, com dentes dentro dela; o robô tem uma tela de tubo; os brinquedos e instrumentos, olhos de desenho antigo; as pelúcias, botões; as frutas e os doces, o rosto de anime.
 - **Física** (`motion.ts` e `limbs.ts`): cada material se comporta como é. O pudim treme, o pão amassa, a fruta cortada escorre suco e o robô não cede. Uma simulação de molas mede o tranco do corpo, e o vertex shader move a malha. As partes presas por articulação (asas, rabos, línguas, patas, pinças, cascas, folhas) mexem-se na batida da música e seguem o embalo com atraso, como tecido.
 - **Malhas fechadas** (`geometry.ts` e `solid.ts`): toda peça nasce com tampa e virada para fora. O teste `solid.spec.ts` olha cada personagem, acessório e enfeite de 26 direções, nas malhas leves e nas normais, e falha se aparecer o lado de dentro de algum.
@@ -122,7 +122,7 @@ O código fica em `src/app/video`:
 - **Prioridade da tela** (`Courtesy` em `film.ts`): se o show perder quadros, a gravação descansa mais entre um quadro e outro. O automático também não reduz os gráficos por causa dela. Com a aba escondida, o show pausa e a gravação não descansa.
 - **Final marcado** (`score.ts`): a última música é escrita para acabar junto com o vídeo, tirando ou repetindo partes e ajustando de leve o andamento.
 - **Som** (`soundtrack.ts`): a mesma partitura é tocada em silêncio, mais rápido que o tempo real, antes da imagem.
-- **Arquivo:** o [Mediabunny](https://mediabunny.dev) monta o MP4 direto no disco privado do site, então 10 minutos não enchem a memória. O arquivo é apagado na próxima gravação ou visita.
+- **Arquivo:** um gravador próprio (`mp4.ts`) monta o MP4 direto no disco privado do site, então 10 minutos não enchem a memória. O arquivo é apagado na próxima gravação ou visita.
 
 Precisa de um navegador com WebCodecs e H.264, como Chrome, Edge ou Brave; nos outros e nas TVs, a opção não aparece. Onde o navegador não faz AAC, como no Linux, o som sai em Opus.
 
@@ -130,7 +130,7 @@ Para uma parte se mexer, prenda-a com `rig` no ponto e no eixo da articulação,
 
 ## Desenvolvimento
 
-Node 26, Angular, three.js e [`@shyland-dev/ui`](https://www.npmjs.com/package/@shyland-dev/ui).
+Node 26, Angular e [`@shyland-dev/ui`](https://www.npmjs.com/package/@shyland-dev/ui).
 
 ```bash
 npm install

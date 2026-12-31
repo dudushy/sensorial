@@ -1,19 +1,18 @@
 import {
+  Bloom,
+  Color,
   HalfFloatType,
   LinearMipmapLinearFilter,
   PerspectiveCamera,
+  RenderTarget,
+  Renderer,
   Scene,
+  ShaderMaterial,
   Vector2,
-  WebGLRenderTarget,
-  WebGLRenderer,
-} from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+} from '../engine';
 import { Graphics } from '../settings/graphics';
-import { CinemaPass } from './cinema';
 import { wholeDepth } from './depth';
+import { FilmUniforms, SHAFT_SCALE, filmMaterial, shaftsMaterial } from './film';
 import { StageLights } from './stage-lights';
 
 /** Só o que passa do branco da tela brilha: reflexos, luzinhas e holofotes. */
@@ -31,21 +30,31 @@ export interface PipelineOptions {
   thorough: boolean;
 }
 
-/** Etapas de um quadro: reflexo da parede, cena em HDR, bloom e conversão para a tela. */
+/** Etapas de um quadro: reflexo da parede, cena em HDR, brilho e conversão para a tela. */
 export class Pipeline {
-  private readonly composer?: EffectComposer;
-  private readonly bloom?: UnrealBloomPass;
-  private readonly cinema?: CinemaPass;
-  private readonly output?: OutputPass;
+  /** A cena em HDR; sem ela, o desenho vai direto para a tela. */
+  private readonly stageImage?: RenderTarget;
+  private readonly bloom?: Bloom;
+  private readonly shafts?: { image: RenderTarget; material: ShaderMaterial };
+  private readonly film?: ShaderMaterial;
+  private readonly filmUniforms: FilmUniforms = {
+    tDiffuse: { value: null },
+    tBloom: { value: null },
+    tShafts: { value: null },
+    uBloom: { value: 0 },
+    uSunColor: { value: new Color(0) },
+    uTime: { value: 0 },
+  };
+  private readonly sun = new Vector2();
   /** A parede é fosca o bastante para o reflexo caber em uma imagem pequena. */
   private readonly reflectionScale: number;
-  private readonly reflection?: WebGLRenderTarget;
+  private readonly reflection?: RenderTarget;
   private readonly mirrored = new PerspectiveCamera();
-  private readonly pixels = new Vector2();
+  private readonly pixels = new Vector2(1, 1);
   private frame = 0;
 
   constructor(
-    private readonly renderer: WebGLRenderer,
+    private readonly renderer: Renderer,
     private readonly scene: Scene,
     private readonly camera: PerspectiveCamera,
     private readonly stage: StageLights,
@@ -55,38 +64,34 @@ export class Pipeline {
     private readonly options: PipelineOptions,
   ) {
     this.reflectionScale = graphics.reflections;
-    const { extensions } = renderer;
-    const floatTargets =
-      extensions.has('EXT_color_buffer_float') || extensions.has('EXT_color_buffer_half_float');
-    if (!graphics.hdr || !floatTargets) return;
+    if (!graphics.hdr || !renderer.floatTargets) return;
 
     const dense = options.pixelRatio >= DENSE_SCREEN.ratio;
     const samples = Math.min(graphics.samples, dense ? DENSE_SCREEN.samples : Infinity);
-    const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples });
-    this.composer = new EffectComposer(renderer, target);
+    this.stageImage = new RenderTarget(1, 1, { type: HalfFloatType, samples });
+    this.filmUniforms.tDiffuse.value = this.stageImage.texture;
     const { strength, radius, threshold } = graphics.textures ? CINEMATIC_BLOOM : BLOOM;
     if (graphics.bloom) {
-      const bloom = new UnrealBloomPass(
-        new Vector2(1, 1),
-        strength * graphics.bloom,
-        radius,
-        threshold,
-      );
-      // O brilho é um borrão: metade da resolução não se nota e custa um quarto.
-      const setSize = bloom.setSize.bind(bloom);
-      bloom.setSize = (width, height) => setSize(width / 2, height / 2);
-      this.bloom = bloom;
+      this.bloom = new Bloom(threshold, radius);
+      this.filmUniforms.tBloom.value = this.bloom.texture;
+      this.filmUniforms.uBloom.value = strength * graphics.bloom;
     }
-    this.output = new OutputPass();
-    this.composer.addPass(new RenderPass(scene, camera));
-    if (this.bloom) this.composer.addPass(this.bloom);
-    if (graphics.rays || graphics.lens || graphics.grain) {
-      this.composer.addPass((this.cinema = new CinemaPass(graphics)));
+    if (graphics.rays) {
+      const image = new RenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
+      const material = shaftsMaterial(this.sun);
+      material.uniforms['tDiffuse'].value = this.stageImage.texture;
+      this.shafts = { image, material };
+      this.filmUniforms.tShafts.value = image.texture;
     }
-    this.composer.addPass(this.output);
+    this.film = filmMaterial(this.filmUniforms, {
+      bloom: !!this.bloom,
+      rays: graphics.rays,
+      lens: graphics.lens,
+      grain: graphics.grain,
+    });
 
     if (graphics.reflections) {
-      this.reflection = new WebGLRenderTarget(1, 1, {
+      this.reflection = new RenderTarget(1, 1, {
         type: HalfFloatType,
         generateMipmaps: true,
         minFilter: LinearMipmapLinearFilter,
@@ -96,12 +101,16 @@ export class Pipeline {
   }
 
   /** Chamar depois de mudar o tamanho do `renderer`. */
-  resize(width: number, height: number): void {
+  resize(): void {
     this.frame = 0;
-    const { renderer, composer, reflection, pixels } = this;
+    const { renderer, reflection, pixels } = this;
     renderer.getDrawingBufferSize(pixels);
-    composer?.setPixelRatio(renderer.getPixelRatio());
-    composer?.setSize(width, height);
+    this.stageImage?.setSize(pixels.x, pixels.y);
+    this.bloom?.setSize(pixels.x, pixels.y);
+    this.shafts?.image.setSize(
+      Math.ceil(pixels.x * SHAFT_SCALE),
+      Math.ceil(pixels.y * SHAFT_SCALE),
+    );
     reflection?.setSize(
       Math.ceil(pixels.x * this.reflectionScale),
       Math.ceil(pixels.y * this.reflectionScale),
@@ -109,7 +118,7 @@ export class Pipeline {
   }
 
   render(seconds: number): void {
-    const { renderer, scene, camera, composer, reflection } = this;
+    const { renderer, scene, camera, reflection, stageImage, film, pixels } = this;
     const { thorough } = this.options;
     // Sombras e reflexo se revezam: tudo se move devagar, e metade da frequência não se nota.
     const turn = this.frame++;
@@ -118,29 +127,49 @@ export class Pipeline {
     wholeDepth(renderer);
 
     if (reflection && (thorough || turn === 0 || turn % 2 === 1)) {
-      const hidden = this.unreflected.filter(({ visible }) => visible);
-      for (const part of hidden) part.visible = false;
+      const { unreflected } = this;
+      // Quem já estava escondido continua assim depois.
+      let hidden = 0;
+      for (let index = 0; index < unreflected.length; index++) {
+        if (!unreflected[index].visible) continue;
+        hidden |= 1 << index;
+        unreflected[index].visible = false;
+      }
       this.stage.mirror(camera, this.mirrored);
       renderer.setRenderTarget(reflection);
       renderer.render(scene, this.mirrored);
       renderer.setRenderTarget(null);
-      for (const part of hidden) part.visible = true;
+      for (let index = 0; index < unreflected.length; index++) {
+        if (hidden & (1 << index)) unreflected[index].visible = true;
+      }
     }
-    if (this.cinema) {
-      this.cinema.sun.at.copy(this.stage.sun.at);
-      this.cinema.sun.color.copy(this.stage.sun.color);
-      this.cinema.seconds = seconds;
+    if (!stageImage || !film) {
+      renderer.render(scene, camera);
+      return;
     }
-    if (composer) composer.render();
-    else renderer.render(scene, camera);
+    renderer.setRenderTarget(stageImage);
+    renderer.render(scene, camera);
+    this.bloom?.render(renderer, stageImage.texture, pixels.x, pixels.y);
+    const { color } = this.stage.sun;
+    this.filmUniforms.uSunColor.value.copy(color);
+    this.filmUniforms.uTime.value = seconds;
+    // Tudo apagado: não há raio para calcular, e a cor zero já esconde o último.
+    if (this.shafts && color.r + color.g + color.b > 0.01) {
+      this.sun.copy(this.stage.sun.at);
+      renderer.setRenderTarget(this.shafts.image);
+      renderer.drawQuad(this.shafts.material);
+    }
+    renderer.setRenderTarget(null);
+    renderer.drawQuad(film);
   }
 
   dispose(): void {
     this.stage.reflect(null);
     this.reflection?.dispose();
     this.bloom?.dispose();
-    this.cinema?.dispose();
-    this.output?.dispose();
-    this.composer?.dispose();
+    this.shafts?.image.dispose();
+    this.shafts?.material.dispose();
+    this.film?.dispose();
+    this.stageImage?.dispose();
   }
 }

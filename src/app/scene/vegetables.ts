@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { Vector3 } from '../engine';
 import { Character, STEM, around, calyx, halved, shaded, sideLeaves } from './character';
 import { ball, blob, join, lathe, leaf, mix, spread, step, tube } from './geometry';
 import { pressed } from './limbs';

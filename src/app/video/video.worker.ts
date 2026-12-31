@@ -1,14 +1,4 @@
 /// Grava o vídeo longe da página: outro palco, outra placa de vídeo virtual e outro relógio.
-import {
-  AudioSample,
-  AudioSampleSource,
-  CanvasSource,
-  Mp4OutputFormat,
-  Output,
-  StreamTarget,
-  StreamTargetChunk,
-  getFirstEncodableAudioCodec,
-} from 'mediabunny';
 import { SceneRenderer, Tuner } from '../scene/scene-renderer';
 import { Preset } from '../settings/graphics';
 import { Random } from '../show/random';
@@ -27,6 +17,7 @@ import {
   speedOf,
   timelineOf,
 } from './film';
+import { Mp4Writer } from './mp4';
 
 /** Só existe em workers, e os tipos da página não o conhecem. */
 interface DiskFile {
@@ -59,6 +50,8 @@ const AUDIO_PIECE_SECONDS = 1;
 /** Pacotes de som por segundo, com folga: o espaço do índice é reservado no começo do arquivo. */
 const AUDIO_PACKETS_PER_SECOND = 134;
 const REPORT_MILLISECONDS = 400;
+/** Quadros esperando no codificador, no máximo: acima disso a gravação espera. */
+const QUEUE_FRAMES = 4;
 
 const tell = (news: News) => postMessage(news);
 
@@ -103,80 +96,139 @@ async function record(order: Extract<Order, { type: 'record' }>): Promise<void> 
   await scene.openFilm();
 
   const file = await openFile(order.file);
-  const output = new Output({
-    // O índice fica no começo: o vídeo abre na hora, até pela internet.
-    format: new Mp4OutputFormat({ fastStart: 'reserve' }),
-    target: new StreamTarget(
-      new WritableStream<StreamTargetChunk>({
-        write({ data, position }) {
-          // Não dá para saber antes: o Brave informa sempre 2 GB livres, e aceita mais.
-          let written = 0;
-          try {
-            written = file.write(data, { at: position });
-          } catch (error) {
-            console.error('Falha ao gravar no disco.', error);
-          }
-          if (written < data.byteLength) throw new Error('Falta espaço livre no disco.');
-        },
-      }),
-      { chunked: true },
-    ),
+  const frames = Math.round(plan.seconds * FRAMES_PER_SECOND);
+  const quality = { numberOfChannels: 2, sampleRate: SAMPLE_RATE, bitrate: AUDIO_BITRATE };
+  // AAC toca em tudo; onde o navegador não sabe fazer AAC, Opus.
+  const codec = await audioCodec(quality);
+  // O índice fica no começo: o vídeo abre na hora, até pela internet.
+  const writer = new Mp4Writer(
+    (data, position) => {
+      // Não dá para saber antes: o Brave informa sempre 2 GB livres, e aceita mais.
+      let written = 0;
+      try {
+        written = file.write(data, { at: position });
+      } catch (error) {
+        console.error('Falha ao gravar no disco.', error);
+      }
+      if (written < data.byteLength) throw new Error('Falta espaço livre no disco.');
+    },
+    { width, height, framesPerSecond: FRAMES_PER_SECOND, frames },
+    {
+      codec,
+      channels: 2,
+      sampleRate: SAMPLE_RATE,
+      bitrate: AUDIO_BITRATE,
+      packets: Math.ceil((plan.seconds + 1) * AUDIO_PACKETS_PER_SECOND),
+    },
+  );
+  const fail = (error: unknown) => {
+    failure ||= error instanceof Error ? error.message : String(error);
+  };
+  const video = new VideoEncoder({
+    output: (packet, metadata) => {
+      try {
+        writer.addVideo(packet, metadata?.decoderConfig);
+      } catch (error) {
+        fail(error);
+      }
+    },
+    error: fail,
   });
-  const video = new CanvasSource(canvas, {
-    codec: 'avc',
-    fullCodecString: format.codec,
+  video.configure({
+    codec: format.codec,
+    width,
+    height,
     bitrate: format.bitrate,
     bitrateMode: 'variable',
     latencyMode: 'quality',
-    keyFrameInterval: KEY_FRAME_SECONDS,
+    framerate: FRAMES_PER_SECOND,
+    avc: { format: 'avc' },
   });
-  const frames = Math.round(plan.seconds * FRAMES_PER_SECOND);
-  output.addVideoTrack(video, { frameRate: FRAMES_PER_SECOND, maximumPacketCount: frames });
-  const quality = { numberOfChannels: 2, sampleRate: SAMPLE_RATE, bitrate: AUDIO_BITRATE };
-  // AAC toca em tudo; onde o navegador não sabe fazer AAC, Opus.
-  const codec =
-    (await getFirstEncodableAudioCodec(['aac'], quality)) ??
-    (await getFirstEncodableAudioCodec(['opus'], quality));
-  if (!codec) throw new Error('Este navegador não grava som.');
-  const audio = new AudioSampleSource({ codec, bitrate: AUDIO_BITRATE });
-  output.addAudioTrack(audio, {
-    maximumPacketCount: Math.ceil((plan.seconds + 1) * AUDIO_PACKETS_PER_SECOND),
+  const audio = new AudioEncoder({
+    output: (packet, metadata) => {
+      try {
+        writer.addAudio(packet, metadata?.decoderConfig);
+      } catch (error) {
+        fail(error);
+      }
+    },
+    error: fail,
   });
-  await output.start();
+  audio.configure({ codec: codec === 'aac' ? AAC : 'opus', ...quality });
 
   const piece = SAMPLE_RATE * AUDIO_PIECE_SECONDS * 2;
+  const keyEvery = KEY_FRAME_SECONDS * FRAMES_PER_SECOND;
+  const frameMicroseconds = 1e6 / FRAMES_PER_SECOND;
   let heard = 0;
   let reported = 0;
   for (let frame = 0; frame < frames; frame++) {
     const seconds = frame / FRAMES_PER_SECOND;
     while (heard < sound.length && heard / 2 / SAMPLE_RATE <= seconds) {
-      const sample = new AudioSample({
-        data: sound.subarray(heard, heard + piece),
+      const data = sound.subarray(heard, heard + piece);
+      const sample = new AudioData({
+        data,
         format: 's16',
         numberOfChannels: 2,
+        numberOfFrames: data.length / 2,
         sampleRate: SAMPLE_RATE,
-        timestamp: heard / 2 / SAMPLE_RATE,
+        timestamp: Math.round((heard / 2 / SAMPLE_RATE) * 1e6),
       });
-      await audio.add(sample);
+      audio.encode(sample);
       sample.close();
       heard += piece;
     }
     clock.seconds = seconds * speedOf(plan);
     scene.shoot(brightnessAt(seconds, plan));
     if (failure) throw new Error(failure);
+    const picture = new VideoFrame(canvas, {
+      timestamp: Math.round(frame * frameMicroseconds),
+      duration: Math.round(frameMicroseconds),
+    });
+    video.encode(picture, { keyFrame: frame % keyEvery === 0 });
+    picture.close();
     // Espera quando o codificador está cheio.
-    await video.add(seconds, 1 / FRAMES_PER_SECOND);
+    while (video.encodeQueueSize > QUEUE_FRAMES && !failure) await emptied(video);
     if (performance.now() - reported > REPORT_MILLISECONDS) {
       reported = performance.now();
       tell({ type: 'progress', share: frame / frames });
     }
     await pause();
   }
-  await output.finalize();
+  await video.flush();
+  await audio.flush();
+  video.close();
+  audio.close();
+  if (failure) throw new Error(failure);
+  writer.finalize();
   file.flush();
   file.close();
   tell({ type: 'done' });
 }
+
+const AAC = 'mp4a.40.2';
+
+async function audioCodec(quality: {
+  numberOfChannels: number;
+  sampleRate: number;
+  bitrate: number;
+}): Promise<'aac' | 'opus'> {
+  const can = async (codec: string) => {
+    try {
+      return (await AudioEncoder.isConfigSupported({ codec, ...quality })).supported === true;
+    } catch {
+      return false;
+    }
+  };
+  if (await can(AAC)) return 'aac';
+  if (await can('opus')) return 'opus';
+  throw new Error('Este navegador não grava som.');
+}
+
+/** Espera o codificador entregar um quadro. */
+const emptied = (encoder: VideoEncoder) =>
+  new Promise<void>((resolve) => {
+    encoder.addEventListener('dequeue', () => resolve(), { once: true });
+  });
 
 addEventListener('message', ({ data }: MessageEvent<Order>) => {
   if (data.type === 'rest') {

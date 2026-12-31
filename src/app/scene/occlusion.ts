@@ -1,4 +1,4 @@
-import { BufferGeometry, Vector3 } from 'three';
+import { BufferGeometry, Vector3 } from '../engine';
 import { detailOf, spread } from './geometry';
 
 /** Células do mapa de alturas usado em cada direção. */

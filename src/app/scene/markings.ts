@@ -1,4 +1,4 @@
-import { Color } from 'three';
+import { Color } from '../engine';
 import { Random } from '../show/random';
 
 /** Marcas naturais da casca, diferentes em cada um. A forma nunca muda. */

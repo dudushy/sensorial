@@ -1,5 +1,5 @@
 import type { Skin } from './skin';
-import { Vector3 } from 'three';
+import { Vector3 } from '../engine';
 import { Character, around, curved, halved, mirrored, polygon, shaded } from './character';
 import {
   Point,

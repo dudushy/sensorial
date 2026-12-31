@@ -1,4 +1,4 @@
-import { CanvasTexture, SRGBColorSpace, Texture } from 'three';
+import { CanvasTexture, SRGBColorSpace, Texture } from '../engine';
 
 type Context = CanvasRenderingContext2D;
 

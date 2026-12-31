@@ -1,4 +1,4 @@
-import { Box3, BufferGeometry, Group, Mesh, Vector3 } from 'three';
+import { Box3, BufferGeometry, Group, Mesh, Vector3 } from '../engine';
 import { ACCESSORIES, accessoryGeometry, createOutfit } from './accessories';
 import { DETAIL, GRAPHICS } from '../settings/graphics';
 import { Random } from '../show/random';

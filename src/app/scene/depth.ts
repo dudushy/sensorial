@@ -1,4 +1,4 @@
-import { Object3D, WebGLRenderer } from 'three';
+import { Object3D, Renderer } from '../engine';
 import { MAX_ACTORS } from './formations';
 
 /** Fundo, uma fatia por personagem e frente. */
@@ -18,7 +18,7 @@ export function sliceDepth(object: Object3D, slot: () => number): void {
 }
 
 /** Volta à profundidade inteira, para as sombras e os efeitos. */
-export const wholeDepth = (renderer: WebGLRenderer): void => renderer.getContext().depthRange(0, 1);
+export const wholeDepth = (renderer: Renderer): void => renderer.getContext().depthRange(0, 1);
 
 interface Drawable {
   id: number;

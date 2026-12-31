@@ -1,4 +1,4 @@
-import { BufferGeometry } from 'three';
+import { BufferGeometry } from '../engine';
 import { ACCESSORIES, accessoryGeometry, clearAccessories } from './accessories';
 import { CHARACTERS } from './cast';
 import { box, setDetail, tube } from './geometry';

@@ -1,5 +1,5 @@
-import { Mesh, PlaneGeometry, Scene, ShaderMaterial, Vector2, WebGLRenderTarget } from 'three';
-import type { WebGLRenderer } from 'three';
+import { Mesh, PlaneGeometry, Scene, ShaderMaterial, Vector2, RenderTarget } from '../engine';
+import type { Renderer } from '../engine';
 import type { CharacterModel } from './character-model';
 import type { Expression } from './faces';
 import type { Graphics } from '../settings/graphics';
@@ -66,7 +66,7 @@ interface Cel {
 }
 
 interface Drawing {
-  sheet: WebGLRenderTarget;
+  sheet: RenderTarget;
   size: number;
   usedAt: number;
 }
@@ -105,7 +105,7 @@ export class Cartoon {
   private readonly reflections: number;
 
   constructor(
-    private readonly renderer: WebGLRenderer,
+    private readonly renderer: Renderer,
     private readonly scene: Scene,
     { fluidity, outline, reflections }: Pick<Graphics, 'fluidity' | 'outline' | 'reflections'>,
   ) {

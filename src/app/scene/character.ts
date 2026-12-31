@@ -1,4 +1,4 @@
-import { BufferGeometry, CatmullRomCurve3, Color, Shape, Vector2, Vector3 } from 'three';
+import { BufferGeometry, CatmullRomCurve3, Color, Shape, Vector2, Vector3 } from '../engine';
 import type { Visage } from './faces';
 import { Point, ball, blob, leaf, made, mix, slab, step } from './geometry';
 import { Skin } from './skin';

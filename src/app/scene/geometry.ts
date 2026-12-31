@@ -15,8 +15,8 @@ import {
   TubeGeometry,
   Vector2,
   Vector3,
-} from 'three';
-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+} from '../engine';
+import { mergeGeometries, mergeVertices } from '../engine';
 import { matchLimbs, rig } from './limbs';
 import { SURFACES, Surface } from './surfaces';
 

@@ -1,4 +1,4 @@
-import { BufferGeometry, Color, Vector3 } from 'three';
+import { BufferGeometry, Color, Vector3 } from '../engine';
 import { Character, around, polygon, shaded } from './character';
 import type { Visage } from './faces';
 import {

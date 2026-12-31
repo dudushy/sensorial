@@ -5,7 +5,7 @@ import {
   Points,
   ShaderMaterial,
   Vector2,
-} from 'three';
+} from '../engine';
 import { Random } from '../show/random';
 
 const COUNT = 420;

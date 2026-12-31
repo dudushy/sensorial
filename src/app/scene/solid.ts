@@ -1,4 +1,4 @@
-import { BufferGeometry, Vector3 } from 'three';
+import { BufferGeometry, Vector3 } from '../engine';
 import { spread } from './geometry';
 
 const GRID = 72;

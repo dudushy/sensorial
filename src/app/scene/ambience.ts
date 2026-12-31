@@ -15,9 +15,9 @@ import {
   Scene,
   ShaderMaterial,
   Vector3,
-  WebGLProgramParametersWithUniforms,
-  WebGLRenderTarget,
-} from 'three';
+  ShaderSource,
+  RenderTarget,
+} from '../engine';
 import { Bag, Random } from '../show/random';
 import { smooth } from './easing';
 import { FRONT_SLOT, sliceDepth } from './depth';
@@ -160,7 +160,7 @@ const glowMaterial = () =>
 const TOY_SCALE = 70;
 
 /** Os mesmos mapas de textura dos personagens. */
-function texturize(shader: WebGLProgramParametersWithUniforms): void {
+function texturize(shader: ShaderSource): void {
   Object.assign(shader.uniforms, surfaceUniforms);
   shader.vertexShader = shader.vertexShader
     .replace(
@@ -236,7 +236,6 @@ const solidMaterial = (cinematic = false) => {
         }`,
     );
   };
-  material.customProgramCacheKey = () => (cinematic ? 'toy-cinematic' : 'toy');
   return material;
 };
 
@@ -257,7 +256,7 @@ export class Ambience {
   private materials?: Record<'solid' | 'bubble' | 'glow', Material>;
   /** Só no desenho em 2D: a folha de cada modelo, no lugar da malha. */
   private ink?: Ink;
-  private readonly cutouts = new Map<string, { sheet: WebGLRenderTarget; material: Material }>();
+  private readonly cutouts = new Map<string, { sheet: RenderTarget; material: Material }>();
   /** Malhas prontas, por tipo e modelo. As duas camadas usam as mesmas. */
   private readonly shapes = new Map<string, BufferGeometry>();
   private readonly layers = {
@@ -337,7 +336,7 @@ export class Ambience {
     const { center, radius } = shape.boundingSphere!;
     // Sobra papel para o contorno.
     const reach = (center.length() + radius) * 1.1;
-    const model = new InstancedMesh(shape, this.materials?.[look], 1);
+    const model = new InstancedMesh(shape, this.materials![look], 1);
     model.setMatrixAt(0, this.matrix.identity());
     model.setColorAt(0, new Color('#ffffff'));
     model.frustumCulled = false;
@@ -364,7 +363,7 @@ export class Ambience {
       const { look = 'solid' } = TOYS[kind];
       const capacity = front ? CAPACITY.front : CAPACITY.back;
       const shape = this.shapeOf(kind, model);
-      const material = this.cutouts.get(key)?.material ?? this.materials?.[look];
+      const material = this.cutouts.get(key)?.material ?? this.materials![look];
       mesh = new InstancedMesh(shape, material, capacity);
       mesh.name = kind;
       mesh.frustumCulled = false;
@@ -448,8 +447,7 @@ export class Ambience {
       // Manda para a placa só os que estão em uso, e não o lote inteiro.
       for (const attribute of [mesh.instanceMatrix, mesh.instanceColor]) {
         if (!attribute) continue;
-        attribute.clearUpdateRanges();
-        attribute.addUpdateRange(0, mesh.count * attribute.itemSize);
+        attribute.used = mesh.count * attribute.itemSize;
         attribute.needsUpdate = true;
       }
     }

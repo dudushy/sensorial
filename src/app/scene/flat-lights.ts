@@ -7,7 +7,7 @@ import {
   ShaderMaterial,
   Vector2,
   Vector4,
-} from 'three';
+} from '../engine';
 import { LightPlan, lampAt } from '../show/direction';
 import { FLATTEN } from './floor';
 

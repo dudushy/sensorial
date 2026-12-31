@@ -1,14 +1,11 @@
 import {
-  NeutralToneMapping,
   DirectionalLight,
   HemisphereLight,
-  PMREMGenerator,
   PerspectiveCamera,
+  Renderer,
   Scene,
   Vector2,
-  WebGLRenderer,
-} from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+} from '../engine';
 import type { Report } from '../../boot';
 import { Preset, Quality, Rendering, renderingOf } from '../settings/graphics';
 import { Direction, directionOf } from '../show/direction';
@@ -119,7 +116,7 @@ const breathe = () =>
 
 /** Desenha o show em 3D, quadro a quadro. Uma unidade da cena vale um pixel da tela. */
 export class SceneRenderer {
-  private renderer: WebGLRenderer;
+  private renderer: Renderer;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(FIELD_OF_VIEW);
   private resizeObserver?: ResizeObserver;
@@ -187,28 +184,23 @@ export class SceneRenderer {
     this.configure(preset);
   }
 
-  private createRenderer(): WebGLRenderer {
+  private createRenderer(): Renderer {
     const { antialias } = this;
     // Os dois tipos de tela avisam das mesmas falhas.
     const canvas = this.canvas as HTMLCanvasElement;
-    const renderer = new WebGLRenderer({
+    const renderer = new Renderer({
       canvas,
       antialias,
       powerPreference: 'high-performance',
     });
     renderer.setClearColor('#000000');
     renderer.setOpaqueSort(nearestFirst);
-    renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
-      const logs = [vertex, fragment].map((shader) => gl.getShaderInfoLog(shader));
-      const reason = [...logs, gl.getProgramInfoLog(program)].filter(Boolean).join(' ');
-      this.fail(`Shader: ${reason || `erro ${gl.getError()}`}`);
-    };
+    renderer.onShaderError = (reason) => this.fail(`Shader: ${reason}`);
     canvas.addEventListener('webglcontextlost', () => {
       // Uma tela que já foi trocada pode parar em paz.
       if (canvas === this.canvas) this.fail('A placa de vídeo parou.');
     });
     canvas.addEventListener('webglcontextrestored', () => this.onFailure(''));
-    renderer.toneMapping = NeutralToneMapping;
     renderer.toneMappingExposure = EXPOSURE;
     return renderer;
   }
@@ -221,8 +213,6 @@ export class SceneRenderer {
     const fresh = canvas.cloneNode() as HTMLCanvasElement;
     this.antialias = this.graphics.antialias;
     this.canvas = fresh;
-    this.scene.environment?.dispose();
-    this.scene.environment = null;
     renderer.dispose();
     renderer.forceContextLoss();
     this.renderer = this.createRenderer();
@@ -474,12 +464,6 @@ export class SceneRenderer {
     this.scene.add(this.key, this.key.target, this.rim, this.sky);
   }
 
-  private addEnvironment(): void {
-    const generator = new PMREMGenerator(this.renderer);
-    this.scene.environment = generator.fromScene(new RoomEnvironment(), 0.04).texture;
-    generator.dispose();
-  }
-
   /** Monta o que depende do nível dos gráficos. Quem está em cena é refeito na hora. */
   private build(): void {
     const { graphics } = this;
@@ -506,7 +490,6 @@ export class SceneRenderer {
         console.warn('Sem mapas de textura.', error),
       );
     } else clearSurfaces();
-    if (!graphics.economy && !this.scene.environment) this.addEnvironment();
 
     this.renderer.shadowMap.enabled = graphics.shadowSize > 0;
     this.key.castShadow = graphics.shadowSize > 0;
@@ -579,7 +562,7 @@ export class SceneRenderer {
       Math.sqrt(MAX_PIXELS / (width * height)),
     );
     renderer.setPixelRatio(ratio * this.graphics.scale);
-    renderer.setSize(width, height, false);
+    renderer.setSize(width, height);
 
     const distance = height / 2 / Math.tan((FIELD_OF_VIEW * Math.PI) / 360);
     camera.aspect = width / height;
@@ -599,7 +582,7 @@ export class SceneRenderer {
       far: unit * 2.5 + Math.max(width, height) * 1.2,
     });
     key.shadow.camera.updateProjectionMatrix();
-    this.pipeline.resize(width, height);
+    this.pipeline.resize();
     this.floor.resize(width, height);
     this.stage.floorHeight = height / 2 - floorAt(width, height, 0.3);
     this.stage.resize(width, height, distance, renderer.getDrawingBufferSize(new Vector2()));

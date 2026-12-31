@@ -1,5 +1,5 @@
-import { MeshDepthMaterial, Quaternion, Vector3, Vector4 } from 'three';
-import type { IUniform, WebGLProgramParametersWithUniforms } from 'three';
+import { MeshDepthMaterial, Quaternion, Vector3, Vector4 } from '../engine';
+import type { IUniform, ShaderSource } from '../engine';
 import { smooth } from './easing';
 import { FIRST_LIMB, FIRST_TRICK, LIMBS, LIMB_NAMES, Limb } from './limbs';
 
@@ -192,10 +192,7 @@ void motionMove(inout vec3 p, inout vec3 n) {
 `;
 
 /** Encaixa o movimento em um material pronto do three.js. */
-export function addMotion(
-  shader: WebGLProgramParametersWithUniforms,
-  uniforms: MotionUniforms,
-): void {
+export function addMotion(shader: ShaderSource, uniforms: MotionUniforms): void {
   Object.assign(shader.uniforms, uniforms);
   shader.vertexShader = shader.vertexShader
     .replace('void main() {', `${MOTION_SHADER}\nvec3 motionPosition;\nvoid main() {`)
@@ -217,7 +214,6 @@ export function addMotion(
 export function motionShadow(uniforms: MotionUniforms): MeshDepthMaterial {
   const material = new MeshDepthMaterial();
   material.onBeforeCompile = (shader) => addMotion(shader, uniforms);
-  material.customProgramCacheKey = () => 'motion-depth';
   return material;
 }
 

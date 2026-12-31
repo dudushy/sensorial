@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Color, SRGBColorSpace } from 'three';
+import { BufferAttribute, BufferGeometry, Color, SRGBColorSpace } from '../engine';
 import { hueDistance } from './colors';
 import { SURFACES, Surface } from './surfaces';
 

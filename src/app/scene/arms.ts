@@ -1,4 +1,4 @@
-import { BufferGeometry, Color, Quaternion, Vector3 } from 'three';
+import { BufferGeometry, Color, Quaternion, Vector3 } from '../engine';
 import { Paint, Point, ball, join, made, spike, tube } from './geometry';
 import { Limb, rig } from './limbs';
 

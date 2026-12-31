@@ -1,5 +1,5 @@
 import type { Skin } from './skin';
-import { BufferGeometry, Shape, Vector3 } from 'three';
+import { BufferGeometry, Shape, Vector3 } from '../engine';
 import {
   Character,
   STEM,

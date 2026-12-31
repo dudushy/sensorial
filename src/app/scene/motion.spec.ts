@@ -1,4 +1,4 @@
-import { Quaternion, Vector3 } from 'three';
+import { Quaternion, Vector3 } from '../engine';
 import { CHARACTERS } from './cast';
 import { ball, join, setDetail } from './geometry';
 import { rig } from './limbs';
