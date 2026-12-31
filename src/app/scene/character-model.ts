@@ -459,12 +459,18 @@ export class CharacterModel {
     // O rosto é um adesivo sobre a pele, e se deforma junto com ela.
     faceMaterial.onBeforeCompile = (shader) => {
       addMotion(shader, motion);
-      // Quase de perfil, o adesivo se estica e serrilha no relevo da casca: ele some antes.
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <opaque_fragment>',
-        `#include <opaque_fragment>
-        gl_FragColor.a *= smoothstep(0.1, 0.36, abs(dot(normalize(vNormal), normalize(vViewPosition))));`,
-      );
+      // Quase de perfil, o adesivo se estica e serrilha no relevo da casca: ele some antes. Conta
+      // também o lado para onde o rosto inteiro olha: na casca de grãos, cada pedacinho aponta
+      // para um lado e o olho sobrava cortado na beirada.
+      shader.fragmentShader =
+        'uniform mat4 modelViewMatrix;\n' +
+        shader.fragmentShader.replace(
+          '#include <opaque_fragment>',
+          `#include <opaque_fragment>
+        vec3 faceSight = normalize(vViewPosition);
+        gl_FragColor.a *= smoothstep(0.1, 0.36, abs(dot(normalize(vNormal), faceSight)));
+        gl_FragColor.a *= smoothstep(0.4, 0.55, abs(dot(normalize(modelViewMatrix[2].xyz), faceSight)));`,
+        );
       if (!graphics.economy) return;
       // O desenho já sai nas cores da tela, como a casca.
       shader.fragmentShader = shader.fragmentShader.replace(

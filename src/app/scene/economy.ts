@@ -25,7 +25,11 @@ varying mediump float vDepth;
 uniform mediump float uGloss;
 void main() {
   mediump vec3 n = normalize(vFacing);
-  mediump float lit = smoothstep(0.1, 0.16, dot(n, vec3(-0.45, 0.62, 0.64)));
+  // A divisa entre luz e sombra tem a largura de um pixel da folha: mais fina que isso, ela
+  // sai riscada em casca de relevo miúdo, como a do milho.
+  mediump float turn = dot(n, vec3(-0.45, 0.62, 0.64));
+  mediump float soft = max(fwidth(turn), 0.03);
+  mediump float lit = smoothstep(0.13 - soft, 0.13 + soft, turn);
   mediump vec3 color = vShade * mix(vec3(0.68, 0.6, 0.76), vec3(1.0), lit);
   // Mancha de brilho com borda, como a de um desenho.
   mediump float shine = smoothstep(0.955, 0.965, dot(n, vec3(-0.42, 0.55, 0.722)));
