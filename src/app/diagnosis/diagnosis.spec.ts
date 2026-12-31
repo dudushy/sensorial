@@ -1,0 +1,184 @@
+import type { ProbeReport } from '../scene/probe';
+import type { Preset } from '../settings/graphics';
+import {
+  DIAGNOSIS_LEVELS,
+  addressOf,
+  deviceLines,
+  failureLine,
+  lineOf,
+  nextOf,
+  parseDiagnosis,
+  trialOf,
+} from './diagnosis';
+import { correctionOf, divisorOf, formatBits, qrCode, qrPath } from './qr';
+
+const spread = (average: number) => ({ average, median: average, p99: average * 2, max: 99 });
+const REPORT: ProbeReport = {
+  seconds: 3,
+  frames: 180,
+  framesPerSecond: 30,
+  frame: spread(33.33),
+  script: spread(12.04),
+  late: 170,
+  drawCalls: 41,
+  triangles: 123456,
+  width: 1920,
+  height: 1080,
+};
+const PRESET: Preset = {
+  quality: 'low',
+  definition: 'auto',
+  scale: 0.65,
+  volume: 0.6,
+  speed: 1,
+  density: 0.4,
+  objects: 0.3,
+  effects: { smoothing: 'off' },
+};
+const parse = (address: string) => {
+  const url = new URL(address, 'https://sensorial.test');
+  return parseDiagnosis(url.searchParams, url.hash);
+};
+
+describe('diagnóstico do aparelho', () => {
+  it('só existe com o pedido no endereço', () => {
+    expect(parse('/')).toBeUndefined();
+    expect(parse('/?diagnostico')).toEqual({ stage: 'run', step: 0, level: 'auto', lines: [] });
+  });
+
+  it('começa pelo automático e passa por todos os níveis, do mais leve ao mais pesado', () => {
+    expect(DIAGNOSIS_LEVELS).toEqual(['auto', 'minimal', 'low', 'medium', 'high', 'ultra']);
+    expect(trialOf('auto').quality).toBeUndefined();
+    expect(trialOf('ultra')).toMatchObject({ quality: 'ultra', mode: 'show', load: 1 });
+  });
+
+  it('leva o que já mediu de uma etapa para a outra, no próprio endereço', () => {
+    const lines: string[] = [];
+    let address = '/?diagnostico';
+    for (let step = 0; step < DIAGNOSIS_LEVELS.length; step++) {
+      const diagnosis = parse(address);
+      if (diagnosis?.stage !== 'run') throw new Error('devia estar medindo');
+      expect(diagnosis.step).toBe(step);
+      expect(diagnosis.lines).toEqual(lines);
+      lines.push(lineOf(diagnosis.level, REPORT, PRESET, 'show'));
+      address = nextOf(step, lines, { milliseconds: 20 });
+    }
+    expect(parse(address)).toEqual({ stage: 'done', lines });
+    expect(lines).toHaveLength(6);
+  });
+
+  it('não tenta níveis mais pesados depois de um que não coube ou falhou', () => {
+    // O automático e o desenho em 2D são sempre medidos.
+    expect(parse(nextOf(0, ['a'], { milliseconds: 90 }))).toMatchObject({ stage: 'run', step: 1 });
+    expect(parse(nextOf(0, ['a'], 'failed'))).toMatchObject({ stage: 'run', step: 1 });
+    expect(parse(nextOf(2, ['a'], { milliseconds: 41 }))).toEqual({ stage: 'done', lines: ['a'] });
+    expect(parse(nextOf(2, ['a'], 'failed'))).toEqual({ stage: 'done', lines: ['a'] });
+    expect(parse(nextOf(2, ['a'], { milliseconds: 39 }))).toMatchObject({ stage: 'run', step: 3 });
+  });
+
+  it('resume uma etapa em uma linha, com o que o automático escolheu', () => {
+    expect(lineOf('auto', REPORT, PRESET, 'baby')).toBe(
+      'auto=low bebe | q 33.3/66.7/99 | js 12/24.1/99 | gpu - | atrasos 170/180 | 1920x1080 | ' +
+        'tri 123k | des 41 | dens 0.4 | obj 0.3 | esc auto:0.65 | fx smoothing:off',
+    );
+    const timed = { ...REPORT, gpu: { ...spread(8), frames: 180 } };
+    expect(lineOf('high', timed, PRESET, 'show')).toContain('high show | ');
+    expect(lineOf('high', timed, PRESET, 'show')).toContain('| gpu 8/16/99 |');
+    expect(failureLine('ultra', 'contexto perdido')).toBe('ultra | falhou: contexto perdido');
+  });
+
+  it('abre o texto com os dados do aparelho', () => {
+    const lines = deviceLines({
+      userAgent: 'Mozilla/5.0 (Web0S; Linux/SmartTV)',
+      gpu: 'Mali-G52',
+      screen: '1920x1080',
+      pixelRatio: 1,
+      rate: 59.94,
+      cores: 4,
+      memory: 2,
+      maxTextureSize: 4096,
+      samples: 4,
+      power: 35.4,
+      features: ['float'],
+      kind: 'tv',
+    });
+    expect(lines[0]).toBe('SENSORIAL DIAG 1');
+    expect(lines).toContain('gpu Mali-G52');
+    expect(lines).toContain('tela 1920x1080 @1 | 60 Hz | tv | nucleos 4 | mem 2 GB | forca 35');
+    expect(lines).toContain('tex 4096 | amostras 4 | float');
+  });
+
+  it('o endereço do QR Code devolve o mesmo texto em outro aparelho', () => {
+    const lines = [
+      'SENSORIAL DIAG 1',
+      'ua Mozilla/5.0 (X11; Linux x86_64; Web0S) 100% "tv" ~ <a> `b`',
+      'gpu ANGLE (NVIDIA, RTX 4060) #1 placa de vídeo',
+      'auto=ultra | q 10/10.1 | fx lights:off,rays:off',
+    ];
+    const address = addressOf('ver', lines, 'https://sensorial.test');
+    expect(address.startsWith('https://sensorial.test/?diagnostico=ver#')).toBe(true);
+    expect(parse(address)).toEqual({ stage: 'view', lines });
+  });
+
+  it('escreve o texto curto no endereço, para o QR Code caber na câmera', () => {
+    const lines = ['auto=high show | q 10/10.2/10.8 | 1704x971', 'low show | gpu -'];
+    expect(addressOf('fim', lines)).toBe(
+      '/?diagnostico=fim#auto=high_show;q_10/10.2/10.8;1704x971~low_show;gpu_-',
+    );
+  });
+});
+
+describe('QR Code', () => {
+  it('calcula a correção de erros de um bloco conhecido', () => {
+    // Exemplo clássico da versão 1-M: dezesseis bytes de dados e dez de correção.
+    const data = [32, 91, 11, 120, 209, 114, 220, 77, 67, 64, 236, 17, 236, 17, 236, 17];
+    expect(correctionOf(data, divisorOf(10))).toEqual([
+      196, 35, 39, 119, 235, 215, 231, 226, 93, 23,
+    ]);
+  });
+
+  it('escreve a faixa de formato do nível L', () => {
+    expect(formatBits(0).toString(2)).toBe('111011111000100');
+    expect(formatBits(7).toString(2)).toBe('110100101110110');
+  });
+
+  it('cresce com o texto e sempre tem os três quadrados dos cantos', () => {
+    const finder = (modules: boolean[][], left: number, top: number) => {
+      for (let y = 0; y < 7; y++) {
+        for (let x = 0; x < 7; x++) {
+          const ring = Math.max(Math.abs(x - 3), Math.abs(y - 3));
+          expect(modules[top + y][left + x]).toBe(ring !== 2);
+        }
+      }
+    };
+    let last = 0;
+    for (const length of [1, 17, 18, 120, 600, 1500]) {
+      const modules = qrCode('a'.repeat(length));
+      const size = modules.length;
+      expect((size - 17) % 4).toBe(0);
+      expect(size).toBeGreaterThanOrEqual(last);
+      last = size;
+      expect(modules.every((row) => row.length === size)).toBe(true);
+      finder(modules, 0, 0);
+      finder(modules, size - 7, 0);
+      finder(modules, 0, size - 7);
+      // A linha pontilhada entre os quadrados e o ponto sempre escuro.
+      for (let index = 8; index < size - 8; index++)
+        expect(modules[6][index]).toBe(index % 2 === 0);
+      expect(modules[size - 8][8]).toBe(true);
+    }
+    // Dezessete bytes é o que cabe na menor versão; o décimo oitavo pede a seguinte.
+    expect(qrCode('a'.repeat(17))).toHaveLength(21);
+    expect(qrCode('a'.repeat(18))).toHaveLength(25);
+    expect(() => qrCode('a'.repeat(3000))).toThrow();
+  });
+
+  it('desenha um retângulo por fileira de quadradinhos escuros', () => {
+    expect(
+      qrPath([
+        [true, true, false],
+        [false, false, true],
+      ]),
+    ).toBe('M0 0h2v1h-2zM2 1h1v1h-1z');
+  });
+});

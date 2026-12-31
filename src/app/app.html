@@ -6,54 +6,69 @@
     aria-label="Frutas, legumes, doces, instrumentos e brinquedos sorridentes dançam e dão cambalhotas bem devagar em um fundo preto"
   ></canvas>
 
-  @if (failure()) {
+  @if (diagnosis; as diagnosis) {
+    @if (diagnosis.stage === 'run') {
+      <p class="hint" role="status">
+        @if (failure()) {
+          Esta etapa não abriu. Passando para a próxima…
+        } @else {
+          Diagnóstico do aparelho: etapa {{ diagnosis.step + 1 }} de até {{ diagnosisSteps }}. Não
+          precisa tocar na tela.
+        }
+      </p>
+    } @else {
+      <app-diagnosis-panel [lines]="diagnosis.lines" [viewing]="diagnosis.stage === 'view'" />
+    }
+  } @else if (failure()) {
     <p class="hint">Este aparelho não conseguiu desenhar o show. {{ failure() }}</p>
   } @else if (loaded() && !started() && !panels()) {
     <p class="hint">Toque na tela para começar</p>
   }
 
-  <div class="controls" [class.controls--hidden]="!controlsVisible()">
-    <button
-      shyIconButton
-      type="button"
-      size="lg"
-      [label]="musicOn() ? 'Desligar música' : 'Ligar música'"
-      (click)="toggleMusic()"
-    >
-      <shy-icon [name]="musicOn() ? 'volume-up' : 'volume-mute'" />
-    </button>
-    <button
-      shyIconButton
-      type="button"
-      size="lg"
-      label="Abrir ajustes"
-      aria-haspopup="dialog"
-      (click)="openSettings()"
-    >
-      <shy-icon name="sliders" />
-    </button>
-    @if (canRecord()) {
+  @if (!diagnosis) {
+    <div class="controls" [class.controls--hidden]="!controlsVisible()">
       <button
         shyIconButton
         type="button"
         size="lg"
-        [label]="studio.busy() ? 'Ver a gravação em andamento' : 'Gravar vídeo'"
+        [label]="musicOn() ? 'Desligar música' : 'Ligar música'"
+        (click)="toggleMusic()"
+      >
+        <shy-icon [name]="musicOn() ? 'volume-up' : 'volume-mute'" />
+      </button>
+      <button
+        shyIconButton
+        type="button"
+        size="lg"
+        label="Abrir ajustes"
         aria-haspopup="dialog"
-        (click)="openRecording()"
+        (click)="openSettings()"
       >
-        <shy-icon [name]="studio.busy() ? 'record-circle-fill' : 'record-circle'" />
+        <shy-icon name="sliders" />
       </button>
-    }
-    @if (canFullscreen) {
-      <button
-        shyIconButton
-        type="button"
-        size="lg"
-        [label]="fullscreen() ? 'Sair da tela cheia' : 'Tela cheia'"
-        (click)="toggleFullscreen()"
-      >
-        <shy-icon [name]="fullscreen() ? 'fullscreen-exit' : 'fullscreen'" />
-      </button>
-    }
-  </div>
+      @if (canRecord()) {
+        <button
+          shyIconButton
+          type="button"
+          size="lg"
+          [label]="studio.busy() ? 'Ver a gravação em andamento' : 'Gravar vídeo'"
+          aria-haspopup="dialog"
+          (click)="openRecording()"
+        >
+          <shy-icon [name]="studio.busy() ? 'record-circle-fill' : 'record-circle'" />
+        </button>
+      }
+      @if (canFullscreen) {
+        <button
+          shyIconButton
+          type="button"
+          size="lg"
+          [label]="fullscreen() ? 'Sair da tela cheia' : 'Tela cheia'"
+          (click)="toggleFullscreen()"
+        >
+          <shy-icon [name]="fullscreen() ? 'fullscreen-exit' : 'fullscreen'" />
+        </button>
+      }
+    </div>
+  }
 </main>

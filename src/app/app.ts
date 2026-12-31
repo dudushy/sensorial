@@ -18,6 +18,15 @@ import {
   ShyOverlayRef,
 } from '@shyland-dev/ui';
 import { finishBoot, reportBoot } from '../boot';
+import {
+  DIAGNOSIS_LEVELS,
+  failureLine,
+  lineOf,
+  nextOf,
+  parseDiagnosis,
+  trialOf,
+} from './diagnosis/diagnosis';
+import { DiagnosisPanel } from './diagnosis/diagnosis-panel';
 import { MusicPlayer } from './music/music-player';
 import { FrameProbe } from './scene/probe';
 import { SceneRenderer, Tuner } from './scene/scene-renderer';
@@ -40,8 +49,12 @@ const MEASURE = {
   seconds: Number(query.get('medir')) || 0,
   settle: Number(query.get('espera') ?? 8),
 };
-const TRIAL = parseTrial(query);
-const seed = query.has('semente') ? Number(query.get('semente')) : undefined;
+/** `?diagnostico` mede o aparelho em etapas e termina em um texto para copiar (`diagnosis.ts`). */
+const DIAGNOSIS = parseDiagnosis(query, location.hash);
+const TRIAL = DIAGNOSIS?.stage === 'run' ? trialOf(DIAGNOSIS.level) : parseTrial(query);
+/** Uma etapa do diagnóstico que não acaba neste tempo é dada como travada. */
+const STEP_PATIENCE_MILLISECONDS = 180_000;
+const seed = TRIAL ? TRIAL.seed : query.has('semente') ? Number(query.get('semente')) : undefined;
 /** Onde a medição deixa o resultado, para quem a rodou ler. */
 const results = window as unknown as {
   sensorialReport?: unknown;
@@ -58,7 +71,7 @@ const results = window as unknown as {
 const IGNORED_KEYS = ['Escape', 'Tab', 'Shift', 'Control', 'Alt', 'Meta'];
 
 @Component({
-  imports: [IconButtonComponent, IconComponent],
+  imports: [DiagnosisPanel, IconButtonComponent, IconComponent],
   selector: 'sf-root',
   styleUrl: './app.scss',
   templateUrl: './app.html',
@@ -95,6 +108,8 @@ export class App {
   private readonly music = new MusicPlayer(this.clock, this.timeline, this.random.fork(4));
   private scene?: SceneRenderer;
   private hideTimer = 0;
+  /** A etapa do diagnóstico já acabou e a página está de saída. */
+  private left = false;
   private recording?: ShyOverlayRef;
   private wakeLock?: WakeLockSentinel;
 
@@ -118,6 +133,8 @@ export class App {
     return timeline.isChanging(clock.seconds) ? `${label}, terminando para trocar…` : label;
   };
   protected readonly canFullscreen = document.fullscreenEnabled;
+  protected readonly diagnosis = DIAGNOSIS;
+  protected readonly diagnosisSteps = DIAGNOSIS_LEVELS.length;
 
   constructor() {
     this.clock.pause();
@@ -159,8 +176,14 @@ export class App {
 
   private async open(): Promise<void> {
     this.music.prepare(() => this.setMusic(true));
+    // O fim do diagnóstico é uma página de texto: não há show para abrir.
+    if (DIAGNOSIS && DIAGNOSIS.stage !== 'run') return finishBoot();
     try {
       if (TRIAL) {
+        // Uma etapa que trave não pode prender o diagnóstico inteiro.
+        if (DIAGNOSIS) {
+          setTimeout(() => this.leaveStep('failed', 'tempo esgotado'), STEP_PATIENCE_MILLISECONDS);
+        }
         await this.rehearse();
         finishBoot();
         return;
@@ -178,9 +201,22 @@ export class App {
       void this.keepScreenOn();
     } catch (error) {
       console.error('Não foi possível desenhar a cena.', error);
-      this.failure.set(error instanceof Error ? error.message : String(error));
+      const reason = error instanceof Error ? error.message : String(error);
+      this.failure.set(reason);
+      this.leaveStep('failed', reason);
     }
     finishBoot();
+  }
+
+  /** Fim de uma etapa do diagnóstico: guarda a linha dela no endereço e abre a próxima. */
+  private leaveStep(outcome: { milliseconds: number } | 'failed', line: string): void {
+    if (DIAGNOSIS?.stage !== 'run' || this.left) return;
+    this.left = true;
+    const lines = [
+      ...DIAGNOSIS.lines,
+      outcome === 'failed' ? failureLine(DIAGNOSIS.level, line) : line,
+    ];
+    location.replace(nextOf(DIAGNOSIS.step, lines, outcome));
   }
 
   /** Rodada de medição: espera o show assentar e deixa o resultado na página. */
@@ -248,7 +284,10 @@ export class App {
       this.timeline,
       this.random,
       fixed ?? settings,
-      (reason) => this.failure.set(reason),
+      (reason) => {
+        this.failure.set(reason);
+        this.leaveStep('failed', reason);
+      },
       {
         width,
         height,
@@ -271,6 +310,7 @@ export class App {
       speed,
       Math.round(trial.seconds / 3 / TRIAL_STEP),
       this.score,
+      trial.horizon,
     );
     console.info('Roteiro de medição', JSON.stringify(takes));
     const state: NonNullable<typeof results.sensorialTrial> = {
@@ -283,9 +323,15 @@ export class App {
       state.held = true;
       state.seek = seek;
     };
-    void runTrial(scene, clock, takes, speed, trial, held).then((report) =>
-      this.publish({ ...report, preset: chosen, load: trial.load }, scene),
-    );
+    void runTrial(scene, clock, takes, speed, trial, held).then((report) => {
+      this.publish({ ...report, preset: chosen, load: trial.load }, scene);
+      if (DIAGNOSIS?.stage !== 'run') return;
+      const mode = fixed ? 'show' : untracked(settings.mode);
+      this.leaveStep(
+        { milliseconds: report.frame.average },
+        lineOf(DIAGNOSIS.level, report, chosen, mode),
+      );
+    });
   }
 
   private createScene(): SceneRenderer {
@@ -305,6 +351,8 @@ export class App {
 
   protected wake(event: Event): void {
     this.showControls();
+    // Medindo ou mostrando o diagnóstico, não há show para começar.
+    if (TRIAL || DIAGNOSIS) return;
     // Os botões e os painéis têm a própria ação; tocar fora de um painel só o fecha.
     if (event.target instanceof Element && event.target.closest('button, dialog')) return;
     if (this.started()) return;

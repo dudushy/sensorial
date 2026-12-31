@@ -1,0 +1,57 @@
+<section class="panel" aria-labelledby="diagnosis-title">
+  <h2 class="title" id="diagnosis-title">Diagnóstico do aparelho</h2>
+
+  @if (!ready()) {
+    <p class="note" role="status">Lendo os dados do aparelho…</p>
+  } @else {
+    <p class="note">
+      @if (viewing()) {
+        Este é o resultado medido no outro aparelho. Copie e cole na conversa.
+      } @else {
+        Copie o texto e cole na conversa. Sem teclado, aponte a câmera do celular para o QR Code:
+        ele abre este mesmo texto lá.
+      }
+    </p>
+
+    <div class="result">
+      <textarea
+        #area
+        class="text"
+        readonly
+        rows="12"
+        aria-label="Texto do diagnóstico"
+        [value]="text()"
+      ></textarea>
+
+      @if (code(); as code) {
+        <svg
+          class="code"
+          role="img"
+          aria-label="QR Code com o texto do diagnóstico"
+          [attr.viewBox]="'-4 -4 ' + (code.size + 8) + ' ' + (code.size + 8)"
+        >
+          <rect x="-4" y="-4" [attr.width]="code.size + 8" [attr.height]="code.size + 8" />
+          <path [attr.d]="code.path" />
+        </svg>
+      }
+    </div>
+
+    <div class="actions">
+      <button shyButton type="button" (click)="copy(area)">Copiar diagnóstico</button>
+      @if (!viewing()) {
+        <button shyButton type="button" variant="outline" (click)="again()">Medir de novo</button>
+      }
+      <button shyButton type="button" variant="outline" (click)="leave()">Abrir o show</button>
+      <span class="status" role="status">
+        @switch (copied()) {
+          @case ('yes') {
+            Copiado.
+          }
+          @case ('failed') {
+            Não deu para copiar: selecione o texto e copie.
+          }
+        }
+      </span>
+    </div>
+  }
+</section>
