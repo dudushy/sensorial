@@ -32,6 +32,9 @@ export const DIAGNOSIS_STEPS: readonly DiagnosisStep[] = [
   { level: 'minimal', mode: 'baby', tag: 'leve', effects: LIGHT },
   { level: 'minimal', mode: 'baby', tag: 'leve-serrilhado', effects: JAGGED },
   { level: 'low', mode: 'baby' },
+  { level: 'medium', mode: 'baby' },
+  { level: 'high', mode: 'baby' },
+  { level: 'ultra', mode: 'baby' },
   { level: 'minimal', mode: 'show' },
   { level: 'low', mode: 'show' },
   // Do baixo para o médio entram a cena em HDR com brilho e as sombras: cada um é medido fora.
@@ -41,15 +44,14 @@ export const DIAGNOSIS_STEPS: readonly DiagnosisStep[] = [
   { level: 'high', mode: 'show' },
   { level: 'ultra', mode: 'show' },
 ];
-/** Daqui em diante, uma etapa que não coube encerra a medição. */
-const HEAVY_FROM = DIAGNOSIS_STEPS.findIndex(
-  ({ level, mode }) => level === 'low' && mode === 'show',
-);
-
 /** Versão do formato do texto: quem lê sabe o que esperar. */
 export const DIAGNOSIS_VERSION = 2;
-/** Acima deste tempo por quadro (25 por segundo), os níveis mais pesados nem são tentados. */
-const TOO_SLOW_MILLISECONDS = 40;
+/**
+ * A medição vai de ponta a ponta: nível lento também é medido. Só acima deste tempo por quadro
+ * (4 por segundo) os mais pesados do mesmo modo são pulados, porque daí em diante o aparelho
+ * costuma travar ou fechar o navegador, e o que já foi medido se perderia.
+ */
+const TOO_SLOW_MILLISECONDS = 250;
 /** Segundos medidos por etapa, e até onde procurar as tomadas: TV fraca demora a chegar lá. */
 const SECONDS = 3;
 const HORIZON_SECONDS = 90;
@@ -193,22 +195,21 @@ export const failureLine = ({ level, mode, tag }: DiagnosisStep, reason: string)
   `${level}${tag ? `+${tag}` : ''}${mode ? (mode === 'baby' ? ' bebe' : ' show') : ''} | falhou: ${reason.slice(0, 120)}`;
 
 /**
- * Para onde ir depois de uma etapa: a próxima, ou o fim, se a etapa não coube com folga
- * nenhuma ou falhou. O automático e o desenho em 2D são sempre medidos.
+ * Para onde ir depois de uma etapa: a próxima. Se um nível em 3D falhou ou passou do limite, os
+ * mais pesados do mesmo modo são pulados e a medição segue no outro modo. O automático, o 2D e
+ * as variações nunca pulam nada.
  */
 export function nextOf(
   step: number,
   lines: readonly string[],
   outcome: { milliseconds: number } | 'failed',
 ): string {
-  const last = step + 1 >= DIAGNOSIS_STEPS.length;
-  const stop =
-    last ||
-    // Uma variação não encerra nada: ela existe para explicar o nível inteiro, que vem depois.
-    (step >= HEAVY_FROM &&
-      !DIAGNOSIS_STEPS[step].tag &&
-      (outcome === 'failed' || outcome.milliseconds > TOO_SLOW_MILLISECONDS));
-  return addressOf(stop ? 'fim' : String(step + 1), lines);
+  const { level, mode, tag } = DIAGNOSIS_STEPS[step];
+  const heavy = level !== 'auto' && level !== 'minimal' && !tag;
+  const gaveUp = heavy && (outcome === 'failed' || outcome.milliseconds > TOO_SLOW_MILLISECONDS);
+  let next = step + 1;
+  while (gaveUp && next < DIAGNOSIS_STEPS.length && DIAGNOSIS_STEPS[next].mode === mode) next++;
+  return addressOf(next < DIAGNOSIS_STEPS.length ? String(next) : 'fim', lines);
 }
 
 /** Endereço de uma etapa, do fim ou da leitura, com o texto junto. */
