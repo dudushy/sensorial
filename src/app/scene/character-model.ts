@@ -445,7 +445,8 @@ export class CharacterModel {
           blendSrcAlpha: ZeroFactor,
           blendDstAlpha: OneFactor,
         })
-      : new MeshStandardMaterial({ ...decal, roughness: 0.25 });
+      : // Fosco: um reflexo forte em cima do traço apagaria o rosto.
+        new MeshStandardMaterial({ ...decal, roughness: 0.7 });
     if (look.face.visage.eyes === 'screen' && faceMaterial instanceof MeshStandardMaterial) {
       // Tela acesa: brilha até no escuro.
       faceMaterial.emissive.set('#ffffff');

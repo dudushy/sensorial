@@ -11,6 +11,27 @@ export interface FilmParts {
   grain: boolean;
 }
 
+/**
+ * O que brilha na cena, reduzido ao tamanho dos raios: cada ponto junta os nove pixels que
+ * cobre. Lida direto da cena inteira, uma luz pequena viraria uma fila de pontos no raio.
+ */
+export const lightsMaterial = (texel: Vector2): ShaderMaterial =>
+  screenMaterial(
+    { tDiffuse: { value: null }, uTexel: { value: texel } },
+    `
+    uniform sampler2D tDiffuse;
+    uniform vec2 uTexel;
+    varying vec2 vUv;
+    vec3 lit(float x, float y) {
+      return min(max(texture2D(tDiffuse, vUv + vec2(x, y) * uTexel).rgb - 0.55, 0.0), 1.5);
+    }
+    void main() {
+      gl_FragColor = vec4((lit(-1.0, -1.0) + lit(0.0, -1.0) + lit(1.0, -1.0)
+        + lit(-1.0, 0.0) + lit(0.0, 0.0) + lit(1.0, 0.0)
+        + lit(-1.0, 1.0) + lit(0.0, 1.0) + lit(1.0, 1.0)) / 9.0, 1.0);
+    }`,
+  );
+
 /** Raios que saem do holofote mais forte, em `uSun`, de 0 a 1 na tela. */
 export const shaftsMaterial = (sun: Vector2): ShaderMaterial =>
   screenMaterial(
@@ -27,7 +48,7 @@ export const shaftsMaterial = (sun: Vector2): ShaderMaterial =>
       vec3 light = vec3(0.0);
       float weight = 1.0;
       for (int i = 0; i < 24; i++) {
-        light += min(max(texture2D(tDiffuse, at).rgb - 0.55, 0.0), 1.5) * weight;
+        light += texture2D(tDiffuse, at).rgb * weight;
         at += stride;
         weight *= 0.95;
       }
@@ -65,7 +86,7 @@ export const filmMaterial = (
       float edge = dot(away, away);
       ${
         lens
-          ? `vec2 spread = away * edge * 0.008;
+          ? `vec2 spread = away * edge * 0.004;
       vec3 color = vec3(
         texture2D(tDiffuse, vUv - spread).r,
         texture2D(tDiffuse, vUv).g,

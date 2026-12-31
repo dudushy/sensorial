@@ -39,7 +39,7 @@ export function dustMotes(random: Random) {
         at.x += 0.012 * sin(uTime * 0.3 + seed.w * 40.0);
         vBlur = pow(seed.w, 26.0);
         vLight = (0.35 + 0.65 * pow(0.5 + 0.5 * sin(uTime * 0.6 + seed.z * 50.0), 2.0))
-          * mix(0.5, 0.045, vBlur) * smoothstep(0.55, 0.45, abs(at.y));
+          * mix(0.5, 0.03, vBlur) * smoothstep(0.55, 0.45, abs(at.y));
         gl_Position = projectionMatrix * modelViewMatrix * vec4(at * uSize, 0.0, 1.0);
         gl_PointSize = min(uSize.x, uSize.y) * uPixelRatio * mix(0.0022, 0.06, vBlur);
       }`,
@@ -48,7 +48,7 @@ export function dustMotes(random: Random) {
       void main() {
         float d = length(gl_PointCoord - 0.5) * 2.0;
         float grain = exp(-d * d * 4.0);
-        float disc = smoothstep(1.0, 0.88, d) * (0.6 + 0.4 * d);
+        float disc = smoothstep(1.0, 0.5, d) * (0.6 + 0.4 * d);
         gl_FragColor = vec4(vec3(1.0, 0.9, 0.76) * mix(grain, disc, step(0.05, vBlur)) * vLight, 1.0);
         #include <colorspace_fragment>
       }`,

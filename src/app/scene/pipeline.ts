@@ -12,7 +12,7 @@ import {
 } from '../engine';
 import { Graphics } from '../settings/graphics';
 import { wholeDepth } from './depth';
-import { FilmUniforms, SHAFT_SCALE, filmMaterial, shaftsMaterial } from './film';
+import { FilmUniforms, SHAFT_SCALE, filmMaterial, lightsMaterial, shaftsMaterial } from './film';
 import { StageLights } from './stage-lights';
 
 /** Só o que passa do branco da tela brilha: reflexos, luzinhas e holofotes. */
@@ -35,7 +35,14 @@ export class Pipeline {
   /** A cena em HDR; sem ela, o desenho vai direto para a tela. */
   private readonly stageImage?: RenderTarget;
   private readonly bloom?: Bloom;
-  private readonly shafts?: { image: RenderTarget; material: ShaderMaterial };
+  private readonly shafts?: {
+    /** As luzes da cena, já no tamanho dos raios. */
+    lights: RenderTarget;
+    gather: ShaderMaterial;
+    image: RenderTarget;
+    material: ShaderMaterial;
+  };
+  private readonly texel = new Vector2();
   private readonly film?: ShaderMaterial;
   private readonly filmUniforms: FilmUniforms = {
     tDiffuse: { value: null },
@@ -77,10 +84,13 @@ export class Pipeline {
       this.filmUniforms.uBloom.value = strength * graphics.bloom;
     }
     if (graphics.rays) {
+      const lights = new RenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
       const image = new RenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
+      const gather = lightsMaterial(this.texel);
+      gather.uniforms['tDiffuse'].value = this.stageImage.texture;
       const material = shaftsMaterial(this.sun);
-      material.uniforms['tDiffuse'].value = this.stageImage.texture;
-      this.shafts = { image, material };
+      material.uniforms['tDiffuse'].value = lights.texture;
+      this.shafts = { lights, gather, image, material };
       this.filmUniforms.tShafts.value = image.texture;
     }
     this.film = filmMaterial(this.filmUniforms, {
@@ -107,10 +117,11 @@ export class Pipeline {
     renderer.getDrawingBufferSize(pixels);
     this.stageImage?.setSize(pixels.x, pixels.y);
     this.bloom?.setSize(pixels.x, pixels.y);
-    this.shafts?.image.setSize(
-      Math.ceil(pixels.x * SHAFT_SCALE),
-      Math.ceil(pixels.y * SHAFT_SCALE),
-    );
+    this.texel.set(1 / pixels.x, 1 / pixels.y);
+    const wide = Math.ceil(pixels.x * SHAFT_SCALE),
+      tall = Math.ceil(pixels.y * SHAFT_SCALE);
+    this.shafts?.lights.setSize(wide, tall);
+    this.shafts?.image.setSize(wide, tall);
     reflection?.setSize(
       Math.ceil(pixels.x * this.reflectionScale),
       Math.ceil(pixels.y * this.reflectionScale),
@@ -156,6 +167,8 @@ export class Pipeline {
     // Tudo apagado: não há raio para calcular, e a cor zero já esconde o último.
     if (this.shafts && color.r + color.g + color.b > 0.01) {
       this.sun.copy(this.stage.sun.at);
+      renderer.setRenderTarget(this.shafts.lights);
+      renderer.drawQuad(this.shafts.gather);
       renderer.setRenderTarget(this.shafts.image);
       renderer.drawQuad(this.shafts.material);
     }
@@ -167,6 +180,8 @@ export class Pipeline {
     this.stage.reflect(null);
     this.reflection?.dispose();
     this.bloom?.dispose();
+    this.shafts?.lights.dispose();
+    this.shafts?.gather.dispose();
     this.shafts?.image.dispose();
     this.shafts?.material.dispose();
     this.film?.dispose();

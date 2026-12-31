@@ -234,7 +234,8 @@ export const VEGETABLES: Character[] = [
     },
     detail: () =>
       join(
-        ...sideLeaves(-84, 118, 1.05),
+        // Mais abertas que o sabugo: deitadas nele, os grãos as atravessariam.
+        ...sideLeaves(-84, 118, 0.85),
         ...sideLeaves(-84, 84, 0.7),
         ball([0, -88, 0], [16, 12, 16], '#8fcf5c'),
       ),

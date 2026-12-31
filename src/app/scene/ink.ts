@@ -42,12 +42,15 @@ export class Ink {
   private readonly page: Mesh<PlaneGeometry, ShaderMaterial>;
   private readonly clear = new Color();
 
+  private readonly outline: number;
+
   constructor(
     private readonly renderer: Renderer,
     /** Grossura do contorno; 1 é a normal. */
     thickness = 1,
   ) {
-    this.page = new Mesh(new PlaneGeometry(2, 2), penMaterial(OUTLINE * thickness));
+    this.outline = OUTLINE * thickness;
+    this.page = new Mesh(new PlaneGeometry(2, 2), penMaterial(this.outline));
     this.page.frustumCulled = false;
     this.desk.add(this.page);
   }
@@ -79,10 +82,15 @@ export class Ink {
     renderer.getContext().depthRange(0, 1);
     if (outlined) {
       let draft = this.drafts.get(size);
-      if (!draft) this.drafts.set(size, (draft = createTarget(size, true)));
+      if (!draft) this.drafts.set(size, (draft = createTarget(size, true, true)));
       renderer.setRenderTarget(draft);
       renderer.render(subject, camera);
       page.material.uniforms['uDraft'].value = draft.texture;
+      // Cada busca lê a versão reduzida em que um pixel cobre o vão até a busca vizinha.
+      page.material.uniforms['uBlur'].value = Math.max(
+        0,
+        Math.log2(SEEK_GAP * this.outline * size) + 0.5,
+      );
       renderer.setRenderTarget(sheet);
       renderer.render(this.desk, camera);
     } else {
@@ -103,19 +111,26 @@ export class Ink {
 }
 
 /** Direções em que o contorno procura o corpo. */
-const AROUND = Array.from({ length: 20 }, (_, index) => {
-  const angle = (index / 20) * Math.PI * 2;
+const SEEKS = 20;
+/**
+ * Vão entre duas buscas vizinhas, em fração da distância delas. Uma ponta mais fina que ele
+ * escaparia de algumas buscas e o contorno sairia em dentes: por isso elas leem o rascunho já
+ * borrado nessa medida.
+ */
+const SEEK_GAP = (Math.PI * 2) / SEEKS;
+const AROUND = Array.from({ length: SEEKS }, (_, index) => {
+  const angle = (index / SEEKS) * Math.PI * 2;
   return `vec2(${Math.cos(angle).toFixed(4)}, ${Math.sin(angle).toFixed(4)})`;
 });
-const seek = (way: string, distance: number) =>
-  `texture2D(uDraft, vAt + ${way} * ${distance.toFixed(5)}).a`;
+const seek = (way: string, distance: number, blur = 'uBlur') =>
+  `textureLod(uDraft, vAt + ${way} * ${distance.toFixed(5)}, ${blur}).a`;
 
 /** Passa o rascunho a limpo: contorno grosso por fora e linhas finas onde uma parte cobre outra. */
 const penMaterial = (outline: number) =>
   new ShaderMaterial({
     depthTest: false,
     depthWrite: false,
-    uniforms: { uDraft: { value: null } },
+    uniforms: { uDraft: { value: null }, uBlur: { value: 0 } },
     vertexShader: `
       varying vec2 vAt;
       void main() {
@@ -124,12 +139,13 @@ const penMaterial = (outline: number) =>
       }`,
     fragmentShader: `
       uniform sampler2D uDraft;
+      uniform float uBlur;
       varying vec2 vAt;
       // No rascunho, a transparência guarda a profundidade: zero é papel em branco.
       // O corpo começa em 0.6; abaixo disso é a beirada, que entra aos poucos para sair lisa.
       float solid(float depth) { return min(depth / 0.6, 1.0); }
       void main() {
-        vec4 paint = texture2D(uDraft, vAt);
+        vec4 paint = textureLod(uDraft, vAt, 0.0);
         float body = solid(paint.a);
         float line = body;
         float rim = body;
@@ -137,9 +153,12 @@ const penMaterial = (outline: number) =>
           (way) => `line = max(line, solid(${seek(way, outline)}));
         rim = max(rim, solid(${seek(way, outline + RIM)}));`,
         ).join('\n        ')}
+        // A leitura borrada deixa a beirada mole: aqui ela volta a ser um traço firme.
+        line = smoothstep(0.3, 0.7, line);
+        rim = smoothstep(0.3, 0.7, rim);
         float nearer = 0.0;
         ${[0, 5, 10, 15]
-          .map((way) => `nearer = max(nearer, ${seek(AROUND[way], INNER_LINE)});`)
+          .map((way) => `nearer = max(nearer, ${seek(AROUND[way], INNER_LINE, '0.0')});`)
           .join('\n        ')}
         float inner = smoothstep(0.018, 0.036, nearer - paint.a) * body;
         vec3 color = paint.rgb * (1.0 - inner * 0.88) * body;
