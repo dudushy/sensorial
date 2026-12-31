@@ -1,11 +1,26 @@
 // Tokens, fontes e base da @shyland-dev/ui.
 @use '@shyland-dev/ui/styles/global';
+// O `global` da lib (1.10.0) não traz o diálogo em folha, só o `index.css`.
+@use '@shyland-dev/ui/styles/dialog.css';
 
 html,
 body {
   background-color: #000000;
   overflow-x: hidden;
   overflow-y: hidden;
+}
+
+// Opção escolhida cheia, como a dos estilos de música, com borda clara: só com a borda azul da lib,
+// parecia o foco do teclado.
+shy-segmented {
+  --shy-segmented-checked-bg: var(--shy-color-primary);
+  --shy-segmented-checked-border: var(--shy-color-on-primary);
+  --shy-segmented-checked-fg: var(--shy-color-on-primary);
+}
+
+// O trilho tem de aparecer mesmo com o valor em zero.
+shy-slider {
+  --shy-slider-track-bg: var(--shy-color-border-strong);
 }
 
 // Ajustes: o show continua aparecendo atrás, para a pessoa ver o que cada ajuste muda.
@@ -33,21 +48,29 @@ dialog.sf-settings-pane.shy-drawer-pane--bottom {
   left: 0;
 }
 
+// A lib põe a marca da aba 1 pixel para fora da barra, que rola: a marca some e aparece uma
+// barra de rolagem. Aqui ela fica do lado de dentro.
+dialog.sf-settings-pane [role='tablist'] {
+  overflow-y: hidden;
+}
+
 // A aba escolhida não pode depender só do tom do texto.
 dialog.sf-settings-pane [role='tab'] {
-  border-bottom-width: calc(var(--shy-responsive-unit) * 1);
+  margin-bottom: 0;
+  border-bottom-width: calc(var(--shy-responsive-unit) * 3);
   border-bottom-style: solid;
   border-bottom-color: transparent;
 }
 
 dialog.sf-settings-pane [role='tab'][aria-selected='true'] {
-  border-bottom-color: var(--shy-color-primary);
+  border-bottom-color: var(--shy-color-text);
   font-weight: 700;
 }
 
-// Deitado, ele vem do lado, largo o bastante para os seis níveis de gráficos caberem em uma linha.
+// Deitado, ele vem do lado, largo o bastante para os seis níveis caberem em uma linha, também nas
+// seções dos efeitos.
 dialog.sf-settings-pane.shy-drawer-pane--end {
-  --shy-drawer-width: calc(var(--shy-responsive-unit) * 200);
+  --shy-drawer-width: calc(var(--shy-responsive-unit) * 220);
 }
 
 @media (min-aspect-ratio: 2/1) {
