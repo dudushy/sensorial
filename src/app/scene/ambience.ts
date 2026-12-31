@@ -520,6 +520,9 @@ export class Ambience {
         // As estrelas se revezam, um grupo em cada tempo.
         size *= 0.78 + 0.22 * Math.cos((music.beat / 4 + side + phase / TURN / 8) * TURN);
       }
+    } else {
+      // Quem atravessa a tela nasce e some fora dela, mas o reflexo ainda pode estar à vista.
+      size *= smooth(age * 2) * smooth((life - age) * 2);
     }
     // Asas batendo: vista de frente, a borboleta fecha e abre.
     const wings = flap && !calm ? 0.62 + 0.38 * Math.sin(age * flap + phase) : 1;
