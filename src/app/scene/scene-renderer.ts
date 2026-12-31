@@ -145,6 +145,11 @@ export interface Film {
    * do mesmo tamanho em toda rodada. Sem isto, é a gravação de um vídeo, sem economia nenhuma.
    */
   live?: boolean;
+  /**
+   * Quantas vezes cada quadro é desenhado, só no roteiro de medição. Uma placa forte descansa
+   * entre os quadros e anda mais devagar; ocupada assim, o tempo dela vira o custo de verdade.
+   */
+  load?: number;
 }
 
 /** Quem decide o que ceder ou recuperar conforme o aparelho dá conta. */
@@ -999,7 +1004,8 @@ export class SceneRenderer implements TrialStage {
     this.updateFloor(seconds, beat, performers);
     if (!shown) return;
     this.cartoon?.draw();
-    this.pipeline.render(seconds);
+    const load = this.film?.load ?? 1;
+    for (let pass = 0; pass < load; pass++) this.pipeline.render(seconds);
     this.drawn++;
   }
 

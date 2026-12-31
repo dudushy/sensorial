@@ -249,6 +249,7 @@ export class App {
         pixelRatio: trial.screen ? 1 : devicePixelRatio || 1,
         calm: false,
         live: true,
+        load: trial.load,
       },
     );
     await scene.load(reportBoot);
@@ -272,7 +273,7 @@ export class App {
       state.held = true;
     };
     void runTrial(scene, clock, takes, speed, trial, held).then((report) =>
-      this.publish({ ...report, preset: chosen }, scene),
+      this.publish({ ...report, preset: chosen, load: trial.load }, scene),
     );
   }
 

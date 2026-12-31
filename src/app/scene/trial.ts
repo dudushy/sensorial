@@ -28,6 +28,8 @@ export interface TrialRequest {
   effects: Effects;
   /** Quadro do roteiro em que a imagem para, para ser fotografada. */
   hold?: number;
+  /** Quantas vezes desenhar cada quadro, para a placa de vídeo não descansar entre eles. */
+  load: number;
 }
 
 /** Passo do relógio do roteiro, em segundos. */
@@ -60,6 +62,7 @@ export function parseTrial(query: URLSearchParams): TrialRequest | undefined {
     screen: width > 0 && height > 0 ? { width, height } : undefined,
     effects,
     hold: query.has('parar') ? Number(query.get('parar')) : undefined,
+    load: Math.max(1, Math.round(Number(query.get('carga')) || 1)),
   };
 }
 
