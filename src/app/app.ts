@@ -45,7 +45,13 @@ const seed = query.has('semente') ? Number(query.get('semente')) : undefined;
 /** Onde a medição deixa o resultado, para quem a rodou ler. */
 const results = window as unknown as {
   sensorialReport?: unknown;
-  sensorialTrial?: { held: boolean; shot(): Promise<Blob | null> };
+  sensorialTrial?: {
+    held: boolean;
+    takes: unknown;
+    shot(): Promise<Blob | null>;
+    /** Com a imagem parada, anda até um quadro do show mais adiante. */
+    seek?(frame: number): Promise<void>;
+  };
 };
 
 /** Teclas que o navegador não aceita como permissão, ou que só navegam. */
@@ -267,10 +273,15 @@ export class App {
       this.score,
     );
     console.info('Roteiro de medição', JSON.stringify(takes));
-    const state = { held: false, shot: () => scene.snapshot() };
+    const state: NonNullable<typeof results.sensorialTrial> = {
+      held: false,
+      takes,
+      shot: () => scene.snapshot(),
+    };
     results.sensorialTrial = state;
-    const held = () => {
+    const held = (seek: (frame: number) => Promise<void>) => {
       state.held = true;
+      state.seek = seek;
     };
     void runTrial(scene, clock, takes, speed, trial, held).then((report) =>
       this.publish({ ...report, preset: chosen, load: trial.load }, scene),
