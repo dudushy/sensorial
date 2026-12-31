@@ -1,4 +1,3 @@
-import { isDark } from './cast';
 import { Random } from '../show/random';
 import { TRANSITION_BEATS } from '../show/score';
 import { Timeline } from '../show/timeline';
@@ -148,7 +147,6 @@ describe('modo bebê', () => {
     const timeline = new Timeline(random, { styles: ['calm'] });
     const show = new Choreographer(random, timeline, width, height);
     Object.assign(show, { density: 0.5, gapless: true });
-    show.contrast = true;
     show.allowFloor(false, 0);
     show.restart();
     const looks = new Set<object>();
@@ -156,7 +154,6 @@ describe('modo bebê', () => {
     for (let beat = 0; beat < 3000; beat += 0.25) {
       const stage = show.stageAt(beat);
       stage.forEach(({ look }) => looks.add(look));
-      expect(stage.some(({ look }) => isDark(look.species))).toBe(false);
       most = Math.max(most, stage.length);
       expect(show.groundAt(beat)).toBe(0);
       if (beat > 12 && !stage.length) throw new Error(`vazio na batida ${beat}`);

@@ -282,7 +282,6 @@ export class SceneRenderer {
     this.choreographer.density = density;
     this.choreographer.gapless = !objects;
     const graphics = renderingOf(quality, definition, scale, effects);
-    this.choreographer.contrast = !graphics.spotlights;
     this.choreographer.allowFloor(graphics.floor, this.timeline.beatAt(this.clock.seconds));
     const looks = (rendering: Rendering) => JSON.stringify({ ...rendering, scale: 0 });
     const sameLevel = looks(graphics) === looks(this.graphics);

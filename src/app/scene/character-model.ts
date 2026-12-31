@@ -19,7 +19,7 @@ import {
 import { Slot, accessoryGeometry, accessorySkin } from './accessories';
 import { sliceDepth } from './depth';
 import { EXPRESSIONS, Expression, FACE_REACH, createFaceTexture } from './faces';
-import { CHARACTERS, isEdible } from './cast';
+import { CHARACTERS, isDark, isEdible } from './cast';
 import { Character, Face } from './character';
 import { frontRelief } from './geometry';
 import { follow, hasArms, swivel, trickNear } from './limbs';
@@ -411,10 +411,11 @@ export class CharacterModel {
     this.motion = new Motion(feel);
     const motion = this.motion.uniforms;
     const { wet } = feel;
+    const rim = isDark(look.species) ? 1 : 0;
     if (!graphics.economy) this.materials.push((this.shadow = motionShadow(motion)));
     this.add(
       parts.body,
-      skinMaterial(character.skin, { hue, brightness, dew, wet, motion, graphics, markings }),
+      skinMaterial(character.skin, { hue, brightness, dew, wet, motion, graphics, markings, rim }),
       0,
     );
     if (parts.detail) {
@@ -426,6 +427,7 @@ export class CharacterModel {
           motion,
           graphics,
           markings,
+          rim,
         }),
         1,
       );

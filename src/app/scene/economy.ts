@@ -23,6 +23,7 @@ varying mediump vec3 vShade;
 varying mediump vec3 vFacing;
 varying mediump float vDepth;
 uniform mediump float uGloss;
+uniform mediump float uRim;
 void main() {
   mediump vec3 n = normalize(vFacing);
   // A divisa entre luz e sombra tem a largura de um pixel da folha: mais fina que isso, ela
@@ -37,6 +38,8 @@ void main() {
   // sairia como um fio branco, que borrado vira uma faixa cinza: ali ele não entra.
   shine *= 1.0 - smoothstep(0.15, 0.35, length(fwidth(n)));
   color = mix(color, vec3(1.0), shine * min(uGloss * 1.6, 0.75));
+  // Contorno de luz branca em quem é quase preto.
+  color = mix(color, vec3(1.0), uRim * min(1.0, 1.1 * pow(1.0 - abs(n.z), 2.6)));
   // A transparência guarda a profundidade, para o \`ink.ts\` saber onde passar as linhas.
   gl_FragColor = vec4(color, 0.6 + 0.35 * (1.0 - vDepth));
 }

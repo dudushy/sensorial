@@ -13,7 +13,7 @@ import {
 } from './formations';
 import { colorClash } from './colors';
 import { Look, createLook } from './looks';
-import { Family, castFor, isDark } from './cast';
+import { Family, castFor } from './cast';
 import { smooth } from './easing';
 import type { Arms } from './gestures';
 import {
@@ -174,7 +174,6 @@ export class Choreographer {
    */
   gapless = false;
   /** Só quem se destaca no preto. */
-  private vivid = false;
   /** Se algumas danças são de pé no palco. */
   private staged = true;
   private readonly actors: Actor[] = [];
@@ -276,13 +275,6 @@ export class Choreographer {
         offstage: true,
       }),
     );
-  }
-
-  /** Sem holofote, quem é quase preto não entra. Quem já está em cena sai na hora dele. */
-  set contrast(vivid: boolean) {
-    if (vivid === this.vivid) return;
-    this.vivid = vivid;
-    this.renewCast();
   }
 
   /** Liga ou desliga as danças no chão. Quem está nele sai voando na hora. */
@@ -408,12 +400,7 @@ export class Choreographer {
   }
 
   private gatherCast(): void {
-    const cast = castFor(this.random);
-    this.cast = this.vivid
-      ? cast
-          .map((family) => ({ ...family, members: family.members.filter((one) => !isDark(one)) }))
-          .filter(({ members }) => members.length)
-      : cast;
+    this.cast = castFor(this.random);
     this.queue = [];
   }
 

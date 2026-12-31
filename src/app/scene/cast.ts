@@ -13,7 +13,7 @@ const CATEGORIES = [FRUITS, VEGETABLES, SWEETS, FOODS, INSTRUMENTS, PLAYTHINGS, 
 /** Todo mundo que pode subir ao palco. */
 export const CHARACTERS: Character[] = CATEGORIES.flat();
 
-/** Quase todos pretos: em fundo preto, sem holofote atrás, mal se veem. */
+/** Quase todos pretos: ganham um contorno de luz branca, para não sumirem no fundo preto. */
 const DARK = ['gato preto', 'tucano', 'enroladinho de sushi', 'orca'];
 export const isDark = (species: number): boolean => DARK.includes(CHARACTERS[species].name);
 

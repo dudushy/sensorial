@@ -70,7 +70,7 @@ const FRAGMENT = `
 varying vec3 vSkin;
 varying float vTurning;
 uniform mat3 normalMatrix;
-uniform float uHue, uFuzz, uDew, uWet;
+uniform float uHue, uFuzz, uDew, uWet, uRim;
 uniform vec4 uRipple;
 uniform vec2 uMottle, uStreaks, uNet;
 uniform vec3 uSpots, uPores, uFlesh;
@@ -219,6 +219,8 @@ interface SkinOptions {
   motion?: MotionUniforms;
   graphics?: SkinGraphics;
   markings?: Markings;
+  /** Contorno de luz branca, de 0 a 1, para quem é escuro demais. */
+  rim?: number;
 }
 
 /**
@@ -235,6 +237,7 @@ export function skinMaterial(
     motion = STILL,
     graphics,
     markings,
+    rim = 0,
   }: SkinOptions = {},
 ): Material {
   const { mottle, spots, pores, streaks, net, fuzz = 0, flesh } = skin;
@@ -245,6 +248,7 @@ export function skinMaterial(
     uBlushColor: { value: blushColor(markings) },
     uHue: { value: (hue * Math.PI) / 180 },
     uFuzz: { value: fuzz },
+    uRim: { value: rim },
     uDew: { value: dew },
     uWet: { value: wet },
     uMottle: { value: [mottle?.scale ?? 1, (mottle?.strength ?? 0) * strength] },
@@ -353,6 +357,9 @@ export function skinMaterial(
         {
           float rim = 1.0 - abs(dot(normal, normalize(vViewPosition)));
           totalEmissiveRadiance += mix(diffuseColor.rgb, vec3(1.0), 0.35) * rim * rim * uFuzz;
+          // Pela forma, sem o relevo da casca: o pelo do gato preto ficaria cinza.
+          float edge = 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition)));
+          totalEmissiveRadiance += vec3(1.1) * pow(edge, 2.6) * uRim;
           #ifdef CINEMATIC
           // Luz que entra na polpa e sai do lado da sombra, mais quente.
           float facing = dot(normal, normalize(vec3(-0.36, 0.6, 0.72)));
