@@ -361,6 +361,13 @@ export class SceneRenderer implements TrialStage {
     this.resizeObserver?.observe(fresh);
   }
 
+  /** O que o teste da abertura mediu, para o diagnóstico do aparelho. */
+  readonly opening: {
+    rhythm?: number;
+    budget: number;
+    tests: { quality: Quality; scale: number; cost?: number }[];
+  } = { budget: 0, tests: [] };
+
   /** Quadros desenhados até agora e tamanho real da imagem, para os ajustes. */
   get reading(): { frames: number; width: number; height: number } {
     const { width, height } = this.canvas;
@@ -469,18 +476,22 @@ export class SceneRenderer implements TrialStage {
       report(0.35 + 0.35 * done, `Montando os personagens: ${name}`),
     );
 
-    const test = (step: number) => {
-      const { quality } = this.tuner.current();
+    const test = async (step: number) => {
+      const { quality, scale } = this.tuner.current();
       report(
         0.7 + 0.2 * (1 - 0.7 ** step),
         `Testando o aparelho: gráficos ${QUALITY_NAMES[quality]}`,
       );
-      return this.rehearse();
+      const cost = await this.rehearse();
+      this.opening.tests.push({ quality, scale, cost });
+      return cost;
     };
     // Quem manda é o ritmo da tela: na bateria, o navegador pode limitar a 30 quadros.
     // No roteiro de medição com o nível fixo, não há o que testar.
     const rhythm = this.tuner.fixed ? undefined : await this.rhythm();
     const budget = Math.max(REHEARSAL.target, rhythm ?? 0) * REHEARSAL.slack;
+    this.opening.rhythm = rhythm;
+    this.opening.budget = budget;
     // O prazo da subida conta daqui: aparelho que demorou a montar o elenco também é testado.
     const testing = performance.now();
     let step = 1;
