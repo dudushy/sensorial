@@ -8,7 +8,7 @@ import {
 } from '../engine';
 import type { Report } from '../../boot';
 import { Preset, Quality, Rendering, renderingOf } from '../settings/graphics';
-import { Direction, directionOf } from '../show/direction';
+import { Direction, burstAt, directionOf, marksAt } from '../show/direction';
 import { Random } from '../show/random';
 import { accentAt } from '../show/pulse';
 import type { Act } from '../show/score';
@@ -115,6 +115,8 @@ const CROWDED = 4;
 const BACKDROP = { pace: [0.55, 1.2], seconds: 5 } as const;
 /** Em quanto tempo o foco passa dos objetos para as luzes, e de volta. */
 const REFOCUS_SECONDS = 2.2;
+/** Quanto dos objetos some enquanto alguém dança sozinho sob o holofote. */
+const SOLO_CLEARING = 0.65;
 /** Buraco maior que isto entre dois quadros é pausa, e não movimento. */
 const LONGEST_FRAME_SECONDS = 0.25;
 
@@ -193,11 +195,20 @@ export class SceneRenderer {
     y: 0,
     size: 1,
     lift: 0,
+    hue: null,
+    featured: false,
   }));
   private readonly feet: Footing[] = [];
-  private readonly floorLight = { glow: 0, pools: 0 };
+  private readonly floorLight = { glow: 0, pools: 0, discs: 0, marks: 0 };
   private readonly musicCue = { beat: 0, accent: 0, part: 0 };
-  private readonly lightCue: LightCue = { share: 0, plan: 'drift', beat: 0, accent: 0 };
+  private readonly lightCue: LightCue = {
+    share: 0,
+    plan: 'drift',
+    beat: 0,
+    accent: 0,
+    focus: 0.5,
+    follow: 0,
+  };
   private readonly stance: Acting = {
     floor: 0,
     ground: 0,
@@ -231,7 +242,17 @@ export class SceneRenderer {
   /** Quanto o chão do palco aparece, de 0 a 1. */
   private ground = 0;
   /** Animação do fundo, que segue a música com calma, e o relógio próprio dele. */
-  private backdrop = { level: NaN, seconds: 0, at: 0, objects: 0, lights: 0, glow: 0, pools: 0 };
+  private backdrop = {
+    level: NaN,
+    seconds: 0,
+    at: 0,
+    objects: 0,
+    lights: 0,
+    glow: 0,
+    pools: 0,
+    discs: 0,
+    marks: 0,
+  };
   private direction!: Direction;
   /** Quem espera para entrar e ainda não tem malha. */
   private pending: number[] = [];
@@ -862,6 +883,15 @@ export class SceneRenderer {
     // Só procura quem saiu quando alguém saiu.
     if (this.models.size > performers.length) this.dismissGone(turn);
     this.stage.ground = this.ground;
+    // Um holofote só para quem tem o destaque; sem ninguém, ele volta ao desenho da dança.
+    const cue = this.lightCue;
+    cue.follow = 0;
+    for (let index = 0; index < performers.length; index++) {
+      const performer = performers[index];
+      if (!performer.featured) continue;
+      cue.focus = (performer.x + performer.pose.dx) / this.width;
+      cue.follow = this.reducedMotion.matches ? 0 : this.ground;
+    }
     this.updateLights(seconds, beat);
     this.updateFloor(seconds, beat, performers);
     this.cartoon?.draw();
@@ -887,18 +917,22 @@ export class SceneRenderer {
     const { feet, floorLight } = this;
     feet.length = Math.min(performers.length, this.footings.length);
     for (let index = 0; index < feet.length; index++) {
-      const { x, y, size, pose } = performers[index];
+      const { x, y, size, pose, look, featured } = performers[index];
       const foot = (feet[index] = this.footings[index]);
+      foot.hue = look.hue;
+      foot.featured = featured;
       foot.x = x + pose.dx - width / 2;
       foot.y = height / 2 - (y + size / 2);
       foot.size = size;
       foot.lift = Math.max(0, -pose.dy);
     }
-    const { glow, pools } = this.backdrop;
+    const { glow, pools, discs, marks } = this.backdrop;
     // Com os holofotes desligados nos ajustes, só a luz do próprio piso mostra onde se dança.
     const least = this.graphics.spotlights ? 0 : 0.35;
     floorLight.glow = stage.rehearsing ? 1 : Math.max(least, glow);
     floorLight.pools = stage.rehearsing ? 1 : pools;
+    floorLight.discs = stage.rehearsing ? 1 : discs;
+    floorLight.marks = stage.rehearsing ? 1 : marks;
     floor.update(seconds, this.ground, accent, stage.pools, feet, floorLight);
   }
 
@@ -919,7 +953,14 @@ export class SceneRenderer {
       Object.assign(backdrop, { level: target, objects, lights, ...floor });
     }
     const refocus = 1 - Math.exp(-elapsed / REFOCUS_SECONDS);
-    backdrop.objects += (this.direction.objects - backdrop.objects) * refocus;
+    // No refrão, uma chuva curta de confete, que logo deixa o palco limpo.
+    // E, quando alguém tem o destaque, o fundo se esvazia: os olhos vão para ele.
+    const objects =
+      Math.max(this.direction.objects, burstAt(this.direction, act, beat)) *
+      (1 - SOLO_CLEARING * this.lightCue.follow);
+    backdrop.objects += (objects - backdrop.objects) * refocus;
+    backdrop.discs += (this.direction.floor.discs - backdrop.discs) * refocus;
+    backdrop.marks += (marksAt(this.direction, act, beat) - backdrop.marks) * refocus;
     backdrop.lights += (this.direction.lights - backdrop.lights) * refocus;
     backdrop.glow += (this.direction.floor.glow - backdrop.glow) * refocus;
     backdrop.pools += (this.direction.floor.pools - backdrop.pools) * refocus;

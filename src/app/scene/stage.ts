@@ -354,7 +354,84 @@ const troupe: StageFactory = (width, height, random, wanted) => {
   };
 };
 
+/**
+ * Solo: o coro sai pelas coxias e quem fica toma o palco inteiro, de um lado para o outro e da
+ * beira até o fundo. Os giros ficam por conta dos passos.
+ */
+const spotlight: StageFactory = (width, height, random) => {
+  const size = min(height * 0.58, width * 0.5);
+  const reach = max(0, width / 2 - size * 0.75) * 0.8;
+  const way = random.pick([1, -1]);
+  return {
+    count: 1,
+    grounded: true,
+    lead: 0,
+    spotAt: (_slot, beat) => {
+      const across = (beat * TURN) / 64;
+      return standing(width, height, size, {
+        x: width / 2 + way * reach * sin(across),
+        depth: 0.3 - 0.26 * cos((beat * TURN) / 48),
+        // Olha para onde anda, sem dar as costas.
+        yaw: way * 0.5 * cos(across),
+        slack: size * 0.3,
+      });
+    },
+  };
+};
+
+/** Quantas batidas o desfile leva para ir e voltar, e o destaque, para costurar o grupo. */
+const PARADE = { beats: 64, weave: 32, front: 0.22, back: 0.78 };
+
+/**
+ * Desfile: o grupo anda junto, em duas fileiras, de um lado do palco ao outro. Quem tem o
+ * destaque costura por dentro dele, da frente para o fundo e de volta, sempre pelos vãos.
+ */
+const parade: StageFactory = (width, height, random, wanted) => {
+  const portrait = height > width;
+  const chorus = clampCount(wanted - 1, 3, portrait ? 4 : 7);
+  const front = Math.ceil(chorus / 2);
+  const size = min(height * 0.4, (width * 0.6) / (front * 1.2 + 0.2));
+  const cell = size * 1.2;
+  const block = (front - 1) * cell + size * 1.3;
+  const travel = max(0, (width - block) / 2);
+  const way = random.pick([1, -1]);
+  /** Onde há vão em uma fileira: no meio, se ela é par; meio lugar ao lado, se é ímpar. */
+  const gap = (across: number) => (across % 2 ? cell / 2 : 0);
+  return {
+    count: chorus + 1,
+    grounded: true,
+    lead: 0,
+    spotAt: (slot, beat) => {
+      const turn = (beat * TURN) / PARADE.beats;
+      const center = width / 2 + way * travel * sin(turn);
+      // Todos olham para onde o grupo vai.
+      const yaw = way * 0.55 * cos(turn);
+      if (!slot) {
+        const depth = 0.5 - 0.5 * cos((beat * TURN) / PARADE.weave);
+        const through = smooth((depth - PARADE.front) / (PARADE.back - PARADE.front));
+        return standing(width, height, size, {
+          x: center + gap(front) + (gap(chorus - front) - gap(front)) * through,
+          depth,
+          yaw,
+          slack: size * 0.05,
+        });
+      }
+      const place = slot - 1;
+      const behind = place >= front;
+      const across = behind ? chorus - front : front;
+      return standing(width, height, size, {
+        x: center + ((behind ? place - front : place) - (across - 1) / 2) * cell,
+        depth: behind ? PARADE.back : PARADE.front,
+        yaw,
+        slack: size * 0.08,
+      });
+    },
+  };
+};
+
 export const STAGES = {
+  spotlight,
+  parade,
   couple,
   ballroom,
   tango,
@@ -371,19 +448,19 @@ export const STAGE_KINDS = Object.keys(STAGES) as StageKind[];
 /** Números que combinam com cada estilo de música, quando a dança é a de festa. */
 export const STYLE_STAGES: Partial<Record<MusicStyle, readonly StageKind[]>> = {
   brazil: ['conga', 'troupe', 'squareDance'],
-  latin: ['conga', 'showcase', 'troupe'],
+  latin: ['conga', 'showcase', 'parade'],
   jazz: ['chorusLine', 'showcase'],
   folk: ['squareDance', 'squareDance', 'troupe'],
-  rock: ['showcase', 'troupe'],
-  pop: ['troupe', 'chorusLine', 'showcase'],
-  electronic: ['showcase', 'troupe'],
+  rock: ['showcase', 'troupe', 'parade'],
+  pop: ['troupe', 'parade', 'showcase', 'chorusLine'],
+  electronic: ['showcase', 'troupe', 'parade'],
   classical: ['chorusLine', 'troupe'],
 };
 
 /** Formações no chão que combinam com cada dança. */
 export const DANCE_STAGES: Record<DanceStyle, readonly StageKind[]> = {
-  party: ['chorusLine', 'showcase', 'squareDance', 'conga', 'troupe', 'showcase', 'troupe'],
+  party: ['chorusLine', 'showcase', 'parade', 'squareDance', 'conga', 'troupe', 'parade'],
   tango: ['tango', 'couple', 'tango', 'ballroom', 'showcase'],
   waltz: ['ballroom', 'couple', 'ballroom', 'corps'],
-  ballet: ['corps', 'showcase', 'chorusLine', 'corps', 'couple'],
+  ballet: ['corps', 'showcase', 'chorusLine', 'corps', 'parade'],
 };

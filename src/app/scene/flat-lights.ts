@@ -58,7 +58,14 @@ export class FlatLights {
     height: number,
     /** Onde os fachos terminam, do centro da tela para cima. */
     bottom: number,
-    cue: { share: number; plan: LightPlan; beat: number; accent: number },
+    cue: {
+      share: number;
+      plan: LightPlan;
+      beat: number;
+      accent: number;
+      focus: number;
+      follow: number;
+    },
   ): void {
     const jump = Number.isNaN(this.last);
     const elapsed = Math.min(LONGEST_STEP_SECONDS, Math.max(0, seconds - this.last || 0));
@@ -69,9 +76,12 @@ export class FlatLights {
     for (let index = 0; index < this.beams.length; index++) {
       const beam = this.beams[index];
       lampAt(plan, beat, index, this.beams.length, place);
-      beam.x += (place.x - beam.x) * glide;
-      beam.from += (place.from - beam.from) * glide;
-      beam.power += (place.power * share - beam.power) * glide;
+      // O primeiro desce reto sobre quem tem o destaque.
+      const follow = index ? 0 : cue.follow;
+      const power = place.power * share;
+      beam.x += (place.x + (cue.focus - place.x) * follow - beam.x) * glide;
+      beam.from += (place.from + (cue.focus - place.from) * follow - beam.from) * glide;
+      beam.power += (power + (Math.max(power, 0.95) - power) * follow - beam.power) * glide;
       const turn = Math.floor(beat / COLOR_BEATS) * 0.382 + index / this.beams.length;
       beam.color.lerp(this.wanted.setHSL(turn % 1, 1, 0.5), jump ? 1 : glide * 0.4);
       const { mesh } = beam;

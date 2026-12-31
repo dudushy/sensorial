@@ -47,7 +47,13 @@ export interface LightCue {
   beat: number;
   /** Brilho do tempo forte, de 0 a 1. */
   accent: number;
+  /** Onde está o destaque, de 0 a 1 na largura da tela, e quanto um holofote vai atrás dele. */
+  focus: number;
+  follow: number;
 }
+
+/** Holofote que segue o destaque: desce reto sobre ele, mais fechado e forte que os outros. */
+const FOLLOW = { radius: 0.24, power: 0.95 };
 
 /** Em quanto tempo o holofote chega ao lugar novo e troca de cor. */
 const GLIDE_SECONDS = 0.5;
@@ -283,32 +289,40 @@ export class StageLights {
           (1 - smooth((seconds - lamp.offAt) / FADE_SECONDS));
       lampAt(plan, calm ? 0 : beat, index, this.lamps.length, place);
       const { now } = lamp;
+      // O primeiro larga o desenho da dança para seguir quem tem o destaque.
+      const follow = index ? 0 : cue.follow;
+      const toward = (plain: number, followed: number) => plain + (followed - plain) * follow;
+      const power = idle + (place.power - idle) * share;
       // Cada valor vai do passeio para o desenho da dança, e chega aos poucos.
-      now.x += (lamp.x + (place.x - lamp.x) * share - now.x) * glide;
+      now.x += (toward(lamp.x + (place.x - lamp.x) * share, cue.focus) - now.x) * glide;
       now.y += (lamp.y + (0.52 - lamp.y) * share - now.y) * glide;
-      now.from += (lamp.from + (place.from - lamp.from) * share - now.from) * glide;
-      now.radius += (lamp.radius + (SHOW_RADIUS - lamp.radius) * share - now.radius) * glide;
-      now.power += (idle + (place.power - idle) * share - now.power) * glide;
+      now.from +=
+        (toward(lamp.from + (place.from - lamp.from) * share, cue.focus) - now.from) * glide;
+      now.radius +=
+        (toward(lamp.radius + (SHOW_RADIUS - lamp.radius) * share, FOLLOW.radius) - now.radius) *
+        glide;
+      now.power += (toward(power, Math.max(power, FOLLOW.power)) - now.power) * glide;
       // As cores giram juntas pelo arco-íris, sempre distantes umas das outras.
       const turn = Math.floor(beat / COLOR_BEATS) * 0.382 + index / this.lamps.length;
       this.wanted.setHSL(((turn % 1) + 1) % 1, 0.9, 0.65).lerp(lamp.idleColor, 1 - share);
       lamp.color.lerp(this.wanted, recolor);
-      const power = this.rehearsing
+      const shown = this.rehearsing
         ? 1
         : now.power < 0.004
           ? 0
-          : now.power * (1 + ACCENT * accent * share);
-      if (power > this.brightest) {
-        this.brightest = power;
+          : now.power * (1 + ACCENT * accent * Math.max(share, follow));
+      if (shown > this.brightest) {
+        this.brightest = shown;
         this.sun.at.set(now.from, 0.99);
-        this.sun.color.copy(lamp.color).multiplyScalar(power);
+        this.sun.color.copy(lamp.color).multiplyScalar(shown);
       }
-      this.placeLamp(lamp, power, seconds, width, height, calm ? 0 : 1 - share);
+      const roaming = calm ? 0 : (1 - share) * (1 - follow);
+      this.placeLamp(lamp, shown, seconds, width, height, roaming);
       const pool = this.pools[index];
       pool.x = lamp.light.target.position.x;
       pool.radius = unit * now.radius;
-      pool.power = power;
-      this.placeLens(lamp, index, power, unit, width, height);
+      pool.power = shown;
+      this.placeLens(lamp, index, shown, unit, width, height);
     }
     this.flares.instanceMatrix.needsUpdate = true;
     if (this.flares.instanceColor) this.flares.instanceColor.needsUpdate = true;

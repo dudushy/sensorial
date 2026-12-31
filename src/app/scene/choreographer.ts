@@ -13,7 +13,8 @@ import {
 } from './formations';
 import { colorClash } from './colors';
 import { Look, createLook } from './looks';
-import { Family, castFor } from './cast';
+import { CHARACTERS, Family, castFor } from './cast';
+import { TONES } from './tones';
 import { smooth } from './easing';
 import type { Arms } from './gestures';
 import {
@@ -100,6 +101,31 @@ const GROOVE = 0.05;
 /** Antes de o refrão explodir, o grupo se agacha; e estica de uma vez quando ele chega. */
 const CROUCH = { depth: 0.13, beats: 4, release: 0.6 };
 
+/**
+ * Partes em que o coro sai e o palco fica com um só: a chance de cada uma. É o contraste que faz
+ * a volta do grupo ter graça.
+ */
+const SOLOS: Partial<Record<Role, number>> = { break: 0.6, bridge: 0.45, intro: 0.35 };
+/**
+ * Entradas e saídas uma a uma: no máximo tantas batidas entre o primeiro e o último, e tantas
+ * entre um e o seguinte. O último chega junto com a parte nova da música.
+ */
+const STAGGER = { most: 8, step: 1.5 };
+/** Entre quantas famílias a trupe escolhe as três de cores mais distantes. */
+const TROUPE_CHOICES = 8;
+/** Chance de alguém do coro vir em outra versão da mesma família: inteiro, cortado, em fatia. */
+const VARIANT = 0.25;
+
+/** Papel no elenco: quem tem o destaque, ou um dos dois grupos do coro. */
+type Part = 'star' | 0 | 1;
+
+/** Elenco de uma música: poucos personagens, repetidos com pequenas diferenças. */
+interface Troupe {
+  families: Record<Part, Family>;
+  /** A versão que quase todos de cada papel usam. */
+  faces: Record<Part, number>;
+}
+
 /** Ordem dos passos na coreografia: o refrão volta, e o público reconhece. */
 const ROUTINES = ['AABB', 'ABAB', 'ABAC', 'AABA', 'ABCB', 'AABC', 'ABBA'];
 /** Quanto a onda demora para atravessar o grupo, em batidas. */
@@ -125,10 +151,16 @@ interface Dance {
   routine: string;
   /** Passos da coreografia, por letra e grupo, sorteados no primeiro uso. */
   steps: Map<string, Move>;
+  /** Grupo do coro que dança esta parte, quando ela não pede os dois. */
+  chorus: 0 | 1;
 }
 
 interface Actor {
   look: Look;
+  part: Part;
+  /** Quando começa a andar para o lugar novo, depois da troca, e quanto a caminhada dura. */
+  delay: number;
+  walk: number;
   /** Lugar na dança atual e na anterior; -1 é fora da tela. */
   slot: number;
   previousSlot: number;
@@ -156,6 +188,8 @@ export interface Performer {
   yaw: number;
   /** De 0, na beira do palco, a 1, no fundo. */
   depth: number;
+  /** É o destaque deste instante: a luz vai atrás dele. */
+  featured: boolean;
 }
 
 /** Quantos da fila disputam a vaga pela cor. */
@@ -187,6 +221,9 @@ export class Choreographer {
   /** Famílias da cena que ainda não entraram nesta rodada. */
   private cast: Family[] = [];
   private queue: Family[] = [];
+  private troupe!: Troupe;
+  /** Danças criadas: os dois grupos do coro se revezam. */
+  private dances = 0;
   private current: Dance;
   private previous?: Dance;
   /** Posições congeladas quando a tela gira no meio de uma dança. */
@@ -211,8 +248,12 @@ export class Choreographer {
     this.gatherCast();
     this.current = this.createDance(0);
     for (let index = 0; index < MAX_ACTORS; index++) {
+      const part: Part = index ? (index % 2 ? 0 : 1) : 'star';
       this.actors.push({
-        look: this.drawLook(),
+        look: this.drawLook(part),
+        part,
+        delay: 0,
+        walk: TRANSITION_BEATS,
         slot: index < this.current.formation.count ? index : -1,
         previousSlot: -1,
         wing: { x: -width, y: height / 2, size: 1, room: { x: 0, up: 0 } },
@@ -278,6 +319,8 @@ export class Choreographer {
       Object.assign(actor, {
         slot: index < this.current.formation.count ? index : -1,
         previousSlot: -1,
+        delay: 0,
+        walk: TRANSITION_BEATS,
         moveStart: 0,
         moveBeats: 0,
         offstage: true,
@@ -289,6 +332,9 @@ export class Choreographer {
   allowFloor(staged: boolean, beat: number): void {
     if (staged === this.staged) return;
     this.staged = staged;
+    // Com chão, o elenco é uma trupe; sem ele, cada um é diferente. Quem espera fora já troca.
+    for (const actor of this.actors)
+      if (actor.offstage) actor.look = this.drawLook(actor.part, actor);
     if (!staged && this.current.formation.grounded) this.nextDance(beat);
   }
 
@@ -322,6 +368,10 @@ export class Choreographer {
     stage.length = 0;
     const ground = this.groundAt(beat);
     const groove = this.grooveAt(beat);
+    const { formation, startBeat } = this.current;
+    // O destaque só vale no chão, e depois de todos chegarem.
+    const settled = !!formation.grounded && beat >= startBeat + TRANSITION_BEATS;
+    const soloist = settled ? (formation.soloistAt?.(beat) ?? formation.lead ?? -1) : -1;
     let energy = 0;
     for (let index = 0; index < this.actors.length; index++) {
       const actor = this.actors[index];
@@ -330,7 +380,7 @@ export class Choreographer {
       const offstage = this.isOffstage(home);
       if (offstage) {
         // Troca escondida: quem volta é sempre outro.
-        if (!actor.offstage) actor.look = this.drawLook(actor);
+        if (!actor.offstage) actor.look = this.drawLook(actor.part, actor);
       } else {
         energy += MOVE_ENERGY[actor.move.kind] * (0.6 + 0.4 * actor.move.amount);
         const progress = (beat - actor.moveStart) / actor.moveBeats;
@@ -356,6 +406,7 @@ export class Choreographer {
           arms,
           yaw: 0.5,
           depth: 0.5,
+          featured: false,
         });
         performer.look = actor.look;
         performer.x = home.x;
@@ -367,6 +418,7 @@ export class Choreographer {
         performer.arms = arms;
         performer.yaw = home.yaw ?? 0;
         performer.depth = home.depth ?? 0;
+        performer.featured = actor.slot !== -1 && actor.slot === soloist;
         stage.push(performer);
       }
       actor.offstage = offstage;
@@ -404,20 +456,47 @@ export class Choreographer {
   /** A cena acabou: quem espera fora já é da próxima, e quem sai volta como outro. */
   private renewCast(): void {
     this.gatherCast();
-    for (const actor of this.actors) if (actor.offstage) actor.look = this.drawLook(actor);
+    for (const actor of this.actors) {
+      if (actor.offstage) actor.look = this.drawLook(actor.part, actor);
+    }
   }
 
   private gatherCast(): void {
-    this.cast = castFor(this.random);
+    const { random } = this;
+    this.cast = castFor(random);
     this.queue = [];
+    // Poucos personagens, mas de cores bem diferentes: o palco continua colorido.
+    const choices = random.shuffle([...this.cast]).slice(0, TROUPE_CHOICES);
+    const toneOf = ({ members: [species] }: Family) => TONES[CHARACTERS[species].name] ?? null;
+    const picked: Family[] = [];
+    for (let part = 0; part < 3; part++) {
+      const clash = (family: Family) =>
+        picked.reduce((sum, other) => sum + colorClash(toneOf(family), toneOf(other)), 0);
+      const left = choices.filter((family) => !picked.includes(family));
+      if (!left.length) break;
+      picked.push(left.reduce((one, other) => (clash(other) < clash(one) ? other : one)));
+    }
+    const [star, first = star, second = first] = picked;
+    const families: Troupe['families'] = { star, 0: first, 1: second };
+    const face = (family: Family) => random.pick(family.members);
+    this.troupe = { families, faces: { star: face(star), 0: face(first), 1: face(second) } };
+  }
+
+  /** Alguém da trupe: o mesmo personagem dos colegas, com outra roupa, outro tom e outro tamanho. */
+  private troupeLook(part: Part): Look {
+    const { random, troupe } = this;
+    const varied = part !== 'star' && random.chance(VARIANT);
+    const species = varied ? random.pick(troupe.families[part].members) : troupe.faces[part];
+    return createLook(random, species);
   }
 
   /**
    * O próximo da fila, em uma das versões: inteiro, cortado, descascado... Entre os primeiros,
    * entra o de cor mais diferente de quem já está no palco.
    */
-  private drawLook(leaving?: Actor): Look {
+  private drawLook(part: Part, leaving?: Actor): Look {
     const { random } = this;
+    if (this.staged) return this.troupeLook(part);
     if (this.queue.length < COLOR_CHOICES) {
       const waiting = new Set(this.queue);
       const again = this.cast.filter((family) => !waiting.has(family));
@@ -468,6 +547,7 @@ export class Choreographer {
       ensemble: (formation.grounded ? this.stageEnsembleBag : this.ensembleBag).draw(),
       canonStep: this.random.pick([0.5, 1, 2, 3]),
       steps: new Map(),
+      chorus: this.dances++ % 2 ? 1 : 0,
     };
   }
 
@@ -493,6 +573,10 @@ export class Choreographer {
     const past = this.streak > 0 ? AFTER_STAGE : AFTER_FLIGHT;
     const contrast = past[Math.min(past.length - 1, Math.abs(this.streak))];
     const share = this.staged ? STAGE_SHARE[style] : 0;
+    if (share && role && random.chance(SOLOS[role] ?? 0)) {
+      this.streak = Math.max(0, this.streak) + 1;
+      return { kind: 'spotlight', formation: STAGES.spotlight(this.width, this.height, random, 1) };
+    }
     const grounded = random.chance(share * ((role && STAGE_MOOD[role]) ?? 1) * contrast);
     this.streak = grounded ? Math.max(0, this.streak) + 1 : Math.min(0, this.streak) - 1;
     if (grounded) {
@@ -535,14 +619,19 @@ export class Choreographer {
     for (const slot of slots) {
       const spot = this.spotIn(this.current, slot, arrival, arrival);
       const wantsNew = this.random.chance(0.3);
+      const wanted = this.partFor(this.current, slot);
       let best = -1;
       let bestCost = Infinity;
       for (const index of free) {
         const from = before[index];
         const outside = this.isOffstage(from);
-        const cost = outside
-          ? (wantsNew ? 0 : this.width + this.height) + index * 1e-3
-          : Math.hypot(from.x - spot.x, from.y - spot.y);
+        // Papel trocado custa mais que buscar alguém fora da tela.
+        const miscast = wanted === undefined || this.actors[index].part === wanted ? 0 : 1;
+        const cost =
+          (outside
+            ? (wantsNew ? 0 : this.width + this.height) + index * 1e-3
+            : Math.hypot(from.x - spot.x, from.y - spot.y)) +
+          miscast * 3 * (this.width + this.height);
         if (cost < bestCost) [best, bestCost] = [index, cost];
       }
       free.delete(best);
@@ -553,6 +642,45 @@ export class Choreographer {
     for (const index of free) {
       const actor = this.actors[index];
       if (actor.previousSlot !== -1) actor.wing = this.wingFor(before[index]);
+    }
+    this.stagger(before, arrival);
+  }
+
+  /** O papel que um lugar pede; no modo sem chão, nenhum: cada um é diferente. */
+  private partFor(dance: Dance, slot: number): Part | undefined {
+    if (!this.staged) return undefined;
+    const { formation, ensemble } = dance;
+    if (slot === (formation.lead ?? 0)) return 'star';
+    const divided = ensemble === 'alternate' || ensemble === 'callAndResponse';
+    return formation.paired || divided ? (slot % 2 ? 1 : 0) : dance.chorus;
+  }
+
+  /**
+   * Quem entra e quem sai vai um de cada vez, em fila: primeiro entra quem anda mais, e primeiro
+   * sai quem está mais perto da coxia.
+   */
+  private stagger(before: Spot[], arrival: number): void {
+    const far = (from: Spot, to: Spot) => Math.hypot(from.x - to.x, from.y - to.y);
+    const entering: { actor: Actor; distance: number }[] = [];
+    const leaving: { actor: Actor; distance: number }[] = [];
+    this.actors.forEach((actor, index) => {
+      actor.delay = 0;
+      actor.walk = TRANSITION_BEATS;
+      if (this.snapshot || (actor.slot === -1) === (actor.previousSlot === -1)) return;
+      if (actor.slot === -1) leaving.push({ actor, distance: far(before[index], actor.wing) });
+      else {
+        const spot = this.spotIn(this.current, actor.slot, arrival, arrival);
+        entering.push({ actor, distance: -far(actor.wing, spot) });
+      }
+    });
+    for (const line of [entering, leaving]) {
+      if (line.length < 2) continue;
+      line.sort((one, other) => one.distance - other.distance);
+      const spread = Math.min(STAGGER.most, STAGGER.step * (line.length - 1));
+      line.forEach(({ actor }, order) => {
+        actor.delay = (spread * order) / (line.length - 1);
+        actor.walk = TRANSITION_BEATS - spread;
+      });
     }
   }
 
@@ -616,7 +744,7 @@ export class Choreographer {
       (actor.previousSlot === -1
         ? actor.wing
         : this.spotIn(this.previous, actor.previousSlot, beat, startBeat));
-    const progress = smooth((beat - startBeat) / TRANSITION_BEATS);
+    const progress = smooth((beat - startBeat - actor.delay) / actor.walk);
     const blend = (a: number, b: number) => a + (b - a) * progress;
     return {
       x: blend(from.x, to.x),

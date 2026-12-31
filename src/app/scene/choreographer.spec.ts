@@ -84,7 +84,8 @@ describe('palco', () => {
     for (let seed = 0; seed < 30; seed++) {
       const wanted = 2 + (seed % 13);
       const stage = STAGES[kind](width, height, Random.seeded(seed), wanted);
-      expect(stage.count).toBeGreaterThanOrEqual(2);
+      // Só o solo deixa o palco para um.
+      expect(stage.count).toBeGreaterThanOrEqual(kind === 'spotlight' ? 1 : 2);
       expect(stage.count).toBeLessThanOrEqual(MAX_ACTORS);
       for (let beat = 0; beat < 130; beat += 3.5) {
         const spots = Array.from({ length: stage.count }, (_, slot) =>
@@ -243,6 +244,73 @@ describe('sincronia', () => {
       samples++;
     }
     expect(together / samples).toBeGreaterThan(0.45);
+  });
+});
+
+describe('direção de palco', () => {
+  const show = (seed: number) => {
+    const random = Random.seeded(seed);
+    const timeline = new Timeline(random);
+    return { timeline, show: new Choreographer(random, timeline, 1920, 1080) };
+  };
+
+  it('o coro sai e deixa o palco para um solo, que tem o destaque', () => {
+    let [solos, alone] = [0, 0];
+    for (const seed of [5, 6, 7]) {
+      const { show: stage, timeline } = show(seed);
+      for (let beat = 0; beat < 6000; beat += 2) {
+        const performers = stage.stageAt(beat);
+        if (stage.formationKind !== 'spotlight') continue;
+        // Depois de todos chegarem e saírem, só resta um.
+        if (beat < timeline.cueAt(beat).beat + TRANSITION_BEATS) continue;
+        solos++;
+        if (performers.length === 1 && performers[0].featured) alone++;
+      }
+    }
+    expect(solos).toBeGreaterThan(40);
+    expect(alone).toBe(solos);
+  });
+
+  it('nunca há mais de um destaque, e só no chão', () => {
+    const { show: stage } = show(8);
+    let featured = 0;
+    for (let beat = 0; beat < 6000; beat += 1) {
+      const stars = stage.stageAt(beat).filter((performer) => performer.featured);
+      expect(stars.length).toBeLessThanOrEqual(1);
+      if (stars.length) expect(stage.groundAt(beat)).toBe(1);
+      featured += stars.length;
+    }
+    expect(featured).toBeGreaterThan(300);
+  });
+
+  it('quem entra vem um de cada vez, e o último chega com a parte nova da música', () => {
+    const { show: stage, timeline } = show(10);
+    let [lines, late] = [0, 0];
+    for (let beat = 0; beat < 6000;) {
+      const { beat: start, until } = timeline.cueAt(beat);
+      const counts: number[] = [];
+      for (let at = start; at <= start + TRANSITION_BEATS; at += 0.5) {
+        const performers = stage.stageAt(Math.max(beat, at));
+        counts.push(performers.filter(({ x }) => x > 0 && x < 1920).length);
+      }
+      const arrived = stage.stageAt(start + TRANSITION_BEATS + 0.01);
+      const steps = new Set(counts).size;
+      // Três ou mais entrando: a tela enche em vários degraus, e não de uma vez.
+      if (counts[counts.length - 1] - Math.min(...counts) >= 3) {
+        lines++;
+        if (steps < 4) late++;
+      }
+      // As filas que flutuam atravessam a borda da tela; no chão, todos já estão no lugar.
+      if (stage.groundAt(start + TRANSITION_BEATS + 0.01) === 1) {
+        for (const { x } of arrived) {
+          expect(x).toBeGreaterThan(0);
+          expect(x).toBeLessThan(1920);
+        }
+      }
+      beat = until;
+    }
+    expect(lines).toBeGreaterThan(10);
+    expect(late).toBe(0);
   });
 });
 

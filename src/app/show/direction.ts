@@ -35,12 +35,14 @@ export interface FloorLight {
   glow: number;
   /** Quanto as manchas dos holofotes aparecem nele, de 0 a 1. */
   pools: number;
+  /** Disco de luz sob cada um, da cor dele: quanto mais escuro o chão, mais ele aparece. */
+  discs: number;
 }
 
-const DARK: FloorLight = { glow: 0, pools: 0.12 };
-const SPOTS: FloorLight = { glow: 0, pools: 1 };
-const DIM: FloorLight = { glow: 0.3, pools: 0.8 };
-const BRIGHT: FloorLight = { glow: 1, pools: 1 };
+const DARK: FloorLight = { glow: 0, pools: 0.12, discs: 1 };
+const SPOTS: FloorLight = { glow: 0, pools: 1, discs: 0.8 };
+const DIM: FloorLight = { glow: 0.3, pools: 0.8, discs: 0.65 };
+const BRIGHT: FloorLight = { glow: 1, pools: 1, discs: 0.4 };
 const FLOORS: Record<LightPlan, readonly FloorLight[]> = {
   drift: [SPOTS, DIM, DARK],
   sweep: [SPOTS, DIM, BRIGHT],
@@ -93,6 +95,28 @@ function focusOf(scene: Scene, act: Act): Focus {
     lights: 1,
     plan: plans[(index + place) % plans.length],
   };
+}
+
+/** Confete quando o refrão explode: quanto dos objetos aparece, e em quantas batidas some. */
+const BURST = { objects: 0.45, beats: 12 };
+/** Em quantas batidas as luzinhas do piso acendem todas. */
+const MARKS_BEATS = 24;
+
+/**
+ * Os objetos seguem a energia: uma chuva curta quando o refrão chega, que logo deixa o palco
+ * limpo para a dança.
+ */
+export function burstAt(direction: Direction, act: Act, beat: number): number {
+  if (direction.lights < 1 || (act.role !== 'chorus' && act.role !== 'drop')) return 0;
+  const into = (beat - act.startBeat) / BURST.beats;
+  if (into < 0 || into >= 1) return 0;
+  return BURST.objects * (1 - into * into * (3 - 2 * into));
+}
+
+/** Luzinhas do piso, de 0 a 1: acendem aos poucos enquanto a parte dançada da música avança. */
+export function marksAt(direction: Direction, act: Act, beat: number): number {
+  const into = Math.min(1, Math.max(0, (beat - act.startBeat) / MARKS_BEATS));
+  return direction.lights * into * into * (3 - 2 * into);
 }
 
 /** Onde está e quanto acende o holofote `index` de `count`: posição de 0 a 1 e força. */

@@ -1,5 +1,6 @@
 import { Random } from './random';
-import { LightPlan, directionOf, lampAt } from './direction';
+import { Direction, LightPlan, burstAt, directionOf, lampAt, marksAt } from './direction';
+import type { Act } from './score';
 import { Timeline } from './timeline';
 
 describe('direção de cena', () => {
@@ -65,6 +66,54 @@ describe('direção de cena', () => {
           }
         }
       }
+    }
+  });
+});
+
+describe('objetos e piso seguem a música', () => {
+  const timeline = new Timeline(Random.seeded(21), { styles: ['pop', 'electronic', 'rock'] });
+  const parts = () => {
+    const found: { act: Act; direction: Direction }[] = [];
+    for (let beat = 0; beat < 6000; beat += 8) {
+      const scene = timeline.sceneAt(beat);
+      const act = timeline.actAt(beat);
+      if (!found.some((part) => part.act === act)) {
+        found.push({ act, direction: directionOf(scene, act) });
+      }
+    }
+    return found;
+  };
+
+  it('o confete vem quando o refrão explode, e some em poucos compassos', () => {
+    let bursts = 0;
+    for (const { act, direction } of parts()) {
+      const start = burstAt(direction, act, act.startBeat);
+      const loud = direction.lights === 1 && (act.role === 'chorus' || act.role === 'drop');
+      expect(start > 0).toBe(loud);
+      if (!loud) continue;
+      bursts++;
+      // Só diminui, sem voltar: nada pisca.
+      let before = start;
+      for (let into = 0.5; into <= 16; into += 0.5) {
+        const now = burstAt(direction, act, act.startBeat + into);
+        expect(now).toBeLessThanOrEqual(before);
+        before = now;
+      }
+      expect(before).toBe(0);
+    }
+    expect(bursts).toBeGreaterThan(5);
+  });
+
+  it('as luzinhas do piso acendem aos poucos, e só onde há dança com luz', () => {
+    for (const { act, direction } of parts()) {
+      let before = marksAt(direction, act, act.startBeat);
+      expect(before).toBe(0);
+      for (let into = 1; into <= 40; into++) {
+        const now = marksAt(direction, act, act.startBeat + into);
+        expect(now).toBeGreaterThanOrEqual(before);
+        before = now;
+      }
+      expect(before).toBeCloseTo(direction.lights, 5);
     }
   });
 });
