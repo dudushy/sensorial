@@ -128,6 +128,18 @@ O código fica em `src/app/video`:
 
 Precisa de um navegador com WebCodecs e H.264, como Chrome, Edge ou Brave; nos outros e nas TVs, a opção não aparece. Onde o navegador não faz AAC, como no Linux, o som sai em Opus.
 
+### Diagnóstico do aparelho
+
+Abra o site com `?diagnostico` no fim do endereço (`https://sensorial.dudushy.dev/?diagnostico`) e não toque na tela. A página mede o aparelho sozinha, em até seis etapas de poucos segundos: o show com os ajustes automáticos e depois cada nível de gráficos, do Mínimo ao Ultra. Quando um nível passa de 40 ms por quadro ou falha, os mais pesados nem são tentados. Uma etapa que trave é abandonada depois de três minutos.
+
+No fim aparece um texto com os dados do aparelho (navegador, placa de vídeo, tela, frequência, núcleos, memória e o que a placa sabe fazer) e uma linha por etapa, com o tempo de quadro, do script e da placa (média/p99/máximo, em ms), os quadros atrasados, os triângulos e o tempo de cada passe. Há um botão para copiar e um QR Code: em TV ou aparelho sem teclado, a câmera do celular abre o mesmo texto no celular, pronto para copiar.
+
+O código fica em `src/app/diagnosis`. Cada etapa recarrega a página e leva o que já mediu no próprio endereço, depois do `#`, então uma etapa que derrube o navegador não apaga as anteriores, e nada é enviado para lugar nenhum. O QR Code é desenhado por um codificador próprio (`qr.ts`), sem biblioteca.
+
+### Medir o show
+
+Para comparar duas versões do código, `?medir=60&semente=7&nivel=ultra&modo=show` roda um roteiro que não depende do acaso nem do relógio: com a mesma semente, as músicas, o elenco e as danças são os mesmos, o tempo anda 1/60 de segundo por quadro, e três tomadas são escolhidas no show (o chão cheio com reflexo, o voo com holofotes e a troca de elenco). O resultado fica em `window.sensorialReport`, com o tempo da placa por passe (sombra, reflexo, cena, brilho, raios e filme) onde o navegador mede (`EXT_disjoint_timer_query_webgl2`), e a memória de vídeo. Outros pedidos: `tela=3440x1440`, `densidade=1`, `efeitos=shadows:off,rays:off`, `escala=0.67` (resolução interna), `carga=4` (desenha cada quadro quatro vezes, para a placa não descansar entre um quadro e outro e o tempo valer por desenho) e `parar=120` (para naquele quadro, para tirar uma imagem). O código fica em `src/app/scene/trial.ts` e `probe.ts`.
+
 Para uma parte se mexer, prenda-a com `rig` no ponto e no eixo da articulação, depois de posicionar a peça. Para criar um personagem, acrescente um item na lista da categoria dele e a cor dele em `tones.ts` (o teste diz o valor), com o material em `surface`, dentro de uma esfera de raio 100; `made` dá a uma peça um material diferente do resto, e `trim` é o das peças sem material próprio; `family` junta as versões da mesma coisa. Para criar um objeto, acrescente um item em `TOY_CATALOG`, com pelo menos três modelos. Para criar um acessório, acrescente um item em `HATS`, `EYEWEAR`, `CLIPS` ou `NECKWEAR`; o lugar dele em cada personagem é calculado pela malha. Para criar um passo, acrescente uma função em `MOVES` que comece e termine com o personagem em pé e parado, e diga em `MOVE_ENERGY` quanto ele agita a tela. Para criar um número, acrescente o personagem em `TRICKS`, em `tricks.ts`. Para criar um gênero de música, acrescente um item em `ACOUSTIC` ou `MODERN`, com nome na tela (`label`), estilo (`style`), andamento (`tempo`) e energia, usando os ritmos de `patterns.ts`; com `club`, ele ganha subida e refrão, e com `dance`, escolhe a dança da cena.
 
 ## Desenvolvimento

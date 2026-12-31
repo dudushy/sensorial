@@ -32,6 +32,8 @@ export interface TrialRequest {
   hold?: number;
   /** Quantas vezes desenhar cada quadro, para a placa de vídeo não descansar entre eles. */
   load: number;
+  /** Até onde procurar as tomadas, em segundos de show; sem isto, oito minutos. */
+  horizon?: number;
 }
 
 /** Passo do relógio do roteiro, em segundos. */
@@ -125,10 +127,11 @@ export function planTakes(
   speed: number,
   takeFrames: number,
   request?: ConstructorParameters<typeof Timeline>[1],
+  horizon = HORIZON_SECONDS,
 ): Take[] {
   const timeline = scoreOf(random, request);
   const choreographer = castShow(random, timeline, width, height, casting);
-  const frames = Math.round(HORIZON_SECONDS / TRIAL_STEP);
+  const frames = Math.round(horizon / TRIAL_STEP);
   const ground = new Float32Array(frames);
   const crowd = new Uint8Array(frames);
   const entries = new Uint8Array(frames);

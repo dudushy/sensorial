@@ -1,0 +1,195 @@
+import type { ProbeReport } from '../scene/probe';
+import type { TrialRequest } from '../scene/trial';
+import { Preset, QUALITIES, Quality } from '../settings/graphics';
+
+/**
+ * Diagnóstico do aparelho: `?diagnostico` roda o roteiro de medição uma vez com os ajustes
+ * automáticos e uma vez em cada nível de gráficos, e termina em uma página com o resultado em
+ * texto, para copiar ou ler por QR Code. Cada etapa recarrega a página e leva o que já mediu no
+ * próprio endereço, depois do `#`: não depende de memória do navegador, e uma etapa que trave
+ * o aparelho não apaga as anteriores.
+ */
+export const DIAGNOSIS_LEVELS: readonly ('auto' | Quality)[] = ['auto', ...QUALITIES];
+
+/** Versão do formato do texto: quem lê sabe o que esperar. */
+export const DIAGNOSIS_VERSION = 1;
+/** Acima deste tempo por quadro (25 por segundo), os níveis mais pesados nem são tentados. */
+const TOO_SLOW_MILLISECONDS = 40;
+/** Segundos medidos por etapa, e até onde procurar as tomadas: TV fraca demora a chegar lá. */
+const SECONDS = 3;
+const HORIZON_SECONDS = 90;
+const SEED = 7;
+/** A lotação que o automático usa no show. */
+const DENSITY = 0.5;
+
+export type Diagnosis =
+  /** Medindo: `step` é a posição em `DIAGNOSIS_LEVELS`. */
+  | { stage: 'run'; step: number; level: 'auto' | Quality; lines: string[] }
+  /** Acabou neste aparelho: falta juntar os dados dele e mostrar. */
+  | { stage: 'done'; lines: string[] }
+  /** Aberto em outro aparelho, pelo QR Code: só mostra o texto. */
+  | { stage: 'view'; lines: string[] };
+
+/**
+ * O texto no endereço, escrito curto: o QR Code cresce com cada letra, e a forma comum de
+ * escrever um endereço gasta três letras em cada espaço e em cada barra. Aqui o separador dos
+ * campos vira `;`, o espaço vira `_` e a quebra de linha vira `~`; só o que confundiria a
+ * leitura é escrito com `%`.
+ */
+const SEPARATOR = ' | ';
+const encode = (lines: readonly string[]): string =>
+  lines
+    .map((line) =>
+      line
+        .replace(/[^\x20-\x7e]+|[%_~;#"<>`]/g, (letters) =>
+          letters.charCodeAt(0) > 0x7e || letters.charCodeAt(0) < 0x20
+            ? encodeURIComponent(letters)
+            : `%${letters.charCodeAt(0).toString(16).toUpperCase()}`,
+        )
+        .split(SEPARATOR)
+        .join(';')
+        .replace(/ /g, '_'),
+    )
+    .join('~');
+
+const decode = (hash: string): string[] =>
+  hash
+    .replace(/^#/, '')
+    .split('~')
+    .map((line) => {
+      const plain = line.split(';').join(SEPARATOR).replace(/_/g, ' ');
+      try {
+        return decodeURIComponent(plain);
+      } catch {
+        return plain;
+      }
+    })
+    .filter((line) => line);
+
+export function parseDiagnosis(query: URLSearchParams, hash: string): Diagnosis | undefined {
+  const value = query.get('diagnostico');
+  if (value === null) return undefined;
+  const lines = decode(hash);
+  if (value === 'ver') return { stage: 'view', lines };
+  if (value === 'fim') return { stage: 'done', lines };
+  const step = Math.floor(Number(value)) || 0;
+  if (step < 0 || step >= DIAGNOSIS_LEVELS.length) return { stage: 'done', lines };
+  return { stage: 'run', step, level: DIAGNOSIS_LEVELS[step], lines };
+}
+
+/** O pedido de medição de uma etapa. No automático, o modo e os ajustes são os do aparelho. */
+export const trialOf = (level: 'auto' | Quality): TrialRequest => ({
+  seconds: SECONDS,
+  seed: SEED,
+  quality: level === 'auto' ? undefined : level,
+  mode: level === 'auto' ? undefined : 'show',
+  density: DENSITY,
+  scale: 1,
+  effects: {},
+  load: 1,
+  horizon: HORIZON_SECONDS,
+});
+
+const tenth = (value: number) => String(Math.round(value * 10) / 10);
+
+/** O resultado de uma etapa em uma linha. Tempos em milissegundos: média/p99/máximo. */
+export function lineOf(
+  level: 'auto' | Quality,
+  report: ProbeReport,
+  preset: Preset,
+  mode: 'baby' | 'show',
+): string {
+  const { frame, script, gpu, late, frames, width, height, triangles, drawCalls } = report;
+  const parts = [
+    `${level}${level === 'auto' ? `=${preset.quality}` : ''} ${mode === 'baby' ? 'bebe' : 'show'}`,
+    `q ${tenth(frame.average)}/${tenth(frame.p99)}/${tenth(frame.max)}`,
+    `js ${tenth(script.average)}/${tenth(script.p99)}/${tenth(script.max)}`,
+    gpu ? `gpu ${tenth(gpu.average)}/${tenth(gpu.p99)}/${tenth(gpu.max)}` : 'gpu -',
+    `atrasos ${late}/${frames}`,
+    `${width}x${height}`,
+    `tri ${Math.round(triangles / 1000)}k`,
+    `des ${drawCalls}`,
+  ];
+  if (level === 'auto') {
+    const effects = Object.entries(preset.effects ?? {})
+      .map(([option, value]) => `${option}:${value}`)
+      .join(',');
+    parts.push(
+      `dens ${preset.density}`,
+      `obj ${preset.objects}`,
+      `esc ${preset.definition}:${preset.scale}`,
+      `fx ${effects || '-'}`,
+    );
+  }
+  if (report.passes) {
+    parts.push(
+      Object.entries(report.passes)
+        .map(([pass, spread]) => `${pass}:${tenth(spread.share)}`)
+        .join(','),
+    );
+  }
+  return parts.join(' | ');
+}
+
+/** Uma etapa que não chegou ao fim. */
+export const failureLine = (level: 'auto' | Quality, reason: string): string =>
+  `${level} | falhou: ${reason.slice(0, 120)}`;
+
+/**
+ * Para onde ir depois de uma etapa: a próxima, ou o fim, se a etapa não coube com folga
+ * nenhuma ou falhou. O automático e o desenho em 2D são sempre medidos.
+ */
+export function nextOf(
+  step: number,
+  lines: readonly string[],
+  outcome: { milliseconds: number } | 'failed',
+): string {
+  const level = DIAGNOSIS_LEVELS[step];
+  const last = step + 1 >= DIAGNOSIS_LEVELS.length;
+  const stop =
+    last ||
+    (level !== 'auto' && (outcome === 'failed' || outcome.milliseconds > TOO_SLOW_MILLISECONDS));
+  return addressOf(stop ? 'fim' : String(step + 1), lines);
+}
+
+/** Endereço de uma etapa, do fim ou da leitura, com o texto junto. */
+export const addressOf = (stage: string, lines: readonly string[], origin = ''): string =>
+  `${origin}/?diagnostico=${stage}#${encode(lines)}`;
+
+/** O que o navegador conta do aparelho, já lido. */
+export interface DeviceFacts {
+  userAgent: string;
+  gpu: string;
+  screen: string;
+  pixelRatio: number;
+  /** Quadros por segundo da tela, medidos. */
+  rate: number;
+  cores: number;
+  memory?: number;
+  maxTextureSize: number;
+  samples: number;
+  power?: number;
+  /** O que a placa sabe fazer, das funções opcionais que o show usa. */
+  features: string[];
+  kind: string;
+}
+
+/** As linhas do aparelho, que abrem o texto. */
+export const deviceLines = (device: DeviceFacts): string[] => [
+  `SENSORIAL DIAG ${DIAGNOSIS_VERSION}`,
+  `ua ${device.userAgent.slice(0, 160)}`,
+  `gpu ${device.gpu || '?'}`,
+  [
+    `tela ${device.screen} @${tenth(device.pixelRatio)}`,
+    `${Math.round(device.rate)} Hz`,
+    device.kind,
+    `nucleos ${device.cores}`,
+    `mem ${device.memory ?? '?'} GB`,
+    `forca ${device.power === undefined ? '?' : Math.round(device.power)}`,
+  ].join(' | '),
+  [
+    `tex ${device.maxTextureSize}`,
+    `amostras ${device.samples}`,
+    device.features.join(' ') || 'sem extras',
+  ].join(' | '),
+];
