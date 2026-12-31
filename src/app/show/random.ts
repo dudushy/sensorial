@@ -1,6 +1,10 @@
 /** Sorteios do show. Nos testes a fonte é uma semente fixa; no site, `Math.random`. */
 export class Random {
-  constructor(private readonly source: () => number = Math.random) {}
+  constructor(
+    private readonly source: () => number = Math.random,
+    /** Só quem nasceu de uma semente a tem. */
+    private readonly seed?: number,
+  ) {}
 
   /** Mesma semente, mesma sequência (algoritmo mulberry32). */
   static seeded(seed: number): Random {
@@ -10,7 +14,21 @@ export class Random {
       let value = Math.imul(state ^ (state >>> 15), 1 | state);
       value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
       return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-    });
+    }, seed);
+  }
+
+  /** Com semente, o show pode ser repetido igual. */
+  get repeatable(): boolean {
+    return this.seed !== undefined;
+  }
+
+  /**
+   * Outra sequência para uma parte do show, que não gasta esta. Com semente, o mesmo `part` dá
+   * sempre a mesma: o que uma parte sorteia não muda o que as outras vão sortear.
+   */
+  fork(part: number): Random {
+    if (this.seed === undefined) return this;
+    return Random.seeded((Math.imul(this.seed ^ 0x9e3779b9, 0x85ebca6b) + part * 0x27d4eb2f) | 0);
   }
 
   range(min: number, max: number): number {
