@@ -61,7 +61,7 @@ Sem holofotes, os personagens quase pretos (gato preto, orca, tucano e sushi) ga
 
 ### Ajustes
 
-O botão de controles abre os quadros por segundo, música, gráficos, efeitos, definição, volume, velocidade, quantidade de personagens e quantidade de objetos. Tudo começa no automático, e o que a pessoa mudar fica guardado no navegador. Tocar fora do painel fecha os ajustes. No mesmo painel dá para gravar um vídeo.
+O botão de ajustes abre um painel (`shy-drawer`: sobe de baixo com o celular em pé, vem do lado nos outros casos) com o modo e três abas, na ordem das prioridades do automático: **Música** (estilos e volume), **Qualidade** (gráficos, nitidez, quadros por segundo, quantidade de personagens e de objetos, velocidade) e **Efeitos**. O show continua visível atrás, para a pessoa ver o que cada ajuste muda. A gravação de vídeo tem um botão próprio, ao lado, que só aparece onde o navegador sabe gravar. Tudo começa no automático, e o que a pessoa mudar fica guardado no navegador. Tocar fora do painel fecha os ajustes. No mesmo painel dá para gravar um vídeo.
 
 Em **Música**, dá para escolher um ou mais estilos. No **Auto** do show, eles se revezam, só com os gêneros animados: nem os de ninar nem os mais agitados. Se a música que toca não é de um estilo escolhido, ela se despede em poucos compassos e a próxima já é do estilo novo. O vídeo gravado segue a mesma escolha.
 

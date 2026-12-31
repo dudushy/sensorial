@@ -8,6 +8,54 @@ body {
   overflow-y: hidden;
 }
 
+// Ajustes: o show continua aparecendo atrás, para a pessoa ver o que cada ajuste muda.
+dialog.sf-settings-pane::backdrop {
+  background-color: transparent;
+}
+
+// Em pé, o painel ocupa a parte de baixo e deixa o show visível em cima.
+dialog.sf-settings-pane.shy-drawer-pane--bottom {
+  --shy-drawer-height: calc(var(--shy-dynamic-height) * 0.52);
+}
+
+// A lib posiciona o painel com propriedades lógicas, que a TV antiga (Chrome 79) não conhece.
+dialog.sf-settings-pane.shy-drawer-pane--end {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: auto;
+}
+
+dialog.sf-settings-pane.shy-drawer-pane--bottom {
+  top: auto;
+  right: 0;
+  bottom: 0;
+  left: 0;
+}
+
+// A aba escolhida não pode depender só do tom do texto.
+dialog.sf-settings-pane [role='tab'] {
+  border-bottom-width: calc(var(--shy-responsive-unit) * 1);
+  border-bottom-style: solid;
+  border-bottom-color: transparent;
+}
+
+dialog.sf-settings-pane [role='tab'][aria-selected='true'] {
+  border-bottom-color: var(--shy-color-primary);
+  font-weight: 700;
+}
+
+// Deitado, ele vem do lado, largo o bastante para os seis níveis de gráficos caberem em uma linha.
+dialog.sf-settings-pane.shy-drawer-pane--end {
+  --shy-drawer-width: calc(var(--shy-responsive-unit) * 200);
+}
+
+@media (min-aspect-ratio: 2/1) {
+  dialog.sf-settings-pane.shy-drawer-pane--end {
+    --shy-drawer-width: calc(var(--shy-dynamic-width) * 0.5);
+  }
+}
+
 // Carregamento, de antes de o app abrir até o show ficar pronto. Também mostra os erros.
 #boot {
   display: flex;

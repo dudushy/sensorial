@@ -3,6 +3,8 @@ import { provideShyIcons, provideShyTheme } from '@shyland-dev/ui';
 import {
   iconFullscreen,
   iconFullscreenExit,
+  iconRecordCircle,
+  iconRecordCircleFill,
   iconSliders,
   iconVolumeMute,
   iconVolumeUp,
@@ -17,6 +19,8 @@ export const appConfig: ApplicationConfig = {
     provideShyIcons(
       iconFullscreen,
       iconFullscreenExit,
+      iconRecordCircle,
+      iconRecordCircleFill,
       iconSliders,
       iconVolumeMute,
       iconVolumeUp,

@@ -1,132 +1,169 @@
-<shy-card>
+<shy-drawer heading="Ajustes" closeLabel="Fechar ajustes" (dismissed)="ref.close()">
   <div class="fields">
     <div class="field">
-      <span class="label">Modo</span>
-      <shy-segmented
-        label="Modo"
-        size="sm"
-        block
-        [value]="settings.mode()"
-        (valueChange)="setMode($event)"
-      >
+      <shy-segmented label="Modo" block [value]="settings.mode()" (valueChange)="setMode($event)">
         <shy-segmented-item value="baby">Bebê</shy-segmented-item>
         <shy-segmented-item value="show">Show completo</shy-segmented-item>
       </shy-segmented>
-      <p class="reading">{{ about() }}</p>
+      <p class="note about">{{ about() }}</p>
     </div>
-    <p class="reading">{{ performance() }}</p>
-    <div class="field" role="group" aria-labelledby="music-label">
-      <span class="label" id="music-label">{{ musicLabel() }}</span>
-      <div class="styles">
-        <button
-          shyButton
-          type="button"
-          size="sm"
-          [variant]="settings.choices().music ? 'outline' : 'solid'"
-          [attr.aria-pressed]="!settings.choices().music"
-          (click)="settings.automate('music')"
-        >
-          Auto
-        </button>
-        @for (style of styles(); track style.key) {
-          <button
-            shyButton
-            type="button"
-            size="sm"
-            [variant]="style.chosen ? 'solid' : 'outline'"
-            [attr.aria-pressed]="style.chosen"
-            (click)="toggleStyle(style.key)"
-          >
-            {{ style.name }}
-          </button>
-        }
-      </div>
-      @if (song(); as name) {
-        <p class="reading">Tocando: {{ name }}</p>
-      }
-    </div>
-    <div class="field">
-      <span class="label">{{ qualityLabel() }}</span>
-      <shy-segmented
-        label="Gráficos"
-        size="sm"
-        block
-        [value]="quality()"
-        (valueChange)="setQuality($event)"
-      >
-        <shy-segmented-item value="auto">Auto</shy-segmented-item>
-        <shy-segmented-item value="minimal">2D</shy-segmented-item>
-        <shy-segmented-item value="low">Baixo</shy-segmented-item>
-        <shy-segmented-item value="medium">Médio</shy-segmented-item>
-        <shy-segmented-item value="high">Alto</shy-segmented-item>
-        <shy-segmented-item value="ultra">Ultra</shy-segmented-item>
-      </shy-segmented>
-    </div>
-    <div class="field">
-      <span class="label">{{ definitionLabel() }}</span>
-      <shy-segmented
-        label="Definição"
-        size="sm"
-        block
-        [value]="definition()"
-        (valueChange)="setDefinition($event)"
-      >
-        <shy-segmented-item value="auto">Auto</shy-segmented-item>
-        <shy-segmented-item value="low">Baixa</shy-segmented-item>
-        <shy-segmented-item value="high">Alta</shy-segmented-item>
-      </shy-segmented>
-    </div>
-    <shy-accordion>
-      @for (section of sections(); track section.label) {
-        <shy-accordion-item [label]="section.label">
-          <div class="fields">
-            @for (option of section.options; track option.key) {
-              <div class="field">
-                <span class="label">{{ option.label }}</span>
-                <shy-segmented
-                  size="sm"
-                  block
-                  [label]="option.name"
-                  [value]="option.value"
-                  (valueChange)="setOption(option.key, $event)"
+
+    <shy-tabs label="Tipo de ajuste" [(value)]="tab">
+      <shy-tab value="music" label="Música">
+        <div class="fields">
+          <div class="field" role="group" aria-labelledby="music-label">
+            <div class="head">
+              <span class="label" id="music-label">Estilos</span>
+              <span class="status">{{ musicStatus() }}</span>
+            </div>
+            <div class="chips">
+              <button
+                shyButton
+                type="button"
+                [variant]="settings.choices().music ? 'outline' : 'solid'"
+                [attr.aria-pressed]="!settings.choices().music"
+                (click)="settings.automate('music')"
+              >
+                Automático
+              </button>
+              @for (style of styles(); track style.key) {
+                <button
+                  shyButton
+                  type="button"
+                  [variant]="style.chosen ? 'solid' : 'outline'"
+                  [attr.aria-pressed]="style.chosen"
+                  (click)="toggleStyle(style.key)"
                 >
-                  <shy-segmented-item value="auto">Auto</shy-segmented-item>
-                  @for (choice of option.values; track choice.value) {
-                    <shy-segmented-item [value]="choice.value">{{
-                      choice.label
-                    }}</shy-segmented-item>
-                  }
-                </shy-segmented>
-              </div>
+                  {{ style.name }}
+                </button>
+              }
+            </div>
+            @if (song(); as name) {
+              <p class="note" aria-live="polite">Tocando agora: {{ name }}</p>
             }
           </div>
-        </shy-accordion-item>
-      }
-    </shy-accordion>
-    @for (level of levels(); track level.key) {
-      <shy-form-field [label]="level.label">
-        <shy-slider
-          showValue
-          [min]="level.min"
-          [max]="level.max"
-          [step]="5"
-          [value]="level.value"
-          [displayWith]="percent"
-          (valueChange)="setLevel(level.key, $event)"
-        />
-      </shy-form-field>
+          <ng-container
+            [ngTemplateOutlet]="slider"
+            [ngTemplateOutletContext]="{ $implicit: levels().volume }"
+          />
+        </div>
+      </shy-tab>
+
+      <shy-tab value="quality" label="Qualidade">
+        <div class="fields">
+          <div class="field">
+            <div class="head">
+              <span class="label">Gráficos</span>
+              <span class="status">{{ qualityStatus() }}</span>
+            </div>
+            <shy-segmented
+              label="Gráficos"
+              block
+              [value]="quality()"
+              (valueChange)="setQuality($event)"
+            >
+              <shy-segmented-item value="auto">Auto</shy-segmented-item>
+              <shy-segmented-item value="minimal">2D</shy-segmented-item>
+              <shy-segmented-item value="low">Baixo</shy-segmented-item>
+              <shy-segmented-item value="medium">Médio</shy-segmented-item>
+              <shy-segmented-item value="high">Alto</shy-segmented-item>
+              <shy-segmented-item value="ultra">Ultra</shy-segmented-item>
+            </shy-segmented>
+            <p class="note">{{ performance() }}</p>
+          </div>
+          <div class="field">
+            <div class="head">
+              <span class="label">Nitidez</span>
+              <span class="status">{{ definitionStatus() }}</span>
+            </div>
+            <shy-segmented
+              label="Nitidez"
+              block
+              [value]="definition()"
+              (valueChange)="setDefinition($event)"
+            >
+              <shy-segmented-item value="auto">Auto</shy-segmented-item>
+              <shy-segmented-item value="low">Baixa</shy-segmented-item>
+              <shy-segmented-item value="high">Alta</shy-segmented-item>
+            </shy-segmented>
+          </div>
+          @for (key of sceneLevels; track key) {
+            <ng-container
+              [ngTemplateOutlet]="slider"
+              [ngTemplateOutletContext]="{ $implicit: levels()[key] }"
+            />
+          }
+        </div>
+      </shy-tab>
+
+      <shy-tab value="effects" label="Efeitos">
+        <shy-accordion multiple>
+          @for (section of sections(); track section.label; let first = $first) {
+            <shy-accordion-item [label]="section.label" [open]="first">
+              <div class="fields">
+                @for (option of section.options; track option.key) {
+                  <div class="field">
+                    <div class="head">
+                      <span class="label">{{ option.name }}</span>
+                      <span class="status">{{ option.status }}</span>
+                    </div>
+                    <shy-segmented
+                      block
+                      [label]="option.name"
+                      [value]="option.value"
+                      (valueChange)="setOption(option.key, $event)"
+                    >
+                      <shy-segmented-item value="auto">Auto</shy-segmented-item>
+                      @for (choice of option.values; track choice.value) {
+                        <shy-segmented-item [value]="choice.value">{{
+                          choice.label
+                        }}</shy-segmented-item>
+                      }
+                    </shy-segmented>
+                  </div>
+                }
+              </div>
+            </shy-accordion-item>
+          }
+        </shy-accordion>
+      </shy-tab>
+    </shy-tabs>
+
+    @if (settings.allAutomatic()) {
+      <p class="note">Tudo está no automático.</p>
+    } @else {
+      <button shyButton type="button" variant="outline" block (click)="settings.automate()">
+        Voltar tudo ao automático
+      </button>
     }
-    <button
-      shyButton
-      type="button"
-      variant="outline"
-      size="sm"
-      block
-      [disabled]="settings.allAutomatic()"
-      (click)="settings.automate()"
-    >
-      Tudo no automático
-    </button>
-    <sf-video-export />
   </div>
-</shy-card>
+</shy-drawer>
+
+<ng-template #slider let-level>
+  <div class="field">
+    <shy-form-field [label]="level.label">
+      <shy-slider
+        showValue
+        [min]="level.min"
+        [max]="level.max"
+        [step]="5"
+        [value]="level.value"
+        [displayWith]="percent"
+        (valueChange)="setLevel(level.key, $event)"
+      />
+    </shy-form-field>
+    @if (level.chosen) {
+      <button
+        shyButton
+        type="button"
+        variant="ghost"
+        size="sm"
+        class="reset"
+        [attr.aria-label]="level.name + ': voltar ao automático'"
+        (click)="settings.automate(level.key)"
+      >
+        Voltar ao automático
+      </button>
+    }
+  </div>
+</ng-template>

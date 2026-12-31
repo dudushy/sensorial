@@ -26,12 +26,24 @@
       shyIconButton
       type="button"
       size="lg"
-      [label]="settingsOpen() ? 'Fechar ajustes' : 'Abrir ajustes'"
-      [attr.aria-expanded]="settingsOpen()"
-      (click)="toggleSettings()"
+      label="Abrir ajustes"
+      aria-haspopup="dialog"
+      (click)="openSettings()"
     >
-      <shy-icon [name]="settingsOpen() ? 'x-lg' : 'sliders'" />
+      <shy-icon name="sliders" />
     </button>
+    @if (canRecord()) {
+      <button
+        shyIconButton
+        type="button"
+        size="lg"
+        [label]="studio.busy() ? 'Ver a gravação em andamento' : 'Gravar vídeo'"
+        aria-haspopup="dialog"
+        (click)="openRecording()"
+      >
+        <shy-icon [name]="studio.busy() ? 'record-circle-fill' : 'record-circle'" />
+      </button>
+    }
     @if (canFullscreen) {
       <button
         shyIconButton
@@ -44,13 +56,4 @@
       </button>
     }
   </div>
-
-  @if (settingsOpen()) {
-    <sf-settings-panel
-      class="settings"
-      [reading]="reading"
-      [playing]="playing"
-      (closed)="toggleSettings(false)"
-    />
-  }
 </main>

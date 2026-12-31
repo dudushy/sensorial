@@ -10,14 +10,21 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import { IconButtonComponent, IconComponent } from '@shyland-dev/ui';
+import {
+  DialogService,
+  DrawerService,
+  IconButtonComponent,
+  IconComponent,
+  ShyOverlayRef,
+} from '@shyland-dev/ui';
 import { finishBoot, reportBoot } from '../boot';
 import { MusicPlayer } from './music/music-player';
 import { SceneRenderer } from './scene/scene-renderer';
 import { Settings } from './settings/settings';
-import { SettingsPanel } from './settings/settings-panel';
+import { PanelData, SettingsPanel } from './settings/settings-panel';
 import { Random } from './show/random';
 import { ShowClock, Timeline } from './show/timeline';
+import { VideoExport } from './video/video-export';
 import { VideoStudio } from './video/video-studio';
 
 const HIDE_CONTROLS_AFTER_MILLISECONDS = 4000;
@@ -33,14 +40,13 @@ const seed = query.has('semente') ? Number(query.get('semente')) : undefined;
 const IGNORED_KEYS = ['Escape', 'Tab', 'Shift', 'Control', 'Alt', 'Meta'];
 
 @Component({
-  imports: [IconButtonComponent, IconComponent, SettingsPanel],
+  imports: [IconButtonComponent, IconComponent],
   selector: 'sf-root',
   styleUrl: './app.scss',
   templateUrl: './app.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '[class.idle]': '!controlsVisible()',
-    '(document:pointerdown)': 'closeSettingsOutside($event)',
     '(document:pointerup)': 'wake($event)',
     '(document:pointermove)': 'showControls()',
     '(document:keydown)': 'wakeByKey($event)',
@@ -52,7 +58,9 @@ const IGNORED_KEYS = ['Escape', 'Tab', 'Shift', 'Control', 'Alt', 'Meta'];
 export class App {
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('scene');
   private readonly settings = inject(Settings);
-  private readonly studio = inject(VideoStudio);
+  protected readonly studio = inject(VideoStudio);
+  private readonly drawers = inject(DrawerService);
+  private readonly dialogs = inject(DialogService);
   private readonly random = seed === undefined ? new Random() : Random.seeded(seed);
   private readonly clock = new ShowClock();
   private readonly timeline = new Timeline(this.random, {
@@ -61,8 +69,7 @@ export class App {
   private readonly music = new MusicPlayer(this.clock, this.timeline, this.random);
   private scene?: SceneRenderer;
   private hideTimer = 0;
-  /** O toque que fecha os ajustes só fecha: não começa o show nem abre a tela cheia. */
-  private closingTouch = false;
+  private recording?: ShyOverlayRef;
   private wakeLock?: WakeLockSentinel;
 
   /** O navegador só libera som e tela cheia depois do primeiro toque ou tecla. */
@@ -73,10 +80,13 @@ export class App {
   /** Motivo de a cena não abrir, como falta de WebGL 2. */
   protected readonly failure = signal('');
   protected readonly controlsVisible = signal(true);
-  protected readonly settingsOpen = signal(false);
+  /** Com os ajustes ou a gravação abertos, os botões não se escondem. */
+  private readonly panels = signal(0);
+  /** O navegador sabe gravar vídeo: em TV e navegador antigo, o botão nem aparece. */
+  protected readonly canRecord = signal(false);
   protected readonly fullscreen = signal(false);
-  protected readonly reading = () => this.scene?.reading;
-  protected readonly playing = () => {
+  private readonly reading = () => this.scene?.reading;
+  private readonly playing = () => {
     const { timeline, clock } = this;
     const { label } = timeline.sceneAt(timeline.beatAt(clock.seconds)).genre;
     return timeline.isChanging(clock.seconds) ? `${label}, terminando para trocar…` : label;
@@ -107,9 +117,10 @@ export class App {
       const busy = this.studio.busy();
       if (this.scene) this.scene.shared = busy;
     });
-    // O vídeo ficou pronto com os ajustes fechados: mostra onde baixar.
+    void this.studio.formats().then((formats) => this.canRecord.set(formats.length > 0));
+    // O vídeo ficou pronto com a janela fechada: mostra onde baixar.
     effect(() => {
-      if (this.studio.stage() === 'ready') untracked(() => this.toggleSettings(true));
+      if (this.studio.stage() === 'ready') untracked(() => this.openRecording());
     });
 
     inject(DestroyRef).onDestroy(() => {
@@ -166,20 +177,10 @@ export class App {
     if (!IGNORED_KEYS.includes(event.key)) this.wake(event);
   }
 
-  /** Ao apertar, e não ao soltar: arrastar um controle até fora do painel não o fecha. */
-  protected closeSettingsOutside({ target }: Event): void {
-    this.closingTouch =
-      this.settingsOpen() &&
-      !(target instanceof Element && target.closest('.controls, sf-settings-panel'));
-    if (this.closingTouch) this.toggleSettings(false);
-  }
-
   protected wake(event: Event): void {
     this.showControls();
-    if (event.type === 'pointerup' && this.closingTouch) return;
-    // Os botões e os ajustes têm a própria ação.
-    if (event.target instanceof Element && event.target.closest('button, sf-settings-panel'))
-      return;
+    // Os botões e os painéis têm a própria ação; tocar fora de um painel só o fecha.
+    if (event.target instanceof Element && event.target.closest('button, dialog')) return;
     if (this.started()) return;
     if (this.canFullscreen && !this.fullscreen()) void this.enterFullscreen();
     this.setMusic(true);
@@ -189,9 +190,36 @@ export class App {
     this.setMusic(!this.musicOn());
   }
 
-  protected toggleSettings(open = !this.settingsOpen()): void {
-    this.settingsOpen.set(open);
+  /** No celular em pé, os ajustes sobem de baixo e o show continua visível em cima. */
+  protected openSettings(): void {
+    const portrait = matchMedia('(orientation: portrait)').matches;
+    this.track(
+      this.drawers.open(SettingsPanel, {
+        side: portrait ? 'bottom' : 'end',
+        dragToClose: true,
+        showHandle: portrait,
+        paneClass: 'sf-settings-pane',
+        data: { reading: this.reading, playing: this.playing } satisfies PanelData,
+      }),
+    );
+  }
+
+  protected openRecording(): void {
+    if (this.recording) return;
+    const portrait = matchMedia('(orientation: portrait)').matches;
+    const opened = this.dialogs.open(VideoExport, { presentation: portrait ? 'sheet' : 'center' });
+    this.recording = opened;
+    void opened.closed.then(() => (this.recording = undefined));
+    this.track(opened);
+  }
+
+  private track(panel: ShyOverlayRef): void {
+    this.panels.update((open) => open + 1);
     this.showControls();
+    void panel.closed.then(() => {
+      this.panels.update((open) => open - 1);
+      this.showControls();
+    });
   }
 
   protected toggleFullscreen(): void {
@@ -206,7 +234,7 @@ export class App {
   protected showControls(): void {
     this.controlsVisible.set(true);
     clearTimeout(this.hideTimer);
-    if (!this.started() || this.settingsOpen()) return;
+    if (!this.started() || this.panels()) return;
     this.hideTimer = window.setTimeout(
       () => this.controlsVisible.set(false),
       HIDE_CONTROLS_AFTER_MILLISECONDS,

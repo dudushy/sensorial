@@ -1,22 +1,27 @@
-@if (formats().length) {
-  <section class="fields" aria-labelledby="video-title">
-    <h2 id="video-title" class="title">Gravar vídeo</h2>
-    @if (studio.busy()) {
+<shy-dialog heading="Gravar vídeo" closeLabel="Fechar gravação" (dismissed)="ref.close()">
+  <div class="fields">
+    @if (!formats().length) {
+      <p class="note">
+        {{ checked() ? 'Este navegador não consegue gravar vídeo.' : 'Verificando…' }}
+      </p>
+    } @else if (studio.busy()) {
       <p class="note" role="status">{{ status() }}</p>
       <shy-progress label="Gravação do vídeo" [value]="percent()" [max]="100" />
       <p class="note">
-        O show continua normalmente. Deixe esta página aberta até a gravação acabar.
+        O show continua normalmente. Pode fechar esta janela, mas deixe a página aberta até a
+        gravação acabar.
       </p>
-      <button shyButton type="button" variant="outline" size="sm" block (click)="studio.cancel()">
+      <button shyButton type="button" variant="outline" block (click)="studio.cancel()">
         Cancelar gravação
       </button>
     } @else if (studio.result(); as video) {
       <p class="note" role="status">Vídeo pronto ({{ resultSize() }}).</p>
-      <a shyButton size="sm" block [href]="video.url" [download]="video.name">Baixar vídeo</a>
-      <button shyButton type="button" variant="outline" size="sm" block (click)="studio.discard()">
+      <a shyButton block [href]="video.url" [download]="video.name">Baixar vídeo</a>
+      <button shyButton type="button" variant="outline" block (click)="studio.discard()">
         Fazer outro
       </button>
     } @else {
+      <p class="note">Grava um MP4 do show com a música, no modo e nos estilos escolhidos.</p>
       @if (studio.failure(); as reason) {
         <p class="note" role="alert">Não deu para gravar. {{ reason }}</p>
       }
@@ -32,22 +37,14 @@
         />
       </shy-form-field>
       <div class="field">
-        <span class="note">Resolução</span>
-        <shy-segmented
-          label="Resolução"
-          size="sm"
-          block
-          [value]="format()"
-          (valueChange)="setFormat($event)"
-        >
+        <span class="label">Resolução</span>
+        <shy-segmented label="Resolução" block [value]="format()" (valueChange)="setFormat($event)">
           @for (option of formats(); track option.name) {
             <shy-segmented-item [value]="option.name">{{ option.label }}</shy-segmented-item>
           }
         </shy-segmented>
       </div>
-      <button shyButton type="button" size="sm" block (click)="record()">
-        Gravar MP4 (até {{ size() }})
-      </button>
+      <button shyButton type="button" block (click)="record()">Gravar (até {{ size() }})</button>
     }
-  </section>
-}
+  </div>
+</shy-dialog>

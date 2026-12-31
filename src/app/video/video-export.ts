@@ -1,19 +1,12 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  ElementRef,
-  Injector,
-  afterNextRender,
-  computed,
-  inject,
-  signal,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import {
   ButtonComponent,
+  DialogComponent,
   FormFieldComponent,
   ProgressComponent,
   SegmentedComponent,
   SegmentedItemComponent,
+  ShyOverlayRef,
   SliderComponent,
 } from '@shyland-dev/ui';
 import { Settings } from '../settings/settings';
@@ -29,10 +22,11 @@ const gigabytes = (bytes: number): string =>
 const waiting = (seconds: number): string =>
   seconds < 60 ? 'menos de 1 minuto' : `cerca de ${Math.round(seconds / 60)} min`;
 
-/** Parte dos ajustes que grava um vídeo do show. Some onde o navegador não sabe gravar. */
+/** Janela que grava um vídeo do show. O botão dela some onde o navegador não sabe gravar. */
 @Component({
   imports: [
     ButtonComponent,
+    DialogComponent,
     FormFieldComponent,
     ProgressComponent,
     SegmentedComponent,
@@ -45,8 +39,9 @@ const waiting = (seconds: number): string =>
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class VideoExport {
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-  private readonly injector = inject(Injector);
+  protected readonly ref = inject(ShyOverlayRef);
+  /** A lista de formatos já chegou. */
+  protected readonly checked = signal(false);
   private readonly settings = inject(Settings);
   protected readonly studio = inject(VideoStudio);
   protected readonly limits = MINUTES;
@@ -72,11 +67,7 @@ export class VideoExport {
     void this.studio.formats().then((names) => {
       this.formats.set(names.map((name) => ({ name, label: FORMATS[name].label })));
       if (names.length && !names.includes(this.format())) this.format.set(names[0]);
-      // Quem volta com o vídeo pronto quer o botão de baixar, que fica no fim do painel.
-      if (!this.studio.result()) return;
-      afterNextRender(() => this.host.nativeElement.scrollIntoView({ block: 'end' }), {
-        injector: this.injector,
-      });
+      this.checked.set(true);
     });
   }
 

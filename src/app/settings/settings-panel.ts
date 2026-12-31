@@ -1,25 +1,27 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
   computed,
   inject,
-  input,
-  output,
   signal,
 } from '@angular/core';
 import {
   AccordionComponent,
   AccordionItemComponent,
   ButtonComponent,
-  CardComponent,
+  DrawerComponent,
   FormFieldComponent,
+  SHY_OVERLAY_DATA,
   SegmentedComponent,
   SegmentedItemComponent,
+  ShyOverlayRef,
   SliderComponent,
+  TabComponent,
+  TabsComponent,
 } from '@shyland-dev/ui';
 import { MUSIC_STYLES, MusicStyle, STYLE_KEYS } from '../music/styles';
-import { VideoExport } from '../video/video-export';
 import {
   DEFINITIONS,
   OPTIONS,
@@ -43,7 +45,7 @@ const QUALITY_NAMES: Record<Quality, string> = {
 const OPTION_NAMES: Record<Option, string> = {
   lights: 'Holofotes',
   shadows: 'Sombras',
-  occlusion: 'Oclusão de ambiente',
+  occlusion: 'Sombras de contato',
   reflections: 'Reflexos',
   bloom: 'Brilho (bloom)',
   flares: 'Clarão na lente',
@@ -98,46 +100,56 @@ export interface Reading {
   height: number;
 }
 
-const LEVELS: { key: Level; label: string }[] = [
-  { key: 'volume', label: 'Volume' },
-  { key: 'speed', label: 'Velocidade' },
-  { key: 'density', label: 'Quantidade de personagens' },
-  { key: 'objects', label: 'Quantidade de objetos' },
-];
+/** O que o painel lê do show enquanto está aberto. */
+export interface PanelData {
+  reading: () => Reading | undefined;
+  /** Nome do gênero que está tocando. */
+  playing: () => string;
+}
+
+const LEVEL_NAMES: Record<Level, string> = {
+  volume: 'Volume',
+  speed: 'Velocidade',
+  density: 'Quantidade de personagens',
+  objects: 'Quantidade de objetos',
+};
+const TABS = ['music', 'quality', 'effects'] as const;
 
 @Component({
   imports: [
     AccordionComponent,
     AccordionItemComponent,
     ButtonComponent,
-    CardComponent,
+    DrawerComponent,
     FormFieldComponent,
+    NgTemplateOutlet,
     SegmentedComponent,
     SegmentedItemComponent,
     SliderComponent,
-    VideoExport,
+    TabComponent,
+    TabsComponent,
   ],
   selector: 'sf-settings-panel',
   styleUrl: './settings-panel.scss',
   templateUrl: './settings-panel.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { role: 'dialog', 'aria-label': 'Ajustes', '(keydown.escape)': 'closed.emit()' },
 })
 export class SettingsPanel {
-  readonly closed = output();
-  readonly reading = input.required<() => Reading | undefined>();
-  /** Nome do gênero que está tocando. */
-  readonly playing = input.required<() => string>();
+  protected readonly ref = inject(ShyOverlayRef);
+  private readonly data = inject(SHY_OVERLAY_DATA) as PanelData;
+  /** A ordem das abas é a das prioridades do automático: música, qualidade e efeitos. */
+  protected readonly tab = signal<(typeof TABS)[number]>('music');
+  protected readonly sceneLevels = ['density', 'objects', 'speed'] as const;
   protected readonly song = signal('');
   protected readonly about = computed(() =>
     this.settings.mode() === 'baby'
-      ? 'Fundo preto, só os bichinhos e música calma. Abaixo, dá para somar o que quiser.'
-      : 'Luzes, palco, objetos em volta e música animada.',
+      ? 'Fundo preto, só os bichinhos e música calma.'
+      : 'Luzes, palco, objetos e música animada.',
   );
-  protected readonly musicLabel = computed(() => {
-    if (this.settings.choices().music) return 'Música';
-    const kind = this.settings.mode() === 'baby' ? 'calmas' : 'animadas e variadas';
-    return `Música: automática (${kind})`;
+  protected readonly musicStatus = computed(() => {
+    const chosen = this.settings.choices().music;
+    if (chosen) return chosen.length === 1 ? '1 escolhido' : `${chosen.length} escolhidos`;
+    return `Automático: ${this.settings.mode() === 'baby' ? 'calmas' : 'animadas e variadas'}`;
   });
   protected readonly styles = computed(() => {
     const chosen = this.settings.choices().music ?? [];
@@ -151,27 +163,38 @@ export class SettingsPanel {
   protected readonly performance = signal('Medindo…');
   protected readonly settings = inject(Settings);
   protected readonly quality = computed(() => this.settings.choices().quality ?? 'auto');
-  protected readonly qualityLabel = computed(() =>
+  protected readonly qualityStatus = computed(() =>
     this.quality() === 'auto'
-      ? `Gráficos: automático (${QUALITY_NAMES[this.settings.current().quality]})`
-      : 'Gráficos',
+      ? `Automático: ${QUALITY_NAMES[this.settings.current().quality]}`
+      : 'Escolhido por você',
   );
   protected readonly definition = computed(() => this.settings.current().definition);
-  protected readonly definitionLabel = computed(() =>
+  protected readonly definitionStatus = computed(() =>
     this.definition() === 'auto'
-      ? `Definição: automática (${this.settings.current().scale < 1 ? 'reduzida' : 'alta'})`
-      : 'Definição',
+      ? `Automático: ${this.settings.current().scale < 1 ? 'reduzida' : 'alta'}`
+      : 'Escolhido por você',
   );
   protected readonly levels = computed(() => {
     const choices = this.settings.choices(),
       current = this.settings.current();
-    return LEVELS.map(({ key, label }) => ({
-      key,
-      label: choices[key] === undefined ? `${label}: automático` : label,
-      min: LIMITS[key].min * 100,
-      max: LIMITS[key].max * 100,
-      value: Math.round(current[key] * 100),
-    }));
+    const level = (key: Level) => {
+      const chosen = choices[key] !== undefined;
+      return {
+        key,
+        name: LEVEL_NAMES[key],
+        chosen,
+        label: chosen ? LEVEL_NAMES[key] : `${LEVEL_NAMES[key]} (automático)`,
+        min: LIMITS[key].min * 100,
+        max: LIMITS[key].max * 100,
+        value: Math.round(current[key] * 100),
+      };
+    };
+    return {
+      volume: level('volume'),
+      speed: level('speed'),
+      density: level('density'),
+      objects: level('objects'),
+    };
   });
 
   /** Só os ajustes que fazem diferença no nível atual. */
@@ -194,7 +217,7 @@ export class SettingsPanel {
           return {
             key,
             name,
-            label: choice === undefined ? `${name}: automático (${automatic})` : name,
+            status: choice === undefined ? `Automático: ${automatic}` : 'Escolhido por você',
             value: choice === undefined ? 'auto' : shown(choice),
             values: values.map((value) => ({ value, label: nameOf(value) })),
           };
@@ -207,8 +230,8 @@ export class SettingsPanel {
   constructor() {
     let last: { at: number; frames: number } | undefined;
     const timer = setInterval(() => {
-      this.song.set(this.playing()());
-      const reading = this.reading()();
+      this.song.set(this.data.playing());
+      const reading = this.data.reading();
       if (!reading) return;
       const { frames, width, height } = reading;
       const at = performance.now();
