@@ -7,7 +7,7 @@
 const TIME_ELAPSED = 0x88bf;
 const GPU_DISJOINT = 0x8fbb;
 /** Medidas da placa esperando resposta ao mesmo tempo: ela responde alguns quadros depois. */
-const QUERIES = 96;
+const QUERIES = 512;
 /** O show nunca passa muito de 240 quadros por segundo. */
 const MOST_FRAMES_PER_SECOND = 480;
 
