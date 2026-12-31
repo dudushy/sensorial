@@ -226,6 +226,11 @@ export class Settings {
     return this.autopilot.approved;
   }
 
+  /** O teste não mediu os ajustes atuais: volta aos últimos aprovados. */
+  retreat(): boolean {
+    return this.autopilot.retreat() && this.climbed();
+  }
+
   /** Sobe um nível inteiro, para o teste da abertura. */
   leap(): boolean {
     return this.autopilot.leap(this.matters) && this.climbed();

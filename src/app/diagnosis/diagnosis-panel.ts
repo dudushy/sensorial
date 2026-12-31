@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
 import { ButtonComponent } from '@shyland-dev/ui';
 import { readDevice } from '../settings/graphics';
-import { DeviceFacts, addressOf, deviceLines } from './diagnosis';
+import { DeviceFacts, PROGRESS_KEY, addressOf, deviceLines } from './diagnosis';
 import { qrCode, qrPath } from './qr';
 
 /** Funções opcionais da placa de vídeo que o show usa, e o nome curto de cada uma. */
@@ -113,7 +113,12 @@ export class DiagnosisPanel {
   }
 
   protected again(): void {
-    location.assign('/?diagnostico');
+    try {
+      localStorage.removeItem(PROGRESS_KEY);
+    } catch {
+      // Sem armazenamento, nada foi guardado.
+    }
+    location.assign('/?benchmark');
   }
 
   protected leave(): void {

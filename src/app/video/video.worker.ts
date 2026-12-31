@@ -45,6 +45,7 @@ const tunerFor = ({ scenery }: Plan): Tuner => {
     steady: () => undefined,
     leap: () => false,
     approve: () => undefined,
+    retreat: () => false,
     approved: true,
     settle: () => undefined,
   };

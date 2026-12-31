@@ -20,10 +20,13 @@ import {
 import { finishBoot, reportBoot } from '../boot';
 import {
   DIAGNOSIS_STEPS,
+  PROGRESS_KEY,
   failureLine,
   lineOf,
+  nameOf,
   nextOf,
   parseDiagnosis,
+  resumeOf,
   trialOf,
 } from './diagnosis/diagnosis';
 import { DiagnosisPanel } from './diagnosis/diagnosis-panel';
@@ -49,11 +52,32 @@ const MEASURE = {
   seconds: Number(query.get('medir')) || 0,
   settle: Number(query.get('espera') ?? 8),
 };
-/** `?diagnostico` mede o aparelho em etapas e termina em um texto para copiar (`diagnosis.ts`). */
+/** `?benchmark` mede o aparelho em etapas e termina em um texto para copiar (`diagnosis.ts`). */
 const DIAGNOSIS = parseDiagnosis(query, location.hash);
 const TRIAL = DIAGNOSIS?.stage === 'run' ? trialOf(DIAGNOSIS) : parseTrial(query);
+/** O que a tela de carregamento e o aviso dizem enquanto uma etapa do benchmark roda. */
+const STEP_LABEL =
+  DIAGNOSIS?.stage === 'run'
+    ? `Benchmark: etapa ${DIAGNOSIS.step + 1} de ${DIAGNOSIS_STEPS.length} (${nameOf(DIAGNOSIS)})`
+    : '';
+/**
+ * A janela ficou escondida durante a etapa: o navegador para de desenhar, e o tempo medido não
+ * diz nada sobre o aparelho.
+ */
+let hiddenDuringStep = document.hidden;
+if (STEP_LABEL) {
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) hiddenDuringStep = true;
+  });
+}
+/** O carregamento de uma etapa diz também qual é ela: se travar, dá para ver onde parou. */
+const reportStep: typeof reportBoot = STEP_LABEL
+  ? (fraction, detail) => reportBoot(fraction, `${STEP_LABEL}. ${detail}`)
+  : reportBoot;
 /** Uma etapa do diagnóstico que não acaba neste tempo é dada como travada. */
 const STEP_PATIENCE_MILLISECONDS = 180_000;
+/** Quadros do ensaio longo do benchmark: uns dois segundos a 60 por segundo. */
+const SUSTAINED_FRAMES = 120;
 const seed = TRIAL ? TRIAL.seed : query.has('semente') ? Number(query.get('semente')) : undefined;
 /** Onde a medição deixa o resultado, para quem a rodou ler. */
 const results = window as unknown as {
@@ -134,7 +158,7 @@ export class App {
   };
   protected readonly canFullscreen = document.fullscreenEnabled;
   protected readonly diagnosis = DIAGNOSIS;
-  protected readonly diagnosisSteps = DIAGNOSIS_STEPS.length;
+  protected readonly stepLabel = STEP_LABEL;
 
   constructor() {
     this.clock.pause();
@@ -177,7 +201,12 @@ export class App {
   private async open(): Promise<void> {
     this.music.prepare(() => this.setMusic(true));
     // O fim do diagnóstico é uma página de texto: não há show para abrir.
-    if (DIAGNOSIS && DIAGNOSIS.stage !== 'run') return finishBoot();
+    if (DIAGNOSIS && DIAGNOSIS.stage !== 'run') {
+      if (DIAGNOSIS.stage === 'done') forget();
+      return finishBoot();
+    }
+    // A medição anterior fechou o navegador no meio: continua depois da etapa que o derrubou.
+    if (this.resume()) return;
     try {
       if (TRIAL) {
         // Uma etapa que trave não pode prender o diagnóstico inteiro.
@@ -210,12 +239,46 @@ export class App {
     finishBoot();
   }
 
+  /**
+   * Guarda no aparelho a etapa que vai rodar. Se já havia uma medição parada no meio, vai para
+   * a etapa seguinte à que fechou o navegador e devolve `true`.
+   */
+  private resume(): boolean {
+    if (DIAGNOSIS?.stage !== 'run') return false;
+    const { step, lines } = DIAGNOSIS;
+    try {
+      const fresh = step === 0 && !lines.length;
+      const address = resumeOf(
+        localStorage.getItem(PROGRESS_KEY),
+        Date.now(),
+        fresh ? undefined : step,
+      );
+      if (address) {
+        this.left = true;
+        reportBoot(0, 'Benchmark: continuando de onde o navegador fechou…');
+        location.replace(address);
+        return true;
+      }
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ step, lines, at: Date.now() }));
+    } catch {
+      // Sem armazenamento, a medição roda igual; só não dá para retomar.
+    }
+    return false;
+  }
+
   /** Fim de uma etapa do diagnóstico: guarda a linha dela no endereço e abre a próxima. */
   private leaveStep(outcome: { milliseconds: number } | 'failed', line: string): void {
     if (DIAGNOSIS?.stage !== 'run' || this.left) return;
     this.left = true;
-    const lines = [...DIAGNOSIS.lines, outcome === 'failed' ? failureLine(DIAGNOSIS, line) : line];
-    location.replace(nextOf(DIAGNOSIS.step, lines, outcome));
+    const measured = outcome === 'failed' ? failureLine(DIAGNOSIS, line) : line;
+    const lines = [
+      ...DIAGNOSIS.lines,
+      hiddenDuringStep ? `${measured} | janela escondida` : measured,
+    ];
+    // Com a janela escondida, nem a lentidão nem a falha são do aparelho: não pula o resto do
+    // modo por elas.
+    const fair = hiddenDuringStep ? { milliseconds: 0 } : outcome;
+    location.replace(nextOf(DIAGNOSIS.step, lines, fair));
   }
 
   /** Rodada de medição: espera o show assentar e deixa o resultado na página. */
@@ -268,6 +331,7 @@ export class App {
       steady: () => undefined,
       leap: () => false,
       approve: () => undefined,
+      retreat: () => false,
       approved: true,
       settle: () => undefined,
       fixed: true,
@@ -294,9 +358,11 @@ export class App {
         calm: false,
         live: true,
         load: trial.load,
+        // No automático do benchmark, um ensaio longo mostra se o teste curto engana.
+        sustained: DIAGNOSIS?.stage === 'run' && !fixed ? SUSTAINED_FRAMES : undefined,
       },
     );
-    await scene.load(reportBoot);
+    await scene.load(reportStep);
     this.loaded.set(true);
     const chosen = fixed ? preset! : settings.current();
     const { quality, definition, scale, effects, density, objects, speed } = chosen;
@@ -474,5 +540,14 @@ export class App {
     } catch {
       // Bateria fraca ou sem permissão: a tela apaga normalmente, e o site segue funcionando.
     }
+  }
+}
+
+/** O benchmark terminou: não há mais o que retomar. */
+function forget(): void {
+  try {
+    localStorage.removeItem(PROGRESS_KEY);
+  } catch {
+    // Sem armazenamento, nada foi guardado.
   }
 }

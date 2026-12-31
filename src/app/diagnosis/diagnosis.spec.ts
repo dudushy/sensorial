@@ -6,8 +6,10 @@ import {
   deviceLines,
   failureLine,
   lineOf,
+  nameOf,
   nextOf,
   parseDiagnosis,
+  resumeOf,
   trialOf,
 } from './diagnosis';
 import { correctionOf, divisorOf, formatBits, qrCode, qrPath } from './qr';
@@ -43,7 +45,9 @@ const parse = (address: string) => {
 describe('diagnóstico do aparelho', () => {
   it('só existe com o pedido no endereço', () => {
     expect(parse('/')).toBeUndefined();
-    expect(parse('/?diagnostico')).toEqual({ stage: 'run', step: 0, level: 'auto', lines: [] });
+    expect(parse('/?benchmark')).toEqual({ stage: 'run', step: 0, level: 'auto', lines: [] });
+    // O primeiro nome do endereço ainda abre a medição.
+    expect(parse('/?diagnostico')).toEqual(parse('/?benchmark'));
   });
 
   it('começa pelo automático, mede o 2D e o 3D simples nos dois modos e sobe pelo show', () => {
@@ -58,6 +62,7 @@ describe('diagnóstico do aparelho', () => {
       'medium baby',
       'high baby',
       'ultra baby',
+      'minimal show leve',
       'minimal show',
       'low show',
       'medium show sem-brilho',
@@ -73,7 +78,7 @@ describe('diagnóstico do aparelho', () => {
 
   it('leva o que já mediu de uma etapa para a outra, no próprio endereço', () => {
     const lines: string[] = [];
-    let address = '/?diagnostico';
+    let address = '/?benchmark';
     for (let step = 0; step < DIAGNOSIS_STEPS.length; step++) {
       const diagnosis = parse(address);
       if (diagnosis?.stage !== 'run') throw new Error('devia estar medindo');
@@ -83,7 +88,7 @@ describe('diagnóstico do aparelho', () => {
       address = nextOf(step, lines, { milliseconds: 20 });
     }
     expect(parse(address)).toEqual({ stage: 'done', lines });
-    expect(lines).toHaveLength(15);
+    expect(lines).toHaveLength(16);
   });
 
   it('mede de ponta a ponta, e só pula o resto de um modo se o 3D falhar ou quase parar', () => {
@@ -92,19 +97,19 @@ describe('diagnóstico do aparelho', () => {
       expect(parse(nextOf(step, ['a'], { milliseconds: 90 }))).toMatchObject({ step: step + 1 });
     }
     // O automático, o 2D e as variações seguem mesmo falhando.
-    for (const step of [0, 1, 2, 3, 8, 10, 11]) {
+    for (const step of [0, 1, 2, 3, 8, 9, 11, 12]) {
       expect(parse(nextOf(step, ['a'], 'failed'))).toMatchObject({ stage: 'run', step: step + 1 });
     }
     // O 3D do modo bebê falhou ou quase parou: pula para o show, que começa pelo 2D.
     expect(parse(nextOf(4, ['a'], 'failed'))).toMatchObject({ step: 8, level: 'minimal' });
     expect(parse(nextOf(5, ['a'], { milliseconds: 251 }))).toMatchObject({ step: 8, mode: 'show' });
     // No show, que é o último modo, acaba.
-    expect(parse(nextOf(9, ['a'], 'failed'))).toEqual({ stage: 'done', lines: ['a'] });
-    expect(parse(nextOf(12, ['a'], { milliseconds: 300 }))).toEqual({
+    expect(parse(nextOf(10, ['a'], 'failed'))).toEqual({ stage: 'done', lines: ['a'] });
+    expect(parse(nextOf(13, ['a'], { milliseconds: 300 }))).toEqual({
       stage: 'done',
       lines: ['a'],
     });
-    expect(parse(nextOf(14, ['a'], { milliseconds: 20 }))).toEqual({ stage: 'done', lines: ['a'] });
+    expect(parse(nextOf(15, ['a'], { milliseconds: 20 }))).toEqual({ stage: 'done', lines: ['a'] });
   });
 
   it('resume uma etapa em uma linha, com o que o automático escolheu e o teste da abertura', () => {
@@ -123,6 +128,9 @@ describe('diagnóstico do aparelho', () => {
     expect(lineOf('auto', REPORT, PRESET, 'show', opening)).toContain(
       '| abertura ritmo 11.1 | limite 19.2 | testes medium@1:31,low@0.65:?',
     );
+    expect(
+      lineOf('auto', REPORT, PRESET, 'show', { ...opening, sustained: [13.31, 30.96] }),
+    ).toContain('| testes medium@1:31,low@0.65:? | longo 13.3>31');
     const timed = { ...REPORT, gpu: { ...spread(8), frames: 180 } };
     expect(lineOf('high', timed, PRESET, 'show')).toContain('high show | ');
     expect(lineOf('high', timed, PRESET, 'show')).toContain('| gpu 8/16/99 |');
@@ -135,6 +143,38 @@ describe('diagnóstico do aparelho', () => {
       'minimal+leve bebe | ',
     );
     expect(failureLine({ level: 'auto' }, 'tempo esgotado')).toBe('auto | falhou: tempo esgotado');
+  });
+
+  it('diz o nome de cada etapa para quem olha a tela', () => {
+    expect(nameOf(DIAGNOSIS_STEPS[0])).toBe('automático');
+    expect(nameOf(DIAGNOSIS_STEPS[2])).toBe('mínimo (2D), leve, modo bebê');
+    expect(nameOf(DIAGNOSIS_STEPS[15])).toBe('ultra, modo show');
+  });
+
+  it('retoma depois de o navegador fechar, pulando o resto do modo que o derrubou', () => {
+    const now = 1_000_000;
+    const saved = (step: number, at = now - 60_000) =>
+      JSON.stringify({ step, lines: ['auto=low show | q 11'], at });
+    expect(resumeOf(null, now)).toBeUndefined();
+    expect(resumeOf('{', now)).toBeUndefined();
+    expect(resumeOf(JSON.stringify({ step: 99, lines: [], at: now }), now)).toBeUndefined();
+    // Medição de outro dia não é retomada.
+    expect(resumeOf(saved(8, now - 31 * 60_000), now)).toBeUndefined();
+    // Fechou no 2D do show: anota e termina, porque o resto do show seria mais pesado.
+    const ended = parse(resumeOf(saved(8), now)!);
+    expect(ended).toMatchObject({ stage: 'done' });
+    expect(ended?.lines).toEqual([
+      'auto=low show | q 11',
+      'minimal+leve show | falhou: o navegador fechou nesta etapa',
+    ]);
+    // Fechou no Ultra do bebê: segue para o show.
+    expect(parse(resumeOf(saved(7), now)!)).toMatchObject({ stage: 'run', step: 8 });
+    expect(parse(resumeOf(saved(5), now)!)).toMatchObject({ stage: 'run', step: 8 });
+    // Fechou no automático: o roteiro continua inteiro.
+    expect(parse(resumeOf(saved(0), now)!)).toMatchObject({ stage: 'run', step: 1 });
+    // O navegador reabriu sozinho a etapa que o derrubou: é ela, e não outra, que é pulada.
+    expect(parse(resumeOf(saved(7), now, 7)!)).toMatchObject({ stage: 'run', step: 8 });
+    expect(resumeOf(saved(6), now, 7)).toBeUndefined();
   });
 
   it('abre o texto com os dados do aparelho', () => {
@@ -152,7 +192,7 @@ describe('diagnóstico do aparelho', () => {
       features: ['float'],
       kind: 'tv',
     });
-    expect(lines[0]).toBe('SENSORIAL DIAG 2');
+    expect(lines[0]).toBe('SENSORIAL BENCHMARK 3');
     expect(lines).toContain('gpu Mali-G52');
     expect(lines).toContain('tela 1920x1080 @1 | 60 Hz | tv | nucleos 4 | mem 2 GB | forca 35');
     expect(lines).toContain('tex 4096 | amostras 4 | float');
@@ -166,14 +206,14 @@ describe('diagnóstico do aparelho', () => {
       'auto=ultra | q 10/10.1 | fx lights:off,rays:off',
     ];
     const address = addressOf('ver', lines, 'https://sensorial.test');
-    expect(address.startsWith('https://sensorial.test/?diagnostico=ver#')).toBe(true);
+    expect(address.startsWith('https://sensorial.test/?benchmark=ver#')).toBe(true);
     expect(parse(address)).toEqual({ stage: 'view', lines });
   });
 
   it('escreve o texto curto no endereço, para o QR Code caber na câmera', () => {
     const lines = ['auto=high show | q 10/10.2/10.8 | 1704x971', 'low show | gpu -'];
     expect(addressOf('fim', lines)).toBe(
-      '/?diagnostico=fim#auto=high_show;q_10/10.2/10.8;1704x971~low_show;gpu_-',
+      '/?benchmark=fim#auto=high_show;q_10/10.2/10.8;1704x971~low_show;gpu_-',
     );
   });
 });
