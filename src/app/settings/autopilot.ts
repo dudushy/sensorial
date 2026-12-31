@@ -148,8 +148,12 @@ export class Autopilot {
       after.scale < before.scale &&
       (after.quality === 'minimal') === (before.quality === 'minimal');
 
+    // Só acima deste tempo vale trocar o 3D pelo desenho, ou deixar o desenho borrado.
+    const costly = next === FIRST_FLAT || next > SHARPEST_FLAT;
+    const blocked = costly && milliseconds <= UNWATCHABLE_MILLISECONDS;
     const { pending } = this;
-    if (pending && !softer) {
+    // A sequência acaba quando o próximo passo não é de nitidez, ou não vai ser dado.
+    if (pending && (!softer || blocked)) {
       this.pending = undefined;
       if (milliseconds > pending.milliseconds * WORTHWHILE) {
         // O gargalo não são os pixels: devolve a nitidez e não mexe mais nela. O que já tinha
@@ -165,8 +169,7 @@ export class Autopilot {
       this.position = this.proven;
       return true;
     }
-    const costly = next === FIRST_FLAT || next > SHARPEST_FLAT;
-    if (costly && milliseconds <= UNWATCHABLE_MILLISECONDS) return false;
+    if (blocked) return false;
     if (softer) this.pending ??= { milliseconds, scale: before.scale };
     this.position = next;
     return true;
