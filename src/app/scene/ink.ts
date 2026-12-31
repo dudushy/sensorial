@@ -174,20 +174,22 @@ const penMaterial = (outline: number) =>
         float inner = smoothstep(0.018, 0.036, nearer - paint.a) * body;
         vec3 color = paint.rgb * (1.0 - inner * 0.88) * body;
         // No vão pequeno, o fio claro viraria um borrão solto: ele fecha de preto.
-        float closed = smoothstep(0.72, 0.9, around / ${SEEKS * 2}.0) * rim;
+        float closed = smoothstep(0.8, 0.86, around / ${SEEKS * 2}.0) * rim;
         // No buraco maior, como o da rosquinha, o fio viraria um anel solto lá dentro. Buraco é
         // onde quase toda direção acha o corpo mais adiante; só olha quem está no fio.
         if (rim > line + 0.01) {
           float walls = 0.0;
           ${AROUND.map(
             (way) =>
-              `walls += step(0.12, max(max(${seek(way, outline * 3, 'uBlur + 1.5')}, ${seek(way, outline * 6, 'uBlur + 2.5')}), ${seek(way, outline * 10, 'uBlur + 3.0')}));`,
+              `walls += smoothstep(0.06, 0.3, max(max(${seek(way, outline * 3, 'uBlur + 1.5')}, ${seek(way, outline * 6, 'uBlur + 2.5')}), ${seek(way, outline * 10, 'uBlur + 3.0')}));`,
           ).join('\n          ')}
-          closed = max(closed, smoothstep(0.84, 0.94, walls / ${SEEKS}.0) * rim);
+          // Corte seco: a passagem aos poucos deixava a ponta do fio cinza, como um fiapo.
+          closed = max(closed, smoothstep(0.86, 0.9, walls / ${SEEKS}.0) * rim);
         }
         line = max(line, closed);
-        float edge = max(0.0, rim - line) * 0.75;
-        gl_FragColor = vec4(color + edge * vec3(1.0, 0.97, 0.9), max(line, edge));
+        // O fio cobre o fundo por inteiro: meio transparente, a luz de trás o tingia.
+        float cover = max(0.0, rim - line);
+        gl_FragColor = vec4(color + cover * 0.75 * vec3(1.0, 0.97, 0.9), max(line, cover));
       }`,
   });
 
