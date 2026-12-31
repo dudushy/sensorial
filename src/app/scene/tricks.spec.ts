@@ -11,17 +11,20 @@ describe('número de cada personagem', () => {
     for (const character of CHARACTERS) {
       const trick = trickOf(character);
       let last = { ...REST };
+      // Uma conferência por personagem: uma por passo deixava o teste lento demais.
+      let jump = 0;
+      let thinnest = 1;
+      let widest = 1;
       for (let step = 1; step <= 600; step++) {
         const move = bodyMove(trick, step / 600);
-        for (const key of ['x', 'y'] as const) {
-          expect(Math.abs(move[key] - last[key])).toBeLessThan(3);
-        }
-        for (const key of ['wide', 'tall'] as const) {
-          expect(move[key]).toBeGreaterThan(0.6);
-          expect(move[key]).toBeLessThan(1.4);
-        }
-        last = move;
+        jump = Math.max(jump, Math.abs(move.x - last.x), Math.abs(move.y - last.y));
+        thinnest = Math.min(thinnest, move.wide, move.tall);
+        widest = Math.max(widest, move.wide, move.tall);
+        last = { ...move };
       }
+      expect(jump).toBeLessThan(3);
+      expect(thinnest).toBeGreaterThan(0.6);
+      expect(widest).toBeLessThan(1.4);
       expect(Math.hypot(last.x, last.y)).toBeLessThan(0.01);
       expect(last.wide).toBeCloseTo(1);
       // Só sobram voltas inteiras.
