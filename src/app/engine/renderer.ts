@@ -1195,6 +1195,29 @@ export class Renderer implements Drawing {
     return state;
   }
 
+  /**
+   * Manda para a placa de vídeo as malhas e a textura de quem ainda vai entrar em cena. Sem
+   * isto, a cópia acontece no primeiro quadro em que ele aparece, e esse quadro atrasa.
+   */
+  prepare(object: Object3D): void {
+    const { gl } = this;
+    object.traverse((child) => {
+      if (!(child instanceof Mesh)) return;
+      this.geometryOf(child.geometry);
+      const map = (child.material as { map?: Texture | null }).map;
+      if (map?.image) {
+        this.bindTexture(0, map, gl.TEXTURE_2D);
+        // A unidade 0 mudou de dono: o próximo desenho reaplica as texturas do material dele.
+        this.applied = null;
+      }
+    });
+  }
+
+  /** O mesmo, para uma malha que ainda não está em nenhum objeto. */
+  prepareGeometry(geometry: BufferGeometry): void {
+    this.geometryOf(geometry);
+  }
+
   private createInstances(mesh: InstancedMesh): InstanceState {
     const { gl } = this;
     const created: InstanceState = {

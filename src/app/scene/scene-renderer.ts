@@ -22,16 +22,20 @@ import { nearestFirst } from './depth';
 import { CHARACTERS } from './cast';
 import {
   CharacterModel,
+  buildsApart,
   clearSpecies,
+  finishSpecies,
   isBuilt,
   isReady,
+  prepareAccessories,
   prepareSpecies,
   restartSpecies,
+  takeArrival,
   trimSpecies,
 } from './character-model';
 import { FlatLights } from './flat-lights';
 import { Footing, StageFloor } from './floor';
-import { MAX_ACTORS } from './formations';
+import { MAX_ACTORS, prepareFigures } from './formations';
 import { setDetail } from './geometry';
 import { setOcclusion } from './occlusion';
 import { Look } from './looks';
@@ -52,7 +56,7 @@ const MAX_PIXEL_RATIO = 2;
  * Teste da abertura, em milissegundos por quadro. Abaixo de `easy`, tenta gráficos melhores;
  * acima de `fits`, cede. O alvo é 60 quadros por segundo, e quase todo o show é mais leve que o teste.
  */
-const REHEARSAL = { easy: 7, fits: 15.5, milliseconds: 360, burst: 30, climbFor: 5000, frames: 4 };
+const REHEARSAL = { easy: 10, fits: 15.5, milliseconds: 360, burst: 30, climbFor: 5000, frames: 4 };
 /** Tempo de montagem entre um quadro e outro da tela de carregamento. */
 const ASSEMBLY_MILLISECONDS = 12;
 /** Depois disto, o resto do elenco é montado com o show no ar. */
@@ -65,6 +69,10 @@ const CINEMATIC_ENVIRONMENT = 0.6;
 
 /** De quantos em quantos quadros refazer malhas: a maioria sem trabalho extra, para medir o ritmo. */
 const REFRESH_EVERY_FRAMES = 3;
+/** Quantos personagens ficam montados fora da tela, à espera da vez. */
+const SPARE_MODELS = 4;
+/** Batidas do ensaio que aquece o planejamento das danças, e de quantas em quantas ele respira. */
+const WARM_UP = { beats: 1600, step: 0.5, breatheEvery: 400 };
 
 /** Com mais que isto por montar, é o começo do show, e os quadros ainda não contam. */
 const CROWDED = 4;
@@ -132,6 +140,9 @@ export class SceneRenderer {
   private readonly ambience: Ambience;
   private readonly choreographer: Choreographer;
   private readonly models = new Map<Look, CharacterModel>();
+  /** Quem espera fora da tela já montado e na placa de vídeo, para a estreia não custar nada. */
+  private readonly spares = new Map<Look, CharacterModel>();
+  private readonly waitingLooks: Look[] = [];
   private width: number;
   private height: number;
   private frame = 0;
@@ -315,11 +326,13 @@ export class SceneRenderer {
       );
       return this.rehearse();
     };
+    // O prazo da subida conta daqui: aparelho que demorou a montar o elenco também é testado.
+    const testing = performance.now();
     let step = 1;
     let cost = await test(step);
     while (
       cost < REHEARSAL.easy &&
-      performance.now() - start < REHEARSAL.climbFor &&
+      performance.now() - testing < REHEARSAL.climbFor &&
       this.tuner.raise()
     ) {
       cost = await test(++step);
@@ -336,9 +349,44 @@ export class SceneRenderer {
       (done, name) => report(0.9 + 0.1 * done, `Chamando o resto do elenco: ${name}`),
       start + PATIENCE_MILLISECONDS,
     );
+    report(1, 'Preparando os objetos');
+    await this.prepareObjects();
+    await this.warmUp();
     // O primeiro quadro já sai pronto, atrás da tela de carregamento.
     this.draw();
     this.pace.reset();
+  }
+
+  /** Monta todos os objetos do cenário e manda para a placa, para nenhum estrear no show. */
+  private async prepareObjects(): Promise<void> {
+    let since = performance.now();
+    for (let shape = this.ambience.prepare(); shape; shape = this.ambience.prepare()) {
+      this.renderer.prepareGeometry(shape);
+      if (performance.now() - since < ASSEMBLY_MILLISECONDS) continue;
+      await breathe();
+      since = performance.now();
+    }
+  }
+
+  /**
+   * Ensaia dezenas de trocas de cena com um elenco de mentira, atrás da tela de carregamento.
+   * O navegador só otimiza o código depois de rodá-lo: sem isto, as primeiras trocas de cena
+   * do show de verdade engasgam, principalmente no celular.
+   */
+  private async warmUp(): Promise<void> {
+    prepareFigures(this.width, this.height);
+    await breathe();
+    const random = Random.seeded(1);
+    // Roteiro próprio: o do show não pode ser gasto nem adiantado pelo ensaio.
+    const timeline = new Timeline(random, { styles: [] });
+    const rehearsal = new Choreographer(random, timeline, this.width, this.height);
+    rehearsal.density = this.choreographer.density;
+    rehearsal.restart();
+    for (let beat = 0; beat < WARM_UP.beats; beat += WARM_UP.step) {
+      rehearsal.groundAt(beat);
+      rehearsal.stageAt(beat);
+      if (beat % WARM_UP.breatheEvery === WARM_UP.breatheEvery - WARM_UP.step) await breathe();
+    }
   }
 
   /** Monta as malhas que faltam, sem travar a página. Para no meio se passar do prazo. */
@@ -348,18 +396,23 @@ export class SceneRenderer {
     deadline = Infinity,
   ): Promise<void> {
     const missing = [...new Set(cast)].filter((species) => !isReady(species));
+    const apart = buildsApart();
+    // Os ajudantes já começam com todos: cada um monta um por vez.
+    if (apart) missing.forEach(prepareSpecies);
     for (const [index, species] of missing.entries()) {
       if (performance.now() > deadline) return;
       onProgress(index / missing.length, CHARACTERS[species].name);
       await breathe();
       let since = performance.now();
       while (!prepareSpecies(species)) {
-        if (performance.now() - since < ASSEMBLY_MILLISECONDS) continue;
+        // O ajudante pode ter falhado no meio: aí a página assume, uma etapa por vez.
+        if (!buildsApart() && performance.now() - since < ASSEMBLY_MILLISECONDS) continue;
         await breathe();
         since = performance.now();
       }
       this.recast(species);
     }
+    while (takeArrival() !== undefined);
   }
 
   /** Tempo de um quadro com os ajustes atuais, em milissegundos. */
@@ -434,7 +487,7 @@ export class SceneRenderer {
   private finishCast(cast: number[]): void {
     for (const species of new Set(cast)) {
       if (isReady(species)) continue;
-      while (!prepareSpecies(species));
+      finishSpecies(species);
       this.recast(species);
     }
   }
@@ -479,6 +532,7 @@ export class SceneRenderer {
       // Monta aos poucos quem vai entrar, para nenhuma estreia travar o show, e depois refaz
       // quem está em cena com o detalhe de antes. Conta no tempo medido: é trabalho do quadro.
       this.prepareCast();
+      this.prepareSpares();
       this.probe?.end(this.renderer.info.calls, this.renderer.info.triangles);
     } catch (error) {
       // Sem isto, o show pararia em uma tela preta sem explicação.
@@ -500,6 +554,16 @@ export class SceneRenderer {
       if (!isBuilt(cast[index])) pending.push(cast[index]);
     }
     for (const look of this.models.keys()) cast.push(look.species);
+    if (buildsApart()) {
+      // Montadas fora da página: aqui só se pede o que falta e se recebe o que chegou.
+      for (let arrived = takeArrival(); arrived !== undefined; arrived = takeArrival())
+        this.recast(arrived);
+      let missing = false;
+      for (let index = 0; index < cast.length; index++) {
+        if (!prepareSpecies(cast[index])) missing = true;
+      }
+      if (missing) return;
+    }
     let next = pending.length ? pending[0] : undefined;
     for (let index = 0; next === undefined && index < cast.length; index++) {
       if (!isReady(cast[index])) next = cast[index];
@@ -538,6 +602,7 @@ export class SceneRenderer {
     clearAccessories();
     setDetail(graphics.detail);
     setOcclusion(graphics.occlusion);
+    prepareAccessories();
     this.pipeline?.dispose();
     this.stage?.dispose();
     this.floor?.dispose();
@@ -586,9 +651,42 @@ export class SceneRenderer {
     for (const [look, model] of this.models) {
       if (look.species === species) this.dismiss(look, model);
     }
+    for (const [look, model] of this.spares) {
+      if (look.species === species) this.discard(look, model);
+    }
+  }
+
+  private discard(look: Look, model: CharacterModel): void {
+    model.dispose();
+    this.spares.delete(look);
+  }
+
+  /**
+   * Monta, um por quadro, quem espera fora da tela, e já manda as malhas dele para a placa de
+   * vídeo. Quem não vai mais entrar é solto.
+   */
+  private prepareSpares(): void {
+    const { spares, waitingLooks } = this;
+    waitingLooks.length = 0;
+    this.choreographer.collectWaitingLooks(waitingLooks);
+    if (spares.size) {
+      for (const [look, model] of spares) {
+        if (!waitingLooks.includes(look)) this.discard(look, model);
+      }
+    }
+    for (let index = 0; index < waitingLooks.length && spares.size < SPARE_MODELS; index++) {
+      const look = waitingLooks[index];
+      if (spares.has(look) || this.models.has(look) || !isReady(look.species)) continue;
+      const model = new CharacterModel(look, this.graphics);
+      spares.set(look, model);
+      // No desenho em 2D, a folha dele é desenhada na estreia, que já é aos poucos.
+      if (!this.cartoon) this.renderer.prepare(model.root);
+      return;
+    }
   }
 
   private clearModels(): void {
+    for (const [look, model] of this.spares) this.discard(look, model);
     for (const [look, model] of this.models) this.dismiss(look, model);
     this.cartoon?.dispose();
     this.cartoon = undefined;
@@ -788,7 +886,9 @@ export class SceneRenderer {
     const { look, pose, size } = performer;
     let model = this.models.get(look);
     if (!model) {
-      model = new CharacterModel(look, this.graphics);
+      model = this.spares.get(look);
+      if (model) this.spares.delete(look);
+      else model = new CharacterModel(look, this.graphics);
       this.models.set(look, model);
       // No desenho em 2D, quem entra em cena é o recorte dele.
       if (!this.cartoon) this.scene.add(model.root);

@@ -358,7 +358,8 @@ export function firstGuess({
   }
   if (power < POWER.low) return 'minimal';
   if (power < POWER.medium) return 'low';
-  // Celular esquenta e perde força depois de alguns minutos.
-  if (power < POWER.high || mobile) return 'medium';
+  if (power < POWER.high) return 'medium';
+  // Celular esquenta e perde força depois de alguns minutos: começa um nível abaixo.
+  if (mobile) return power < POWER.ultra ? 'medium' : 'high';
   return power < POWER.ultra || maxTextureSize < 16_384 ? 'high' : 'ultra';
 }

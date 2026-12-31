@@ -26,6 +26,7 @@ import {
 } from './geometry';
 import type { Skin } from './skin';
 import { bakeOcclusion, occlusionDirections } from './occlusion';
+import { PackedGeometry, pack, unpack } from './packing';
 
 const { PI, abs, cos, sin } = Math;
 
@@ -495,6 +496,26 @@ export function clearAccessories(): void {
 }
 
 /** `wrap` é a curva dos óculos: quanto as pontas da armação vão para trás. */
+/** Curvas em que a armação dos óculos existe. */
+export const WRAPS = [0, 6, 12, 18, 24];
+
+/** Todas as peças que alguém pode usar, para ficarem prontas antes de a primeira aparecer. */
+export const accessoryKeys = (): string[] =>
+  (Object.keys(BUILDERS) as Accessory[]).flatMap((accessory) =>
+    (accessory in EYEWEAR ? WRAPS : [0]).map((wrap) => `${accessory} ${wrap}`),
+  );
+
+/** A peça pronta, embalada para ir de um ajudante para a página. */
+export function packAccessory(key: string, buffers: ArrayBuffer[]): PackedGeometry {
+  const [accessory, wrap] = key.split(' ');
+  return pack(accessoryGeometry(accessory as Accessory, Number(wrap)), buffers);
+}
+
+/** Guarda a peça que um ajudante montou, se a página ainda não tiver feito a dela. */
+export function adoptAccessory(key: string, packed: PackedGeometry): void {
+  if (!cache.has(key)) cache.set(key, unpack(packed));
+}
+
 export function accessoryGeometry(accessory: Accessory, wrap = 0): BufferGeometry {
   const key = `${accessory} ${wrap}`;
   let geometry = cache.get(key);

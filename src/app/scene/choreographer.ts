@@ -254,6 +254,14 @@ export class Choreographer {
     }
   }
 
+  /** Os personagens que esperam fora da tela, com roupa e tudo, para já ficarem montados. */
+  collectWaitingLooks(out: Look[]): void {
+    for (let index = 0; index < this.actors.length; index++) {
+      const actor = this.actors[index];
+      if (actor.offstage) out.push(actor.look);
+    }
+  }
+
   /** Quem está na primeira formação. */
   get opening(): number[] {
     return this.actors.filter(({ slot }) => slot !== -1).map(({ look }) => look.species);

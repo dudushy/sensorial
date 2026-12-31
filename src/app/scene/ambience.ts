@@ -391,15 +391,17 @@ export class Ambience {
     return mesh;
   }
 
-  /** Monta uma malha que ainda falta, por quadro, para a troca de clima não engasgar. */
-  private prepareNext(): void {
-    if (this.shapes.size === MODELS.length) return;
+  /**
+   * Monta uma malha que ainda falta e a devolve; `undefined` quando todas estão prontas. A
+   * abertura chama até acabar; no show, vai uma por quadro, para a troca de nível não engasgar.
+   */
+  prepare(): BufferGeometry | undefined {
+    if (this.shapes.size === MODELS.length) return undefined;
     for (let index = 0; index < MODELS.length; index++) {
       const { kind, model } = MODELS[index];
-      if (this.shapes.has(`${kind} ${model}`)) continue;
-      this.shapeOf(kind, model);
-      return;
+      if (!this.shapes.has(`${kind} ${model}`)) return this.shapeOf(kind, model);
     }
+    return undefined;
   }
 
   private clear(): void {
@@ -433,7 +435,7 @@ export class Ambience {
     if (turned || seconds > this.weather.until) this.weather = this.createWeather(seconds);
     this.music = music;
     const shape = width >= height ? 'landscape' : 'portrait';
-    this.prepareNext();
+    this.prepare();
     this.empty(this.back);
     this.empty(this.front);
 

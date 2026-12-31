@@ -16,7 +16,13 @@ import {
   Vector3,
   ZeroFactor,
 } from '../engine';
-import { Slot, accessoryGeometry, accessorySkin } from './accessories';
+import {
+  Slot,
+  accessoryGeometry,
+  accessoryKeys,
+  accessorySkin,
+  adoptAccessory,
+} from './accessories';
 import { sliceDepth } from './depth';
 import { EXPRESSIONS, Expression, FACE_REACH, createFaceTexture } from './faces';
 import { CHARACTERS, isDark, isEdible } from './cast';
@@ -27,6 +33,7 @@ import { Look } from './looks';
 import { ArmPose, Motion, addMotion, isShift, motionShadow, trickShare } from './motion';
 import { feelOf, visageOf } from './natures';
 import { finishOf, occlusionDirections, occlusionSteps } from './occlusion';
+import { PackedGeometry, pack, unpack } from './packing';
 import { settlePalette } from './palette';
 import { FOLIAGE, SkinGraphics, skinMaterial, trimSkin } from './skin';
 import { TONES } from './tones';
@@ -83,21 +90,171 @@ export function speciesParts(index: number): SpeciesParts {
   for (;;) {
     const parts = species.get(index);
     if (parts) return parts;
-    prepareSpecies(index);
+    stepSpecies(index);
   }
 }
 
-/** Adianta uma etapa da montagem. Devolve se acabou: quem usava as malhas velhas deve trocar. */
-export function prepareSpecies(index: number): boolean {
+/** Monta agora, de uma vez, com o detalhe atual. Para quem não pode esperar. */
+export function finishSpecies(index: number): void {
+  while (!isReady(index)) stepSpecies(index);
+}
+
+/** Adianta uma etapa da montagem na própria página. Devolve se acabou. */
+function stepSpecies(index: number): boolean {
   let steps = building.get(index);
   if (!steps) building.set(index, (steps = buildSpecies(CHARACTERS[index])));
   const { done, value } = steps.next();
   if (!done) return false;
+  building.delete(index);
+  settle(index, value);
+  return true;
+}
+
+function settle(index: number, parts: SpeciesParts): void {
   const old = species.get(index);
   if (old) disposeParts(old);
-  species.set(index, value);
-  building.delete(index);
-  return true;
+  species.set(index, parts);
+}
+
+/**
+ * Adianta a montagem e devolve se a malha está pronta. Com ajudantes, ela é feita fora da
+ * página, e o show não perde nenhum quadro com isso; sem eles, uma etapa por chamada.
+ */
+export function prepareSpecies(index: number): boolean {
+  if (!buildsApart()) return stepSpecies(index);
+  if (isReady(index)) return true;
+  const finish = finishOf();
+  if (asked.get(index) !== finish) {
+    asked.set(index, finish);
+    wanted.push(index);
+  }
+  dispatch();
+  return false;
+}
+
+/** Quem chegou dos ajudantes desde a última pergunta: os personagens dele devem ser refeitos. */
+export const takeArrival = (): number | undefined => arrivals.pop();
+
+interface PackedSpecies extends Omit<SpeciesParts, 'body' | 'detail' | 'faces'> {
+  body: PackedGeometry;
+  detail: PackedGeometry | null;
+  faces: PackedGeometry[];
+}
+
+/** Pedido a um ajudante. O acabamento vai junto: lá, ele tem o próprio estado. */
+export type HelperOrder = { finish: string } & ({ index: number } | { accessory: string });
+
+export type HelperDelivery = { finish: string } & (
+  { index: number; parts: PackedSpecies } | { accessory: string; geometry: PackedGeometry }
+);
+
+/** Monta a espécie inteira e a embala para viajar entre o ajudante e a página. */
+export function packSpecies(index: number): { parts: PackedSpecies; buffers: ArrayBuffer[] } {
+  const steps = buildSpecies(CHARACTERS[index]);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  const buffers: ArrayBuffer[] = [];
+  const { body, detail, faces, ...rest } = step.value;
+  return {
+    parts: {
+      ...rest,
+      body: pack(body, buffers),
+      detail: detail && pack(detail, buffers),
+      faces: faces.map((face) => pack(face, buffers)),
+    },
+    buffers,
+  };
+}
+
+/** Pede aos ajudantes todos os acessórios: a primeira montagem de cada um é cara. */
+export function prepareAccessories(): void {
+  if (!buildsApart()) return;
+  wantedAccessories.length = 0;
+  wantedAccessories.push(...accessoryKeys());
+  dispatch();
+}
+
+/** Ajudantes: `undefined` enquanto ninguém pediu nada, `null` se o aparelho não os aceita. */
+let helpers: Worker[] | null | undefined;
+const idle: Worker[] = [];
+/** Fila de quem falta montar, e o acabamento pedido para cada um. */
+const wanted: number[] = [];
+const asked = new Map<number, string>();
+/** Acessórios que faltam: só depois dos personagens, que têm hora para entrar. */
+const wantedAccessories: string[] = [];
+const arrivals: number[] = [];
+
+/** A montagem acontece fora da página? Dentro de outro ajudante (o do vídeo), não. */
+export function buildsApart(): boolean {
+  if (helpers === undefined) helpers = hireHelpers();
+  return helpers !== null;
+}
+
+function hireHelpers(): Worker[] | null {
+  if (typeof Worker === 'undefined' || typeof document === 'undefined') return null;
+  try {
+    const count = (navigator.hardwareConcurrency || 2) >= 4 ? 2 : 1;
+    const hired = Array.from({ length: count }, () => {
+      const helper = new Worker(new URL('./species.worker', import.meta.url), { type: 'module' });
+      helper.onmessage = ({ data }: MessageEvent<HelperDelivery>) => {
+        idle.push(helper);
+        receive(data);
+        dispatch();
+      };
+      // Navegador antigo, como o da TV, não carrega o ajudante: a página volta a montar.
+      helper.onerror = (event) => {
+        // Não é erro do site: o show segue igual, só sem a ajuda.
+        event.preventDefault();
+        dismissHelpers();
+      };
+      return helper;
+    });
+    idle.push(...hired);
+    return hired;
+  } catch {
+    return null;
+  }
+}
+
+function dismissHelpers(): void {
+  for (const helper of helpers ?? []) helper.terminate();
+  helpers = null;
+  idle.length = wanted.length = wantedAccessories.length = 0;
+  asked.clear();
+}
+
+function dispatch(): void {
+  while (idle.length && wanted.length) {
+    const index = wanted.shift()!;
+    const finish = asked.get(index);
+    if (finish === undefined) continue;
+    idle.pop()!.postMessage({ index, finish } satisfies HelperOrder);
+  }
+  while (idle.length && wantedAccessories.length) {
+    const accessory = wantedAccessories.shift()!;
+    idle.pop()!.postMessage({ accessory, finish: finishOf() } satisfies HelperOrder);
+  }
+}
+
+function receive(delivery: HelperDelivery): void {
+  const { finish } = delivery;
+  if ('accessory' in delivery) {
+    if (finish === finishOf()) adoptAccessory(delivery.accessory, delivery.geometry);
+    return;
+  }
+  const { index, parts } = delivery;
+  // O detalhe mudou no caminho, ou ninguém mais quer esta malha.
+  if (asked.get(index) !== finish) return;
+  asked.delete(index);
+  if (finish !== finishOf()) return;
+  const { body, detail, faces, ...rest } = parts;
+  settle(index, {
+    ...rest,
+    body: unpack(body),
+    detail: detail && unpack(detail),
+    faces: faces.map(unpack),
+  });
+  arrivals.push(index);
 }
 
 const disposeParts = ({ body, detail, faces }: SpeciesParts): void => {
@@ -115,12 +272,17 @@ export function trimSpecies(used: Set<number>): void {
 }
 
 /** O nível de detalhe mudou: as malhas prontas servem até as novas chegarem. */
-export const restartSpecies = (): void => building.clear();
+export function restartSpecies(): void {
+  building.clear();
+  wanted.length = wantedAccessories.length = 0;
+  asked.clear();
+}
 
 export function clearSpecies(): void {
   for (const parts of species.values()) disposeParts(parts);
   species.clear();
-  building.clear();
+  restartSpecies();
+  arrivals.length = 0;
 }
 
 function* buildSpecies(character: Character): Generator<void, SpeciesParts> {

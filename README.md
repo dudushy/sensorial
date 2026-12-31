@@ -36,6 +36,7 @@ Tudo é sorteado e desenhado na hora; não há vídeo, imagem nem arquivo de áu
 - **Ajustes** (`src/app/settings`): ver abaixo.
 - **Carregamento** (`index.html`, `boot.ts` e `load` em `scene-renderer.ts`): a barra aparece antes do Angular e diz o que está sendo feito. Nesse tempo, o site monta o elenco e testa o aparelho com o show de verdade, no momento mais pesado e no tamanho da tela cheia. Se um arquivo não existir mais, como nos instantes de uma publicação, a página se recarrega sozinha até cinco vezes.
 - **Aparelho lento** (`pace.ts`): se os quadros atrasarem durante o show, o automático cede mais um pouco. Antes, o show para de desenhar por 12 quadros para saber se a demora é da tela: na bateria, muitos navegadores limitam a 30 quadros por segundo, e aí nada é reduzido. Janela coberta por outra, que o navegador desenha uma vez por segundo, também não conta. Com 20 segundos de folga, ele recupera o que cedeu, uma vez por degrau, sem passar do que o teste da abertura aprovou.
+- **Nada estreia no meio do show:** as malhas dos personagens e dos acessórios são montadas em outra thread (`species.worker.ts`), e quem está na fila de entrada já espera pronto e copiado para a placa de vídeo (`prepareSpares` em `scene-renderer.ts`). Na abertura, o site também monta todos os objetos do cenário, resolve as formações de contorno (`prepareFigures`) e ensaia centenas de trocas de cena, para o navegador otimizar esse código antes do primeiro quadro. O elenco inteiro não fica na memória: são centenas de malhas, e um celular não aguentaria; por isso só os próximos a entrar são guardados. Navegador que não carrega o ajudante, como o da TV, monta na própria página, um pouco por quadro.
 - **Menos trabalho por quadro:** sombras e reflexo se revezam, um quadro cada. Quando o nível muda no meio do show, as malhas são refeitas aos poucos.
 - **TVs antigas:** o site é compilado para Chrome 68 (LG webOS 5, de 2020). Navegadores sem as funções mais novas baixam também `src/compat.ts`. O build falha se sobrar sintaxe mais nova (`scripts/check-syntax.mjs`); por isso ele desliga a otimização de chunks do Angular, que a traz de volta. Se algo impedir a abertura, o motivo aparece na tela.
 - **Desenho animado em 2D** (`cartoon.ts`, `ink.ts` e `flat-lights.ts`): no nível mínimo, nada do que está na tela é 3D. Personagens e objetos são recortes planos com contorno preto grosso, os holofotes são fachos planos e a cena inteira tem menos de cem triângulos. Cada pose é desenhada uma vez a partir da malha leve (`economy.ts`), guardada e reaproveitada; a placa de vídeo só move, gira e achata os recortes, na mesma coreografia. Os desenhos saem em alta definição: cada folha tem pelo menos um ponto por ponto da tela, com bordas lisas. Sombra dos pés, reflexo no chão e brilho em volta dos fachos também são planos. Os desenhos guardados têm um teto de memória, que acompanha a fluidez escolhida.
@@ -56,7 +57,7 @@ O primeiro item dos ajustes escolhe o modo. Cada um guarda os próprios ajustes,
 | Música no automático     | calmas, em volume baixo | animadas, de 10 estilos |
 | Entre uma música e outra | sempre há alguém        | o palco esvazia         |
 
-Sem holofotes, os personagens quase pretos (gato preto, orca, tucano e sushi) não entram em cena, porque sumiriam no fundo. O vídeo gravado segue o modo escolhido. O padrão do modo bebê está em `BABY`, em `settings.ts`.
+Sem holofotes, os personagens quase pretos (gato preto, orca, tucano e sushi) ganham uma borda de luz branca, para não sumirem no fundo. O vídeo gravado segue o modo escolhido. O padrão do modo bebê está em `BABY`, em `settings.ts`.
 
 ### Ajustes
 
@@ -71,7 +72,7 @@ O automático dos gráficos não é um pacote pronto: é uma escada (`autopilot.
 3. **Gráficos e efeitos:** os níveis da tabela, cedendo um efeito de cada vez (suavização, reflexos, sombras, neblina e raios) antes de descer de nível.
 4. **Densidade:** já começa baixa, para sobrar placa de vídeo para a beleza, e é a primeira a cair.
 
-O teste começa pelo palpite de uma medição rápida da placa (`benchmark.ts` e `graphics.ts`), e o console mostra o que foi escolhido. TV e celular seguem a mesma regra dos outros aparelhos.
+O teste começa pelo palpite de uma medição rápida da placa (`benchmark.ts` e `graphics.ts`), e o console mostra o que foi escolhido. TV e celular seguem a mesma regra dos outros aparelhos; o celular só começa um nível abaixo, porque esquenta. Com o quadro mais pesado abaixo de 10 ms, o teste sobe um degrau por vez, por até 5 segundos; acima de 15,5 ms, desce.
 
 | Gráficos | Holofotes | Sombras | Reflexos | Bloom | Extras                                                   |
 | -------- | --------- | ------- | -------- | ----- | -------------------------------------------------------- |

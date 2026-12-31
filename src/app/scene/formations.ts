@@ -299,9 +299,46 @@ const nearest = (points: Vector[]): number => {
  * Personagens em fila seguindo um desenho fechado. `outline` dá o traço em qualquer escala,
  * com o centro perto de (0, 0) e `y` para baixo; aqui ele é ajustado à tela.
  */
-const figure =
-  (outline: (turn: number) => Vector, maxStretch: number, turnable = false): FormationFactory =>
-  (width, height, random) => {
+/** Quantos personagens um desenho pode pedir. */
+const FIGURE_CROWD = [7, 11] as const;
+/** Cada desenho resolve aqui os tamanhos de tela que lhe pedem. */
+const solvers: ((width: number, height: number, wanted: number) => unknown)[] = [];
+
+/**
+ * Deixa resolvidos os desenhos para este tamanho de tela. A busca de cada um é cara, e o
+ * coreógrafo tenta várias formações a cada troca de cena: feita na hora, o show engasga.
+ */
+export function prepareFigures(width: number, height: number): void {
+  for (const solve of solvers) {
+    for (let wanted = FIGURE_CROWD[0]; wanted <= FIGURE_CROWD[1]; wanted++)
+      solve(width, height, wanted);
+  }
+}
+
+interface Figure {
+  count: number;
+  size: number;
+  at: (position: number) => Vector;
+}
+
+const figure = (
+  outline: (turn: number) => Vector,
+  maxStretch: number,
+  turnable = false,
+): FormationFactory => {
+  // O resultado só depende da tela e de quantos se quer: fica guardado.
+  const solved = new Map<string, Figure>();
+  const solve = (width: number, height: number, wanted: number): Figure => {
+    const key = `${width} ${height} ${wanted}`;
+    let found = solved.get(key);
+    if (!found) {
+      // A tela mudou de tamanho muitas vezes: os resultados antigos não voltam a servir.
+      if (solved.size > 40) solved.clear();
+      solved.set(key, (found = fitted(width, height, wanted)));
+    }
+    return found;
+  };
+  const fitted = (width: number, height: number, wanted: number): Figure => {
     const steps = 240;
     const raw = Array.from({ length: steps }, (_, step) => outline((step / steps) * TURN));
     const upright = turnable && height > width;
@@ -344,7 +381,6 @@ const figure =
     };
 
     const unit = Math.min(width, height);
-    const wanted = random.int(7, 11);
     let count = 3,
       size = unit * 0.12,
       at = fit(unit * 0.12);
@@ -364,6 +400,11 @@ const figure =
         break search;
       }
     }
+    return { count, size, at };
+  };
+  solvers.push(solve);
+  return (width, height, random) => {
+    const { count, size, at } = solve(width, height, random.int(...FIGURE_CROWD));
     const speed = (random.chance(0.5) ? 1 : -1) / random.range(110, 180);
     const room = { x: size * 0.06, up: size * 0.06 };
     return {
@@ -371,6 +412,7 @@ const figure =
       spotAt: (slot, beat) => ({ ...at(slot / count + beat * speed), size, room }),
     };
   };
+};
 
 const { cos, sin } = Math;
 /** Contorno a partir do raio em cada ângulo, começando no alto. */
