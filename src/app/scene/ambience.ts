@@ -379,9 +379,11 @@ export class Ambience {
       mesh.receiveShadow = mesh.castShadow;
       mesh.setColorAt(0, new Color());
       mesh.count = 0;
+      // No desenho em 2D, brilho não passa por cima do papel: mancharia o contorno do adesivo.
+      const ahead = front && !(this.ink && look === 'glow');
       // Os personagens não escondem quem passa na frente, nem aparecem atrás do fundo.
-      sliceDepth(mesh, () => (front ? FRONT_SLOT : 0));
-      (front ? this.front : this.back).add(mesh);
+      sliceDepth(mesh, () => (ahead ? FRONT_SLOT : 0));
+      (ahead ? this.front : this.back).add(mesh);
       layer.set(key, mesh);
     }
     particle.mesh = mesh;
