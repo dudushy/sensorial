@@ -143,6 +143,16 @@ describe('piloto automático', () => {
     expect(pilot.softestSolid).toBe(1);
   });
 
+  it('devolve a nitidez do 2D se a perda ajudou pouco e o show parou de descer', () => {
+    const pilot = Autopilot.startingAt('minimal');
+    while (pilot.rung.scale === 1) pilot.lower(40, always);
+    expect(pilot.rung.scale).toBe(0.8);
+    // Passou de 28 quadros por segundo, mas ganhou menos de 15%: não valeu o borrão.
+    expect(pilot.lower(35, always)).toBe(true);
+    expect(pilot.rung.scale).toBe(1);
+    expect(pilot.lower(35, always)).toBe(false);
+  });
+
   it('o que coube com menos pixels é testado de novo se a nitidez for devolvida', () => {
     const pilot = Autopilot.startingAt('low');
     expect(pilot.rung.scale).toBe(0.65);
