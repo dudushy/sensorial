@@ -3,7 +3,7 @@ import type { TrialRequest } from '../scene/trial';
 import { Effects, Preset, Quality } from '../settings/graphics';
 
 /**
- * Diagnóstico do aparelho: `?diagnostico` roda o roteiro de medição uma vez com os ajustes
+ * Benchmark do aparelho: `?benchmark` roda o roteiro de medição uma vez com os ajustes
  * automáticos e uma vez em cada nível de gráficos, e termina em uma página com o resultado em
  * texto, para copiar ou ler por QR Code. Cada etapa recarrega a página e leva o que já mediu no
  * próprio endereço, depois do `#`: não depende de memória do navegador, e uma etapa que trave
@@ -35,6 +35,8 @@ export const DIAGNOSIS_STEPS: readonly DiagnosisStep[] = [
   { level: 'medium', mode: 'baby' },
   { level: 'high', mode: 'baby' },
   { level: 'ultra', mode: 'baby' },
+  // No show, o 2D mais leve vem antes: se o comum derrubar o navegador, este já foi medido.
+  { level: 'minimal', mode: 'show', tag: 'leve', effects: LIGHT },
   { level: 'minimal', mode: 'show' },
   { level: 'low', mode: 'show' },
   // Do baixo para o médio entram a cena em HDR com brilho e as sombras: cada um é medido fora.
@@ -45,7 +47,7 @@ export const DIAGNOSIS_STEPS: readonly DiagnosisStep[] = [
   { level: 'ultra', mode: 'show' },
 ];
 /** Versão do formato do texto: quem lê sabe o que esperar. */
-export const DIAGNOSIS_VERSION = 2;
+export const DIAGNOSIS_VERSION = 3;
 /**
  * A medição vai de ponta a ponta: nível lento também é medido. Só acima deste tempo por quadro
  * (4 por segundo) os mais pesados do mesmo modo são pulados, porque daí em diante o aparelho
@@ -104,7 +106,8 @@ const decode = (hash: string): string[] =>
     .filter((line) => line);
 
 export function parseDiagnosis(query: URLSearchParams, hash: string): Diagnosis | undefined {
-  const value = query.get('diagnostico');
+  // O primeiro nome do endereço ainda vale, para quem guardou o antigo.
+  const value = query.get('benchmark') ?? query.get('diagnostico');
   if (value === null) return undefined;
   const lines = decode(hash);
   if (value === 'ver') return { stage: 'view', lines };
@@ -134,6 +137,8 @@ export interface OpeningTrace {
   /** Tempo por quadro que um nível precisa caber. */
   budget: number;
   tests: { quality: Quality; scale: number; cost?: number }[];
+  /** Ensaio longo com os ajustes escolhidos: primeiro e último terço. */
+  sustained?: [number, number];
 }
 
 const tenth = (value: number) => String(Math.round(value * 10) / 10);
@@ -178,6 +183,9 @@ export function lineOf(
         `limite ${tenth(opening.budget)}`,
         `testes ${tests || '-'}`,
       );
+      if (opening.sustained) {
+        parts.push(`longo ${opening.sustained.map(tenth).join('>')}`);
+      }
     }
   }
   if (report.passes) {
@@ -202,11 +210,15 @@ export const failureLine = ({ level, mode, tag }: DiagnosisStep, reason: string)
 export function nextOf(
   step: number,
   lines: readonly string[],
-  outcome: { milliseconds: number } | 'failed',
+  outcome: { milliseconds: number } | 'failed' | 'crashed',
 ): string {
   const { level, mode, tag } = DIAGNOSIS_STEPS[step];
   const heavy = level !== 'auto' && level !== 'minimal' && !tag;
-  const gaveUp = heavy && (outcome === 'failed' || outcome.milliseconds > TOO_SLOW_MILLISECONDS);
+  // Etapa que fechou o navegador encerra o modo dela, seja qual for o nível.
+  const gaveUp =
+    outcome === 'crashed'
+      ? level !== 'auto'
+      : heavy && (outcome === 'failed' || outcome.milliseconds > TOO_SLOW_MILLISECONDS);
   let next = step + 1;
   while (gaveUp && next < DIAGNOSIS_STEPS.length && DIAGNOSIS_STEPS[next].mode === mode) next++;
   return addressOf(next < DIAGNOSIS_STEPS.length ? String(next) : 'fim', lines);
@@ -214,7 +226,7 @@ export function nextOf(
 
 /** Endereço de uma etapa, do fim ou da leitura, com o texto junto. */
 export const addressOf = (stage: string, lines: readonly string[], origin = ''): string =>
-  `${origin}/?diagnostico=${stage}#${encode(lines)}`;
+  `${origin}/?benchmark=${stage}#${encode(lines)}`;
 
 /** O que o navegador conta do aparelho, já lido. */
 export interface DeviceFacts {
@@ -236,7 +248,7 @@ export interface DeviceFacts {
 
 /** As linhas do aparelho, que abrem o texto. */
 export const deviceLines = (device: DeviceFacts): string[] => [
-  `SENSORIAL DIAG ${DIAGNOSIS_VERSION}`,
+  `SENSORIAL BENCHMARK ${DIAGNOSIS_VERSION}`,
   `ua ${device.userAgent.slice(0, 160)}`,
   `gpu ${device.gpu || '?'}`,
   [
@@ -253,3 +265,54 @@ export const deviceLines = (device: DeviceFacts): string[] => [
     device.features.join(' ') || 'sem extras',
   ].join(' | '),
 ];
+
+/** O nome de uma etapa para quem está olhando a tela. */
+const LEVEL_NAMES: Record<DiagnosisStep['level'], string> = {
+  auto: 'automático',
+  minimal: 'mínimo (2D)',
+  low: 'baixo',
+  medium: 'médio',
+  high: 'alto',
+  ultra: 'ultra',
+};
+export const nameOf = ({ level, mode, tag }: DiagnosisStep): string =>
+  [LEVEL_NAMES[level], tag, mode && (mode === 'baby' ? 'modo bebê' : 'modo show')]
+    .filter((part) => part)
+    .join(', ');
+
+/**
+ * O que fica guardado no aparelho enquanto a medição anda: se uma etapa fechar o navegador, o
+ * endereço se perde, e é por aqui que a página sabe o que já mediu e onde parou.
+ */
+export interface Progress {
+  /** Etapa que estava sendo medida. */
+  step: number;
+  lines: string[];
+  /** Quando ela começou, em milissegundos. */
+  at: number;
+}
+export const PROGRESS_KEY = 'sensorial-benchmark';
+/** Depois deste tempo, o que ficou guardado é de outra medição. */
+const STALE_MILLISECONDS = 30 * 60 * 1000;
+
+/**
+ * Ao abrir uma etapa: se a medição anterior parou no meio, o endereço para continuar depois da
+ * etapa que fechou o navegador, com ela anotada. Vale para quem abre a medição do começo
+ * (`running` de fora) e para o navegador que volta sozinho à etapa que o derrubou.
+ */
+export function resumeOf(saved: string | null, now: number, running?: number): string | undefined {
+  if (!saved) return undefined;
+  let progress: Progress;
+  try {
+    progress = JSON.parse(saved) as Progress;
+  } catch {
+    return undefined;
+  }
+  const step = DIAGNOSIS_STEPS[progress.step];
+  if (running !== undefined && running !== progress.step) return undefined;
+  if (!step || !Array.isArray(progress.lines) || now - progress.at > STALE_MILLISECONDS) {
+    return undefined;
+  }
+  const lines = [...progress.lines, failureLine(step, 'o navegador fechou nesta etapa')];
+  return nextOf(progress.step, lines, 'crashed');
+}

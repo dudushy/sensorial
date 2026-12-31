@@ -5,8 +5,9 @@
   left: 0;
   width: 100%;
   height: 100%;
+  // A página não rola: o QR Code fica sempre inteiro na tela, e só o lado do texto rola.
   overflow-x: hidden;
-  overflow-y: auto;
+  overflow-y: hidden;
   background-color: var(--shy-color-bg);
   color: var(--shy-color-text);
   // Aqui o dedo rola e seleciona: é uma página de texto, e não o palco.
@@ -18,18 +19,35 @@
 .panel {
   display: flex;
   flex-direction: column;
+  align-items: center;
   box-sizing: border-box;
   width: 100%;
-  max-width: calc(var(--shy-responsive-unit) * 560);
-  margin-top: 0;
-  margin-right: auto;
-  margin-bottom: 0;
-  margin-left: auto;
-  padding-top: calc(var(--shy-safe-area-top) + var(--shy-responsive-unit) * 10);
+  height: 100%;
+  padding-top: calc(var(--shy-safe-area-top) + var(--shy-responsive-unit) * 8);
   padding-right: calc(var(--shy-safe-area-end) + var(--shy-responsive-unit) * 8);
-  padding-bottom: calc(var(--shy-safe-area-bottom) + var(--shy-responsive-unit) * 10);
+  padding-bottom: calc(var(--shy-safe-area-bottom) + var(--shy-responsive-unit) * 8);
   padding-left: calc(var(--shy-safe-area-start) + var(--shy-responsive-unit) * 8);
   row-gap: calc(var(--shy-responsive-unit) * 6);
+  column-gap: calc(var(--shy-responsive-unit) * 8);
+
+  @media (orientation: landscape) {
+    flex-direction: row;
+  }
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0;
+  align-self: stretch;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  row-gap: calc(var(--shy-responsive-unit) * 6);
+  touch-action: pan-y;
 }
 
 .title {
@@ -50,19 +68,14 @@
   font-size: var(--shy-text-md);
 }
 
-.result {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  row-gap: calc(var(--shy-responsive-unit) * 6);
-  column-gap: calc(var(--shy-responsive-unit) * 8);
-}
-
 .text {
   box-sizing: border-box;
   flex-grow: 1;
   flex-shrink: 1;
-  flex-basis: calc(var(--shy-responsive-unit) * 200);
+  flex-basis: calc(var(--shy-responsive-unit) * 90);
+  width: 100%;
+  // Em tela pequena o texto encolhe antes de os botões saírem da vista.
+  min-height: calc(var(--shy-responsive-unit) * 36);
   min-width: 0;
   padding-top: calc(var(--shy-responsive-unit) * 4);
   padding-right: calc(var(--shy-responsive-unit) * 4);
@@ -95,12 +108,14 @@
 
 .code {
   flex-grow: 0;
-  flex-shrink: 1;
-  flex-basis: calc(var(--shy-responsive-unit) * 200);
-  // Grande: da TV até o sofá, cada quadradinho precisa de alguns pontos da tela.
-  width: calc(var(--shy-responsive-unit) * 200);
+  flex-shrink: 0;
+  flex-basis: auto;
+  // Quadrado e do maior tamanho que cabe: da TV até o sofá, cada quadradinho precisa de alguns
+  // pontos da tela. Em pé, divide a altura com o texto; deitado, ocupa a altura inteira.
+  width: calc(var(--shy-dynamic-height-unit) * 42);
   max-width: 100%;
   height: auto;
+
   border-top-left-radius: var(--shy-radius-md);
   border-top-right-radius: var(--shy-radius-md);
   border-bottom-right-radius: var(--shy-radius-md);
@@ -114,6 +129,13 @@
 
   path {
     fill: #000000;
+  }
+
+  @media (orientation: landscape) {
+    // Sem os tokens de área segura: no Chrome 68 eles invalidam a conta inteira, e a margem
+    // maior já cobre a área segura.
+    width: calc(var(--shy-dynamic-height) - var(--shy-responsive-unit) * 24);
+    max-width: 50%;
   }
 }
 

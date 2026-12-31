@@ -150,6 +150,11 @@ export interface Film {
    * entre os quadros e anda mais devagar; ocupada assim, o tempo dela vira o custo de verdade.
    */
   load?: number;
+  /**
+   * Só no benchmark: depois do teste da abertura, repete o ensaio por este número de quadros
+   * com os ajustes escolhidos, para comparar um teste curto com o show sustentado.
+   */
+  sustained?: number;
 }
 
 /** Quem decide o que ceder ou recuperar conforme o aparelho dá conta. */
@@ -164,6 +169,8 @@ export interface Tuner {
   /** Os ajustes atuais cabem no aparelho. */
   approve(): void;
   readonly approved: boolean;
+  /** Volta aos últimos ajustes aprovados, quando os atuais não puderam ser medidos. */
+  retreat(): boolean;
   settle(milliseconds: number): void;
   /** Os ajustes não mudam: é uma medição com o nível escolhido. */
   readonly fixed?: boolean;
@@ -366,6 +373,8 @@ export class SceneRenderer implements TrialStage {
     rhythm?: number;
     budget: number;
     tests: { quality: Quality; scale: number; cost?: number }[];
+    /** Ensaio longo do benchmark: tempo por quadro no primeiro e no último terço. */
+    sustained?: [number, number];
   } = { budget: 0, tests: [] };
 
   /** Quadros desenhados até agora e tamanho real da imagem, para os ajustes. */
@@ -507,8 +516,24 @@ export class SceneRenderer implements TrialStage {
       if (this.tuner.approved) break;
       cost = await test(++step);
     }
+    // Um teste sem medição (a tela parou por mais de um segundo no meio dele) não aprova nada:
+    // fica o último nível que coube, e não o que ninguém viu rodar.
+    if (cost === undefined && rhythm !== undefined) this.tuner.retreat();
     this.tuner.settle(cost ?? 0);
     this.configure(this.tuner.current());
+    const sustained = this.film?.sustained;
+    if (sustained && rhythm !== undefined) {
+      report(0.95, 'Testando o aparelho: ensaio longo');
+      const times: number[] = [];
+      await this.rehearse(sustained, times);
+      // Os primeiros quadros ainda esperam a placa acelerar, como no teste curto.
+      const settled = times.slice(REHEARSAL.ignored);
+      const third = Math.floor(settled.length / 3);
+      const mean = (part: number[]) => part.reduce((sum, time) => sum + time, 0) / part.length;
+      if (third) {
+        this.opening.sustained = [mean(settled.slice(0, third)), mean(settled.slice(-third))];
+      }
+    }
 
     this.enlargement = 1;
     this.stage.rehearsing = false;
@@ -616,7 +641,10 @@ export class SceneRenderer implements TrialStage {
    * desenho por quadro da tela. Cronometrar a placa de vídeo à força engana, principalmente no
    * celular, onde ela trabalha por blocos. `undefined` se a aba está escondida.
    */
-  private async rehearse(): Promise<number | undefined> {
+  private async rehearse(
+    frames = REHEARSAL.frames,
+    times: number[] = [],
+  ): Promise<number | undefined> {
     await breathe();
     const { density } = this.choreographer;
     this.configure(this.tuner.current());
@@ -627,13 +655,13 @@ export class SceneRenderer implements TrialStage {
     // Os primeiros compilam os materiais e não contam.
     this.draw();
     this.draw();
-    const times: number[] = [];
     const start = await nextFrame();
     let last = start;
     while (last !== undefined && start !== undefined) {
       const enough =
-        times.length >= REHEARSAL.frames ||
-        (times.length >= REHEARSAL.ignored + REHEARSAL.least &&
+        times.length >= frames ||
+        (frames === REHEARSAL.frames &&
+          times.length >= REHEARSAL.ignored + REHEARSAL.least &&
           last - start > REHEARSAL.milliseconds);
       if (enough) return typicalOf(times, REHEARSAL.ignored);
       this.draw();

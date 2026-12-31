@@ -28,8 +28,18 @@ const [SMOOTH, COARSER, CHEAPER, CLEAR] = stages(
   { fog: 'off', rays: 'off' },
 );
 const HIGH = stages({ shadows: 'low' }, { reflections: 'off' }, { detail: 'medium' });
-// O antisserrilhado da cena em HDR é o que mais pesa em placa fraca, e o que menos falta faz.
-const MEDIUM = stages({ smoothing: 'low' }, { shadows: 'off' }, { bloom: 'low', lights: 'low' });
+/**
+ * O antisserrilhado da cena em HDR é o que mais pesa em placa fraca, e o que menos falta faz.
+ * Depois vai o brilho, antes das sombras: sem ele o Médio dispensa a cena em HDR, que no celular
+ * medido pelo benchmark custava mais que todo o resto do nível (31 ms por quadro com brilho,
+ * 14,4 ms sem), e lá tirar as sombras não mudou nada (33 ms).
+ */
+const MEDIUM = stages(
+  { smoothing: 'low' },
+  { bloom: 'low', lights: 'low' },
+  { bloom: 'off' },
+  { shadows: 'off' },
+);
 /**
  * O 3D mais simples: bordas sem alisar, sem holofote e com menos triângulos, mas ainda os
  * personagens de verdade.
@@ -229,6 +239,17 @@ export class Autopilot {
   /** Está em um degrau que o teste já aprovou? */
   get approved(): boolean {
     return this.position === this.proven;
+  }
+
+  /**
+   * O teste da abertura não conseguiu medir o degrau atual: volta ao último que ele viu caber.
+   * Devolve se mudou.
+   */
+  retreat(): boolean {
+    if (this.proven === undefined || this.position === this.proven) return false;
+    this.position = this.proven;
+    this.pending = undefined;
+    return true;
   }
 
   /** Pula para o começo do nível de cima, para o teste da abertura não ir degrau por degrau. */

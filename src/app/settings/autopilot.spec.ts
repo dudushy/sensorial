@@ -1,5 +1,5 @@
 import { Autopilot, LADDER, Rung } from './autopilot';
-import { OPTIONS, OPTION_KEYS, QUALITIES, optionsOf } from './graphics';
+import { OPTIONS, OPTION_KEYS, QUALITIES, graphicsOf, optionsOf } from './graphics';
 
 const always = () => true;
 
@@ -109,7 +109,7 @@ describe('piloto automático', () => {
     expect(pilot.lower(20, always)).toBe(true);
     expect(pilot.rung).toMatchObject({ quality: 'medium', effects: { smoothing: 'low' } });
     expect(pilot.lower(20, always)).toBe(true);
-    expect(pilot.rung).toMatchObject({ quality: 'medium', effects: { shadows: 'off' } });
+    expect(pilot.rung).toMatchObject({ quality: 'medium', effects: { bloom: 'low' } });
   });
 
   it('devolve a nitidez se perdê-la não deixou o show mais rápido', () => {
@@ -260,5 +260,30 @@ describe('piloto automático', () => {
     pilot.lower(30, always);
     expect(pilot.raise(always)).toBe(false);
     expect(LADDER.indexOf(pilot.rung)).toBe(start);
+  });
+
+  it('o médio fica sem o brilho, e com ele sem a cena em HDR, antes de perder as sombras', () => {
+    const medium = LADDER.filter(({ quality }) => quality === 'medium');
+    const [glowless, last] = medium.slice(-2);
+    expect(glowless.effects).toEqual({ smoothing: 'low', bloom: 'off', lights: 'low' });
+    expect(graphicsOf('medium', glowless.effects).hdr).toBe(false);
+    expect(graphicsOf('medium', medium[medium.length - 3].effects).hdr).toBe(true);
+    expect(last.effects).toEqual({ ...glowless.effects, shadows: 'off' });
+    expect(LADDER[LADDER.indexOf(last) + 1].quality).toBe('low');
+  });
+
+  it('um teste que não mediu nada volta ao último degrau aprovado', () => {
+    const pilot = Autopilot.startingAt('high');
+    // Sem nada aprovado, não há para onde voltar.
+    expect(pilot.retreat()).toBe(false);
+    pilot.approve();
+    const high = pilot.rung;
+    expect(pilot.retreat()).toBe(false);
+    expect(pilot.leap(always)).toBe(true);
+    expect(pilot.lower(30, always)).toBe(true);
+    expect(pilot.rung.quality).toBe('ultra');
+    expect(pilot.retreat()).toBe(true);
+    expect(pilot.rung).toBe(high);
+    expect(pilot.approved).toBe(true);
   });
 });

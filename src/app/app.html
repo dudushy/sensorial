@@ -12,8 +12,7 @@
         @if (failure()) {
           Esta etapa não abriu. Passando para a próxima…
         } @else {
-          Diagnóstico do aparelho: etapa {{ diagnosis.step + 1 }} de até {{ diagnosisSteps }}. Não
-          precisa tocar na tela.
+          {{ stepLabel }}. Não precisa tocar na tela.
         }
       </p>
     } @else {
