@@ -34,6 +34,8 @@ export class Pace {
   /** Batida da tela medida na abertura, em milissegundos; ausente se não deu para medir. */
   screen?: number;
   private probe?: number[];
+  /** O ritmo veio de uma pausa que ainda vale; sem isso ele é só o palpite de 60 Hz. */
+  private measured = false;
   private validUntil = 0;
   private smoothSince?: number;
   /** Uma janela inteira passou sem atraso. Quem lê o aviso o apaga. */
@@ -64,7 +66,10 @@ export class Pace {
     this.typical = median(this.times);
     this.times.length = 0;
 
-    if (now >= this.validUntil) this.rhythm = USUAL_RHYTHM;
+    if (now >= this.validUntil) {
+      this.rhythm = USUAL_RHYTHM;
+      this.measured = false;
+    }
     if (this.isSlow()) {
       this.smoothSince = undefined;
       if (now < this.validUntil) return 'slow';
@@ -90,7 +95,10 @@ export class Pace {
   }
 
   private isSlow(): boolean {
-    return this.typical > Math.max(this.slowFrom(), this.rhythm * 1.25);
+    // O palpite de 60 Hz não segura o limite da tela rápida: em 100 Hz, um show a 20 ms (um
+    // quadro sim e outro não atrasado) ficava abaixo dos 20,8 ms do palpite e nunca era medido.
+    const allowed = this.measured ? this.rhythm * 1.25 : 0;
+    return this.typical > Math.max(this.slowFrom(), allowed);
   }
 
   /**
@@ -112,6 +120,7 @@ export class Pace {
     if (probe.length < PROBE.frames) return;
     this.probe = undefined;
     this.rhythm = median(probe.slice(PROBE.ignored));
+    this.measured = true;
     this.validUntil = now + VALID_MILLISECONDS[this.isSlow() ? 'slow' : 'limited'];
   }
 }
