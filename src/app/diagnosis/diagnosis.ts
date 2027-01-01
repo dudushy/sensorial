@@ -144,6 +144,16 @@ export interface OpeningTrace {
 
 const tenth = (value: number) => String(Math.round(value * 10) / 10);
 
+/**
+ * Memória no fim de uma etapa, em MB: a de vídeo pelas contas do motor e a da página, onde o
+ * navegador conta. Em aparelho de pouca memória, é ela que fecha o navegador.
+ */
+export interface StepMemory {
+  video: number;
+  parts: Record<'targets' | 'shadows' | 'textures' | 'meshes', number>;
+  heap?: number;
+}
+
 /** O resultado de uma etapa em uma linha. Tempos em milissegundos: média/p99/máximo. */
 export function lineOf(
   level: 'auto' | Quality,
@@ -152,6 +162,7 @@ export function lineOf(
   mode: 'baby' | 'show',
   opening?: OpeningTrace,
   tag?: string,
+  memory?: StepMemory,
 ): string {
   const { frame, script, gpu, late, frames, width, height, triangles, drawCalls } = report;
   const parts = [
@@ -164,6 +175,13 @@ export function lineOf(
     `tri ${Math.round(triangles / 1000)}k`,
     `des ${drawCalls}`,
   ];
+  if (memory) {
+    const { targets, shadows, textures, meshes } = memory.parts;
+    const megabytes = [targets, shadows, textures, meshes].map(Math.round);
+    // Imagens onde o show é desenhado, sombras, texturas e malhas.
+    parts.push(`vid ${Math.round(memory.video)} MB (${megabytes.join('+')})`);
+    if (memory.heap !== undefined) parts.push(`pag ${Math.round(memory.heap)} MB`);
+  }
   if (level === 'auto') {
     const effects = Object.entries(preset.effects ?? {})
       .map(([option, value]) => `${option}:${value}`)

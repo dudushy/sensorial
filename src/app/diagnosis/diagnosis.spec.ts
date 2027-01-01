@@ -149,6 +149,21 @@ describe('diagnóstico do aparelho', () => {
       'minimal+leve bebe | ',
     );
     expect(failureLine({ level: 'auto' }, 'tempo esgotado')).toBe('auto | falhou: tempo esgotado');
+    // A memória no fim da etapa: a de vídeo, com as parcelas dela, e a da página.
+    const memory = {
+      video: 160.6,
+      parts: { targets: 146.2, shadows: 0, textures: 10.8, meshes: 3.6 },
+      heap: 59.7,
+    };
+    expect(lineOf('minimal', REPORT, PRESET, 'baby', undefined, undefined, memory)).toContain(
+      '| vid 161 MB (146+0+11+4) | pag 60 MB',
+    );
+    expect(
+      lineOf('minimal', REPORT, PRESET, 'baby', undefined, undefined, {
+        ...memory,
+        heap: undefined,
+      }),
+    ).not.toContain('pag');
   });
 
   it('diz o nome de cada etapa para quem olha a tela', () => {

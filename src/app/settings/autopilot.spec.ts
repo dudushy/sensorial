@@ -83,6 +83,18 @@ describe('piloto automático', () => {
     expect(LADDER.indexOf(far.rung) - LADDER.indexOf(near.rung)).toBe(1);
   });
 
+  it('com teto, o automático não sobe além dele', () => {
+    const pilot = Autopilot.startingAt('low', 'medium');
+    while (pilot.leap(always));
+    expect(pilot.rung.quality).toBe('medium');
+    while (pilot.raise(always));
+    expect(pilot.rung).toMatchObject({ quality: 'medium' });
+    expect(pilot.rung.effects).toBeUndefined();
+    const free = Autopilot.startingAt('low');
+    while (free.leap(always));
+    expect(free.rung.quality).toBe('ultra');
+  });
+
   it('acima de 28 quadros por segundo, fica no 3D mais simples em vez de virar 2D', () => {
     const pilot = Autopilot.startingAt('ultra');
     for (let milliseconds = 33; pilot.lower(milliseconds, always); milliseconds *= 0.999);

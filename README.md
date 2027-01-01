@@ -136,6 +136,17 @@ No fim aparece um texto com os dados do aparelho (navegador, placa de vídeo, te
 
 O código fica em `src/app/diagnosis`. Cada etapa recarrega a página e leva o que já mediu no próprio endereço, depois do `#`, e guarda a etapa em andamento no próprio aparelho (`localStorage`), então uma etapa que derrube o navegador não apaga as anteriores, e nada é enviado para lugar nenhum. Para imitar um aparelho fraco numa máquina forte, `?benchmark&carga=12` desenha cada quadro doze vezes em todas as etapas, e cada linha sai marcada com `carga 12`: isso imita o peso na placa, não o aparelho. O QR Code é desenhado por um codificador próprio (`qr.ts`), sem biblioteca.
 
+### Memória e fechamento do navegador
+
+Em TV e celular de pouca memória, o que fecha o navegador não é o tempo do quadro: é a memória. Cada linha do benchmark traz, no fim da etapa, a memória de vídeo pelas contas do motor (`vid 161 MB (146+0+11+4)`: imagens onde o show é desenhado, sombras, texturas e malhas) e a da página (`pag`, onde o navegador conta). Medido em 1280x720, a memória de vídeo vai de 27 MB (Baixo e Médio do modo bebê) a 366 MB (Ultra do modo show); o desenho em 2D, que guarda as poses já desenhadas, fica entre 66 e 173 MB.
+
+O que o site faz para não fechar:
+
+- Entre uma etapa e outra do benchmark, a memória de vídeo é devolvida antes de a página seguinte carregar.
+- No modo bebê, sem objetos em cena, nenhum objeto é montado.
+- Em aparelho que informa 1 ou 2 GB de memória, o desenho em 2D guarda menos poses por personagem e usa folhas menores para os objetos (`THRIFT` em `cartoon.ts`).
+- Vigia de fechamento (`settings/guard.ts`): ao começar a desenhar um nível, o site anota qual é, e apaga a anotação depois de 30 segundos no ar ou quando a página sai de vista. Se a anotação ainda estiver lá na visita seguinte, o navegador fechou com aquele nível: o automático passa a ter um teto um nível abaixo, a escolha manual acima do teto é desfeita e um aviso aparece antes do primeiro toque. Escolher à mão um nível acima do teto tira o teto; se fechar de novo, ele volta.
+
 ### Medir o show
 
 Para comparar duas versões do código, `?medir=60&semente=7&nivel=ultra&modo=show` roda um roteiro que não depende do acaso nem do relógio: com a mesma semente, as músicas, o elenco e as danças são os mesmos, o tempo anda 1/60 de segundo por quadro, e três tomadas são escolhidas no show (o chão cheio com reflexo, o voo com holofotes e a troca de elenco). O resultado fica em `window.sensorialReport`, com o tempo da placa por passe (sombra, reflexo, cena, brilho, raios e filme) onde o navegador mede (`EXT_disjoint_timer_query_webgl2`), e a memória de vídeo. Outros pedidos: `tela=3440x1440`, `densidade=1`, `efeitos=shadows:off,rays:off`, `escala=0.67` (resolução interna), `carga=4` (desenha cada quadro quatro vezes, para a placa não descansar entre um quadro e outro e o tempo valer por desenho) e `parar=120` (para naquele quadro, para tirar uma imagem). O código fica em `src/app/scene/trial.ts` e `probe.ts`.

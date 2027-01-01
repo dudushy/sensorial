@@ -43,6 +43,8 @@ export class Ink {
   private readonly clear = new Color();
 
   private readonly outline: number;
+  /** Aparelho de pouca memória: quem desenha usa folhas menores. */
+  frugal = false;
 
   constructor(
     private readonly renderer: Renderer,

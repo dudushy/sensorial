@@ -1,4 +1,4 @@
-import { Service, computed, effect, signal } from '@angular/core';
+import { Service, computed, effect, signal, untracked } from '@angular/core';
 import {
   DEFINITIONS,
   Definition,
@@ -18,6 +18,7 @@ import {
 } from './graphics';
 import { MusicStyle, STYLE_KEYS } from '../music/styles';
 import { Autopilot, BEST_CARTOON, Rung } from './autopilot';
+import { GUARD_KEYS, GUARD_MILLISECONDS, Recovery, above, capped, recoveryOf } from './guard';
 
 /** O do show tem o nome antigo do site, para não perder os ajustes de quem já usava. */
 const STORAGE_KEYS = {
@@ -117,16 +118,32 @@ export function parseChoices(text: string | null): Choices {
 export const sameDrawing = (chosen: Quality | undefined, quality: Quality): boolean =>
   !chosen || (chosen === 'minimal') === (quality === 'minimal');
 
+const MEASURING =
+  typeof location !== 'undefined' && /[?&](benchmark|diagnostico|medir)\b/.test(location.search);
+
 /** Ajustes do show: automáticos pelo aparelho, a menos que a pessoa escolha. */
 @Service()
 export class Settings {
   private readonly device = readDevice();
-  private readonly autopilot = Autopilot.startingAt(firstGuess(this.device));
+  // O benchmark e o roteiro de medição medem o aparelho como ele é, sem teto.
+  private readonly recovery: Recovery = MEASURING
+    ? {}
+    : recoveryOf(this.read(GUARD_KEYS.watch), this.read(GUARD_KEYS.ceiling));
+  /** O nível que estava na tela quando o navegador fechou, na última visita. */
+  readonly crashed = this.recovery.crashed;
+  /** O nível mais pesado que o automático usa neste aparelho, depois de um fechamento. */
+  readonly ceiling = signal(this.recovery.ceiling);
+  private watching = false;
+  private watchTimer?: ReturnType<typeof setTimeout>;
+  private readonly autopilot = Autopilot.startingAt(
+    capped(firstGuess(this.device), this.recovery.ceiling),
+    this.recovery.ceiling,
+  );
   private readonly rung = signal<Rung>(this.autopilot.rung);
   readonly mode = signal<Mode>(parseMode(this.read(MODE_KEY)));
   private readonly saved = signal<Record<Mode, Choices>>({
-    baby: parseChoices(this.read(STORAGE_KEYS.baby)),
-    show: parseChoices(this.read(STORAGE_KEYS.show)),
+    baby: this.within(parseChoices(this.read(STORAGE_KEYS.baby))),
+    show: this.within(parseChoices(this.read(STORAGE_KEYS.show))),
   });
   /** As do modo atual. */
   readonly choices = computed<Choices>(() => this.saved()[this.mode()]);
@@ -146,6 +163,19 @@ export class Settings {
   readonly allAutomatic = computed(() => !Object.keys(this.choices()).length);
 
   constructor() {
+    if (this.crashed) {
+      try {
+        localStorage.setItem(GUARD_KEYS.ceiling, this.recovery.ceiling!);
+        localStorage.removeItem(GUARD_KEYS.watch);
+      } catch {
+        // Sem armazenamento, o teto vale só para esta visita.
+      }
+    }
+    // Voltar ao automático ou trocar de modo também muda o nível na tela.
+    effect(() => {
+      void this.current().quality;
+      untracked(() => this.arm());
+    });
     effect(() => {
       const mode = this.mode(),
         saved = this.saved();
@@ -166,7 +196,61 @@ export class Settings {
   }
 
   choose(choices: Choices): void {
+    // Quem escolhe um nível acima do teto sabe o que quer: o teto sai, e volta se fechar de novo.
+    if (choices.quality && above(choices.quality, this.ceiling())) {
+      this.ceiling.set(undefined);
+      this.autopilot.unbind();
+      try {
+        localStorage.removeItem(GUARD_KEYS.ceiling);
+      } catch {
+        // Sem armazenamento não havia teto guardado.
+      }
+    }
     this.change((current) => ({ ...current, ...choices }));
+    this.arm();
+  }
+
+  /**
+   * Começa a vigiar: anota o nível que vai para a tela, para a visita seguinte saber se o
+   * navegador fechou com ele. Chamar ao carregar o show e quando a página volta a aparecer.
+   */
+  watch(): void {
+    this.watching = true;
+    this.arm();
+  }
+
+  /** A página voltou a aparecer: o nível na tela volta a ser vigiado, se a vigia já começou. */
+  wake(): void {
+    this.arm();
+  }
+
+  /** O show ficou no ar, ou a página saiu de vista: o nível atual não é mais suspeito. */
+  rest(): void {
+    clearTimeout(this.watchTimer);
+    try {
+      localStorage.removeItem(GUARD_KEYS.watch);
+    } catch {
+      // Sem armazenamento não há o que apagar.
+    }
+  }
+
+  private arm(): void {
+    // Com a página escondida, fechar o navegador não é culpa dos gráficos.
+    if (!this.watching || document.hidden) return;
+    clearTimeout(this.watchTimer);
+    try {
+      localStorage.setItem(GUARD_KEYS.watch, this.current().quality);
+    } catch {
+      return;
+    }
+    this.watchTimer = setTimeout(() => this.rest(), GUARD_MILLISECONDS);
+  }
+
+  /** Tira das escolhas guardadas o nível que passa do teto: foi ele, ou um acima, que fechou. */
+  private within(choices: Choices): Choices {
+    if (!choices.quality || !above(choices.quality, this.recovery.ceiling)) return choices;
+    const { quality: _, ...others } = choices;
+    return others;
   }
 
   /** Muda um ajuste dos gráficos; sem valor, ele volta para o automático. */
@@ -295,6 +379,7 @@ export class Settings {
 
   private climbed(): true {
     this.rung.set(this.autopilot.rung);
+    this.arm();
     return true;
   }
 

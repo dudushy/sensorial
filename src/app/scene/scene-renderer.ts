@@ -49,6 +49,12 @@ import { LightCue, StageLights } from './stage-lights';
 
 const FIELD_OF_VIEW = 24;
 
+/** Memória do aparelho em GB, onde o navegador conta. */
+const DEVICE_MEMORY =
+  typeof navigator === 'undefined'
+    ? undefined
+    : (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+
 /** Mais que isto, só em tela 8K: não há olho que veja. */
 const MAX_PIXELS = 3840 * 2160;
 const MAX_PIXEL_RATIO = 2;
@@ -209,7 +215,8 @@ export interface Tuner {
   readonly fixed?: boolean;
 }
 
-const QUALITY_NAMES: Record<Quality, string> = {
+/** Como em "gráficos ultra". */
+export const QUALITY_NAMES: Record<Quality, string> = {
   minimal: 'em 2D',
   low: 'simples',
   medium: 'médios',
@@ -378,7 +385,7 @@ export class SceneRenderer implements TrialStage {
     renderer.onShaderError = (reason) => this.fail(`Shader: ${reason}`);
     canvas.addEventListener('webglcontextlost', () => {
       // Uma tela que já foi trocada pode parar em paz.
-      if (canvas === this.canvas) this.fail('A placa de vídeo parou.');
+      if (canvas === this.canvas && !this.released) this.fail('A placa de vídeo parou.');
     });
     canvas.addEventListener('webglcontextrestored', () => this.onFailure(''));
     renderer.toneMappingExposure = EXPOSURE;
@@ -427,7 +434,7 @@ export class SceneRenderer implements TrialStage {
   }
 
   /** Memória de vídeo que o show ocupa agora, em bytes, pelas contas do motor. */
-  get videoMemory(): Record<string, number> {
+  get videoMemory(): Record<'targets' | 'shadows' | 'textures' | 'meshes', number> {
     return this.renderer.memory();
   }
 
@@ -699,6 +706,8 @@ export class SceneRenderer implements TrialStage {
    * desenho por quadro da tela. Cronometrar a placa de vídeo à força engana, principalmente no
    * celular, onde ela trabalha por blocos. `undefined` se a aba está escondida.
    */
+  /** A memória de vídeo já foi devolvida de propósito. */
+  private released = false;
   /** Quanto a placa ainda devia no fim do último ensaio, em milissegundos. */
   private owed = 0;
   /** Os quadros chegam: dá para testar, mesmo sem ritmo limpo. */
@@ -815,6 +824,14 @@ export class SceneRenderer implements TrialStage {
     this.renderer.dispose();
   }
 
+  /** Para o show e devolve a memória de vídeo na hora, sem esperar o navegador. */
+  release(): void {
+    // Perder o contexto de propósito não é defeito: o aviso de falha não pode aparecer.
+    this.released = true;
+    this.stop();
+    this.renderer.forceContextLoss();
+  }
+
   private readonly tick = (now: number): void => {
     // Com uma malha montada a cada quadro, o tempo não diz nada.
     const verdict = this.sharing ? undefined : this.pace.record(now, this.pending.length > CROWDED);
@@ -920,7 +937,11 @@ export class SceneRenderer implements TrialStage {
     this.flatLights = graphics.economy
       ? new FlatLights(this.scene, graphics.spotlights, graphics.bloom)
       : undefined;
-    this.cartoon = graphics.economy ? new Cartoon(this.renderer, this.scene, graphics) : undefined;
+    // A gravação de vídeo não encolhe nada: quem poupa memória é só a página.
+    const memory = this.film && !this.film.live ? undefined : DEVICE_MEMORY;
+    this.cartoon = graphics.economy
+      ? new Cartoon(this.renderer, this.scene, graphics, memory)
+      : undefined;
     this.ambience.build(graphics, this.cartoon?.ink);
     if (graphics.textures) {
       // Sem os mapas o show continua, só com menos detalhe.
