@@ -979,7 +979,13 @@ export class Renderer implements Drawing {
     gl.linkProgram(handle);
     if (!gl.getProgramParameter(handle, gl.LINK_STATUS)) {
       const logs = [gl.getShaderInfoLog(vs), gl.getShaderInfoLog(fs), gl.getProgramInfoLog(handle)];
-      const reason = logs.filter(Boolean).join(' ') || `erro ${gl.getError()}`;
+      // Placa de TV às vezes não diz o motivo: pelo menos fica qual dos dois não compilou.
+      const stages = [
+        gl.getShaderParameter(vs, gl.COMPILE_STATUS) ? '' : 'vértice',
+        gl.getShaderParameter(fs, gl.COMPILE_STATUS) ? '' : 'pixel',
+      ].filter(Boolean);
+      const where = stages.length ? `[${stages.join(' e ')}] ` : '';
+      const reason = where + (logs.filter(Boolean).join(' ') || `erro ${gl.getError()}`);
       if (this.onShaderError) this.onShaderError(reason);
       else console.error(reason);
       return null;
