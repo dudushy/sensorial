@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fluidityOf } from './cartoon';
+import { THRIFT, fluidityOf } from './cartoon';
 
 describe('poses do desenho em 2D', () => {
   it('não muda em aparelho com memória de sobra ou que não conta a memória', () => {
@@ -27,5 +27,9 @@ describe('poses do desenho em 2D', () => {
       }
     }
     expect(fluidityOf('high', 0.5)).toEqual(fluidityOf('high', 1));
+  });
+
+  it('guarda por personagem a volta inteira e mais duas poses, para piscar e sorrir', () => {
+    for (const { least, loop } of THRIFT) expect(least).toBeGreaterThanOrEqual(loop + 2);
   });
 });
