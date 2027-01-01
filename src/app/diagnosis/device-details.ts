@@ -141,7 +141,8 @@ const COMPRESSED: readonly [string, string][] = [
 
 function graphicsLines(): DetailLine[] {
   const canvas = document.createElement('canvas');
-  const gl = canvas.getContext('webgl2');
+  // A mesma placa que o show e a medição usam, em aparelho com duas.
+  const gl = canvas.getContext('webgl2', { powerPreference: 'high-performance' });
   if (!gl) return [];
   const number = (name: number) => attempt(() => Number(gl.getParameter(name)));
   const info = gl.getExtension('WEBGL_debug_renderer_info');
@@ -195,7 +196,10 @@ function graphicsLines(): DetailLine[] {
   gl.getExtension('WEBGL_lose_context')?.loseContext();
   // Se o navegador avisa que o WebGL dele é lento, o desenho é feito pelo processador.
   const strict = attempt(() =>
-    document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true }),
+    document.createElement('canvas').getContext('webgl2', {
+      powerPreference: 'high-performance',
+      failIfMajorPerformanceCaveat: true,
+    }),
   );
   if (!strict) lines[0].fields.push(['lento', true]);
   strict?.getExtension('WEBGL_lose_context')?.loseContext();

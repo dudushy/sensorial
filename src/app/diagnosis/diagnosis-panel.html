@@ -7,7 +7,11 @@
     } @else {
       <p class="note">
         @if (reading(); as reading) {
-          @if (reading.missing) {
+          @if (reading.missing && !reading.kept) {
+            QR Code {{ reading.part }} de {{ reading.total }} lido. Este navegador não guarda as
+            partes, então elas não se juntam aqui: copie esta e cole na conversa antes de ler a
+            próxima.
+          } @else if (reading.missing) {
             QR Code {{ reading.part }} de {{ reading.total }} lido. Ainda falta ler:
             {{ reading.missing }}. Volte à câmera e leia os que faltam; o texto se completa aqui.
           } @else {
