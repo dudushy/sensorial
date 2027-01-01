@@ -43,6 +43,11 @@ import { BodyMove, Trick, bodyMove, trickArms, trickOf, trickProgress } from './
 const FACE_CELLS = 28;
 /** Distância entre o rosto e a casca, para os dois não disputarem o mesmo pixel. */
 const FACE_LIFT = 0.8;
+/**
+ * Cosseno do ângulo entre a casca e quem olha em que o rosto começa a aparecer e em que já está
+ * inteiro: some só a mais de 80 graus, quando o traço já é um risco.
+ */
+const FACE_EDGE = ['0.05', '0.17'];
 /** De um olho só: degrau a partir do qual a malha já é de outra parte do corpo. */
 const SPILL = 14;
 
@@ -629,18 +634,16 @@ export class CharacterModel {
     // O rosto é um adesivo sobre a pele, e se deforma junto com ela.
     faceMaterial.onBeforeCompile = (shader) => {
       addMotion(shader, motion);
-      // Quase de perfil, o adesivo se estica e serrilha no relevo da casca: ele some antes. Conta
-      // também o lado para onde o rosto inteiro olha: na casca de grãos, cada pedacinho aponta
-      // para um lado e o olho sobrava cortado na beirada.
-      shader.fragmentShader =
-        'uniform mat4 modelViewMatrix;\n' +
-        shader.fragmentShader.replace(
-          '#include <opaque_fragment>',
-          `#include <opaque_fragment>
-        vec3 faceSight = normalize(vViewPosition);
-        gl_FragColor.a *= smoothstep(0.1, 0.36, abs(dot(normalize(vNormal), faceSight)));
-        gl_FragColor.a *= smoothstep(0.4, 0.55, abs(dot(normalize(modelViewMatrix[2].xyz), faceSight)));`,
-        );
+      // O rosto fica até sair de vista de verdade: só some o pedaço que já está de perfil para
+      // quem olha, onde o adesivo, que fica um pouco acima da casca, apareceria solto na beirada.
+      // Apagar o rosto inteiro pelo lado para onde o corpo olha fazia ele sumir cedo, a uns 55
+      // graus, e até de frente: a conta não via a torção da carne, o giro da cabeça nem a
+      // perspectiva de quem dança no canto da tela.
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `#include <opaque_fragment>
+        gl_FragColor.a *= smoothstep(${FACE_EDGE[0]}, ${FACE_EDGE[1]}, abs(dot(normalize(vNormal), normalize(vViewPosition))));`,
+      );
       if (!graphics.economy) return;
       // O desenho já sai nas cores da tela, como a casca.
       shader.fragmentShader = shader.fragmentShader.replace(

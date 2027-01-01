@@ -41,7 +41,6 @@ const tunerFor = ({ scenery }: Plan): Tuner => {
   return {
     current: () => preset,
     lower: () => false,
-    raise: () => false,
     steady: () => undefined,
     leap: () => false,
     approve: () => undefined,

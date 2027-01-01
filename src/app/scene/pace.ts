@@ -12,10 +12,13 @@ const USUAL_RHYTHM = 1000 / 60;
 const PROBE = { frames: 12, ignored: 4 };
 /** Por quanto tempo vale a resposta da pausa. Na bateria, repetir demais seria um engasgo. */
 const VALID_MILLISECONDS = { slow: 30_000, limited: 300_000 };
-/** Tempo sem atraso até tentar gráficos melhores. */
-const SMOOTH_MILLISECONDS = 20_000;
+/**
+ * Janelas lentas seguidas até o show ser chamado de lento. O automático só desce, e nunca volta
+ * a subir durante o show: um engasgo passageiro não pode custar um degrau para sempre.
+ */
+const SUSTAINED_WINDOWS = 3;
 
-export type Verdict = 'slow' | 'smooth' | undefined;
+export type Verdict = 'slow' | undefined;
 
 const median = (times: number[]): number => times.sort((a, b) => a - b)[times.length >> 1];
 
@@ -37,7 +40,8 @@ export class Pace {
   /** O ritmo veio de uma pausa que ainda vale; sem isso ele é só o palpite de 60 Hz. */
   private measured = false;
   private validUntil = 0;
-  private smoothSince?: number;
+  /** Janelas lentas seguidas, com o ritmo da tela já medido. */
+  private slowWindows = 0;
   /** Uma janela inteira passou sem atraso. Quem lê o aviso o apaga. */
   held = false;
 
@@ -71,26 +75,24 @@ export class Pace {
       this.measured = false;
     }
     if (this.isSlow()) {
-      this.smoothSince = undefined;
-      if (now < this.validUntil) return 'slow';
-      this.probe = [];
-      return undefined;
+      if (now >= this.validUntil) {
+        this.probe = [];
+        return undefined;
+      }
+      if (++this.slowWindows < SUSTAINED_WINDOWS) return undefined;
+      this.slowWindows = 0;
+      return 'slow';
     }
+    this.slowWindows = 0;
     this.held = true;
-    if (this.typical > this.rhythm * 1.15) this.smoothSince = undefined;
-    else this.smoothSince ??= now;
-    if (this.smoothSince === undefined || now - this.smoothSince < SMOOTH_MILLISECONDS) {
-      return undefined;
-    }
-    this.smoothSince = undefined;
-    return 'smooth';
+    return undefined;
   }
 
   /** Recomeça a contar, como depois de mudar os gráficos. O ritmo da tela continua valendo. */
   reset(): void {
     this.times.length = 0;
     this.probe = undefined;
-    this.smoothSince = undefined;
+    this.slowWindows = 0;
     this.held = false;
   }
 

@@ -198,11 +198,13 @@ export interface Film {
   bare?: boolean;
 }
 
-/** Quem decide o que ceder ou recuperar conforme o aparelho dá conta. */
+/**
+ * Quem decide o que ceder conforme o aparelho dá conta. Subir, só no teste da abertura (`leap`):
+ * durante o show o nível escolhido fica, e só desce se o show ficar lento.
+ */
 export interface Tuner {
   current(): Preset;
   lower(milliseconds: number): boolean;
-  raise(): boolean;
   /** O show passou uma medição inteira sem atraso desde a última mudança. */
   steady(): void;
   /** Sobe um nível inteiro. */
@@ -852,10 +854,7 @@ export class SceneRenderer implements TrialStage {
       this.pace.held = false;
       this.tuner.steady();
     }
-    if (
-      (verdict === 'slow' && this.tuner.lower(this.pace.typical)) ||
-      (verdict === 'smooth' && this.tuner.raise())
-    ) {
+    if (verdict === 'slow' && this.tuner.lower(this.pace.typical)) {
       this.configure(this.tuner.current());
     }
     try {
