@@ -224,7 +224,7 @@ describe('diagnóstico do aparelho', () => {
       features: ['float'],
       kind: 'tv',
     });
-    expect(lines[0]).toBe('SENSORIAL BENCHMARK 3');
+    expect(lines[0]).toBe('SENSORIAL BENCHMARK 4');
     expect(lines).toContain('gpu Mali-G52');
     expect(lines).toContain('tela 1920x1080 @1 | 60 Hz | tv | nucleos 4 | mem 2 GB | forca 35');
     expect(lines).toContain('tex 4096 | amostras 4 | float');
