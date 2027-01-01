@@ -95,7 +95,14 @@ const encode = (lines: readonly string[]): string =>
 /** Lê o texto do endereço, no formato comum ou no curto do QR Code. */
 const decode = (hash: string): string[] => {
   const text = hash.replace(/^#/, '');
-  if (text.startsWith(COMPACT_MARK)) return expand(text.slice(COMPACT_MARK.length)) ?? [];
+  // Um leitor de QR Code pode reescrever `$` e `*` com `%`: o formato curto não usa `%`.
+  let plain = text;
+  try {
+    plain = decodeURIComponent(text);
+  } catch {
+    // Não era um endereço reescrito.
+  }
+  if (plain.startsWith(COMPACT_MARK)) return expand(plain.slice(COMPACT_MARK.length)) ?? [];
   return decodeLines(text);
 };
 
