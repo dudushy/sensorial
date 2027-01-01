@@ -1,8 +1,19 @@
 import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
 import { ButtonComponent } from '@shyland-dev/ui';
 import { readDevice } from '../settings/graphics';
-import { DeviceFacts, PROGRESS_KEY, codeAddressOf, deviceLines } from './diagnosis';
-import { qrCode, qrPath } from './qr';
+import { readDetails } from './device-details';
+import {
+  CODE_VERSION,
+  DeviceFacts,
+  PARTS_KEY,
+  PROGRESS_KEY,
+  addPart,
+  codePartsOf,
+  deviceLines,
+  joinParts,
+  partOf,
+} from './diagnosis';
+import { lettersRoom, qrCode, qrPath } from './qr';
 
 /** Funções opcionais da placa de vídeo que o show usa, e o nome curto de cada uma. */
 const FEATURES: readonly [string, string][] = [
@@ -53,6 +64,7 @@ async function readFacts(): Promise<DeviceFacts> {
     power: device.power,
     features,
     kind: device.tv ? 'tv' : device.mobile ? 'celular' : 'computador',
+    details: await readDetails().catch(() => []),
   };
 }
 
@@ -76,21 +88,61 @@ export class DiagnosisPanel {
   private readonly facts = signal<DeviceFacts | undefined>(undefined);
   protected readonly copied = signal<'no' | 'yes' | 'failed'>('no');
 
+  /** Qual dos QR Codes está na tela, a partir de zero. */
+  protected readonly page = signal(0);
+
+  /** Aberto por um QR Code que é parte de um texto maior: o que já foi lido neste aparelho. */
+  private readonly gathered = computed(() => {
+    const part = this.viewing() ? partOf(this.lines()) : undefined;
+    if (!part) return undefined;
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem(PARTS_KEY);
+    } catch {
+      // Sem armazenamento, cada leitura mostra só a parte dela.
+    }
+    const parts = addPart(saved, part);
+    try {
+      localStorage.setItem(PARTS_KEY, JSON.stringify(parts));
+    } catch {
+      // Idem.
+    }
+    return { part: part.part, total: part.total, ...joinParts(parts) };
+  });
+  /** O que dizer a quem está lendo as partes: quantas são e quais faltam. */
+  protected readonly reading = computed(() => {
+    const gathered = this.gathered();
+    if (!gathered) return undefined;
+    const { part, total, missing } = gathered;
+    return { part, total, missing: missing.join(', ') };
+  });
+
   protected readonly ready = computed(() => this.viewing() || !!this.facts());
   private readonly all = computed(() => {
     const facts = this.facts();
+    const gathered = this.gathered();
+    if (gathered) return gathered.lines;
     return this.viewing() || !facts ? [...this.lines()] : [...deviceLines(facts), ...this.lines()];
   });
   protected readonly text = computed(() => this.all().join('\n'));
-  protected readonly code = computed(() => {
-    if (this.viewing() || !this.ready()) return undefined;
+  /** Os QR Codes do texto: um só se couber, ou vários pequenos, um de cada vez na tela. */
+  protected readonly codes = computed(() => {
+    if (this.viewing() || !this.ready()) return [];
     try {
-      const modules = qrCode(...codeAddressOf(this.all(), location.origin));
-      return { size: modules.length, path: qrPath(modules) };
+      const start = `${location.origin}/?benchmark=ver#`;
+      const room = lettersRoom(CODE_VERSION, new TextEncoder().encode(start).length);
+      return codePartsOf(this.all(), location.origin, room).map((address) => {
+        const modules = qrCode(...address);
+        return { size: modules.length, path: qrPath(modules) };
+      });
     } catch {
       // Texto grande demais: fica só o botão de copiar.
-      return undefined;
+      return [];
     }
+  });
+  protected readonly code = computed(() => {
+    const codes = this.codes();
+    return codes[Math.min(this.page(), codes.length - 1)];
   });
 
   constructor() {
@@ -110,6 +162,11 @@ export class DiagnosisPanel {
       area.select();
       this.copied.set(document.execCommand('copy') ? 'yes' : 'failed');
     }
+  }
+
+  protected turn(by: number): void {
+    const last = this.codes().length - 1;
+    this.page.update((page) => Math.max(0, Math.min(last, page + by)));
   }
 
   protected again(): void {

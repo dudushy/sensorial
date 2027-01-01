@@ -76,6 +76,15 @@ const LETTERS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:';
 /** Bits do tamanho de um trecho alfanumérico, que crescem com a versão. */
 const lettersCount = (version: number) => (version <= 9 ? 9 : version <= 26 ? 11 : 13);
 
+/** Quantas letras em modo alfanumérico cabem em um QR Code da versão, depois de tantos bytes. */
+export function lettersRoom(version: number, bytes: number): number {
+  const bits =
+    dataCodewords(version) * 8 -
+    (4 + (version <= 9 ? 8 : 16) + bytes * 8) -
+    (4 + lettersCount(version));
+  return Math.max(0, Math.floor(bits / 11) * 2 + (bits % 11 >= 6 ? 1 : 0));
+}
+
 /**
  * Os bytes do texto e, depois deles, as letras em modo alfanumérico (11 bits a cada duas), com
  * cabeçalho e enchimento, e a menor versão em que cabem.

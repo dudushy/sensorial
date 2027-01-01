@@ -57,7 +57,7 @@ export const DIAGNOSIS_STEPS: readonly DiagnosisStep[] = [
   { level: 'ultra', mode: 'show' },
 ];
 /** Versão do formato do texto: quem lê sabe o que esperar. */
-export const DIAGNOSIS_VERSION = 3;
+export const DIAGNOSIS_VERSION = 4;
 /**
  * A medição vai de ponta a ponta: nível lento também é medido. Só acima deste tempo por quadro
  * (4 por segundo) os mais pesados do mesmo modo são pulados, porque daí em diante o aparelho
@@ -284,6 +284,116 @@ export const codeAddressOf = (lines: readonly string[], origin: string): [string
   COMPACT_MARK + compact(lines),
 ];
 
+/** Maior QR Code mostrado: versão 15, com 77 quadradinhos de lado, que a câmera lê de longe. */
+export const CODE_VERSION = 15;
+/** No máximo nove QR Codes: o número da parte tem um algarismo só. */
+const MOST_PARTS = 9;
+const PART_HEADER = /^parte ([1-9])\/([1-9]) ([0-9a-z]{4})$/;
+
+/** Nome curto do texto, para o outro aparelho saber que as partes são da mesma medição. */
+function nameOfText(text: string): string {
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index++) {
+    hash = Math.imul(hash ^ text.charCodeAt(index), 16777619);
+  }
+  return (hash >>> 0).toString(36).padStart(4, '0').slice(-4);
+}
+
+/**
+ * O texto repartido em QR Codes pequenos: um só, com tudo, ficava grande demais para a câmera
+ * do celular reconhecer. Cada parte é um endereço como o de `codeAddressOf`, com uma primeira
+ * linha que diz qual parte é, de quantas, e de qual medição. `room` é quantas letras do formato
+ * curto cabem em um QR Code. Se couber tudo em um, é o endereço de sempre.
+ */
+export function codePartsOf(
+  lines: readonly string[],
+  origin: string,
+  room: number,
+): [string, string][] {
+  const whole = codeAddressOf(lines, origin);
+  if (whole[1].length <= room) return [whole];
+  const text = lines.join('\n');
+  const name = nameOfText(text);
+  const lettersOf = (piece: string, part = 9, total = 9) =>
+    COMPACT_MARK + compact([`parte ${part}/${total} ${name}`, ...piece.split('\n')]);
+  const pieces: string[] = [];
+  let start = 0;
+  while (start < text.length) {
+    // O maior pedaço que cabe, de preferência até o fim de uma linha.
+    let low = start + 1;
+    let high = text.length;
+    while (low < high) {
+      const middle = (low + high + 1) >> 1;
+      if (lettersOf(text.slice(start, middle)).length <= room) low = middle;
+      else high = middle - 1;
+    }
+    let end = low;
+    const lineEnd = text.lastIndexOf('\n', end - 1) + 1;
+    if (end < text.length && lineEnd > start) end = lineEnd;
+    // Não parte um par de letras ao meio.
+    const last = text.charCodeAt(end - 1);
+    if (end < text.length && end - start > 1 && last >= 0xd800 && last <= 0xdbff) end--;
+    pieces.push(text.slice(start, end));
+    start = end;
+  }
+  if (pieces.length > MOST_PARTS) throw new Error('Texto grande demais para os QR Codes.');
+  return pieces.map((piece, index) => [whole[0], lettersOf(piece, index + 1, pieces.length)]);
+}
+
+/** Uma parte lida pelo QR Code: qual é, de quantas, de qual medição, e o pedaço do texto. */
+export interface CodePart {
+  part: number;
+  total: number;
+  name: string;
+  piece: string;
+}
+
+/** As linhas abertas pelo QR Code são uma parte de um texto maior? */
+export function partOf(lines: readonly string[]): CodePart | undefined {
+  const header = PART_HEADER.exec(lines[0] ?? '');
+  if (!header) return undefined;
+  const [part, total] = [Number(header[1]), Number(header[2])];
+  if (part > total) return undefined;
+  return { part, total, name: header[3], piece: lines.slice(1).join('\n') };
+}
+
+/** As partes já lidas neste aparelho, guardadas entre uma leitura e outra. */
+export interface SavedParts {
+  name: string;
+  total: number;
+  pieces: Record<number, string>;
+}
+export const PARTS_KEY = 'sensorial-benchmark-parts';
+
+/** Junta a parte nova às guardadas; as de outra medição são esquecidas. */
+export function addPart(saved: string | null, { part, total, name, piece }: CodePart): SavedParts {
+  let kept: SavedParts | undefined;
+  try {
+    kept = saved ? (JSON.parse(saved) as SavedParts) : undefined;
+  } catch {
+    kept = undefined;
+  }
+  const same =
+    !!kept && kept.name === name && kept.total === total && typeof kept.pieces === 'object';
+  return { name, total, pieces: { ...(same ? kept!.pieces : {}), [part]: piece } };
+}
+
+/** O texto com o que já foi lido, e quais partes faltam. Onde falta uma parte, fica um aviso. */
+export function joinParts({ total, pieces }: SavedParts): { lines: string[]; missing: number[] } {
+  const missing: number[] = [];
+  let text = '';
+  for (let part = 1; part <= total; part++) {
+    const piece = pieces[part];
+    if (typeof piece === 'string') {
+      text += piece;
+      continue;
+    }
+    missing.push(part);
+    text += `${text && !text.endsWith('\n') ? '\n' : ''}[falta ler o QR Code ${part} de ${total}]\n`;
+  }
+  return { lines: text.replace(/\n$/, '').split('\n'), missing };
+}
+
 /** O que o navegador conta do aparelho, já lido. */
 export interface DeviceFacts {
   userAgent: string;
@@ -300,7 +410,25 @@ export interface DeviceFacts {
   /** O que a placa sabe fazer, das funções opcionais que o show usa. */
   features: string[];
   kind: string;
+  /** O resto do que o navegador conta: sistema, janela, processador, placa e som. */
+  details?: readonly DetailLine[];
 }
+
+/** Uma linha de detalhes: o nome dela e os campos, cada um com o nome e o valor. */
+export interface DetailLine {
+  name: string;
+  /** Campo sem valor fica de fora; `true` escreve só o nome; nome vazio escreve só o valor. */
+  fields: [string, string | number | boolean | undefined][];
+}
+
+const detailLine = ({ name, fields }: DetailLine): string | undefined => {
+  const parts = fields
+    .filter(([, value]) => value !== undefined && value !== false && value !== '')
+    .map(([field, value]) =>
+      value === true ? field : field ? `${field} ${value}` : String(value),
+    );
+  return parts.length ? `${name} ${parts.join(SEPARATOR)}` : undefined;
+};
 
 /** As linhas do aparelho, que abrem o texto. */
 export const deviceLines = (device: DeviceFacts): string[] => [
@@ -320,6 +448,7 @@ export const deviceLines = (device: DeviceFacts): string[] => [
     `amostras ${device.samples}`,
     device.features.join(' ') || 'sem extras',
   ].join(' | '),
+  ...(device.details ?? []).map(detailLine).filter((line): line is string => !!line),
 ];
 
 /** O nome de uma etapa para quem está olhando a tela. */

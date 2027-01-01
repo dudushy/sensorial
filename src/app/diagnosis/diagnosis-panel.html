@@ -6,8 +6,19 @@
       <p class="note" role="status">Lendo os dados do aparelho…</p>
     } @else {
       <p class="note">
-        @if (viewing()) {
+        @if (reading(); as reading) {
+          @if (reading.missing) {
+            QR Code {{ reading.part }} de {{ reading.total }} lido. Ainda falta ler:
+            {{ reading.missing }}. Volte à câmera e leia os que faltam; o texto se completa aqui.
+          } @else {
+            Os {{ reading.total }} QR Codes foram lidos e o texto está completo. Copie e cole na
+            conversa.
+          }
+        } @else if (viewing()) {
           Este é o resultado medido no outro aparelho. Copie e cole na conversa.
+        } @else if (codes().length > 1) {
+          Copie o texto e cole na conversa. Sem teclado, aponte a câmera do celular para cada um dos
+          {{ codes().length }} QR Codes, um de cada vez: o texto se junta no celular.
         } @else {
           Copie o texto e cole na conversa. Sem teclado, aponte a câmera do celular para o QR Code:
           ele abre este mesmo texto lá.
@@ -44,15 +55,45 @@
 
   @if (ready()) {
     @if (code(); as code) {
-      <svg
-        class="code"
-        role="img"
-        aria-label="QR Code com o texto do benchmark"
-        [attr.viewBox]="'-4 -4 ' + (code.size + 8) + ' ' + (code.size + 8)"
-      >
-        <rect x="-4" y="-4" [attr.width]="code.size + 8" [attr.height]="code.size + 8" />
-        <path [attr.d]="code.path" />
-      </svg>
+      <div class="scan" [class.paged]="codes().length > 1">
+        <svg
+          class="code"
+          role="img"
+          [attr.aria-label]="
+            codes().length > 1
+              ? 'QR Code ' + (page() + 1) + ' de ' + codes().length + ' com o texto do benchmark'
+              : 'QR Code com o texto do benchmark'
+          "
+          [attr.viewBox]="'-4 -4 ' + (code.size + 8) + ' ' + (code.size + 8)"
+        >
+          <rect x="-4" y="-4" [attr.width]="code.size + 8" [attr.height]="code.size + 8" />
+          <path [attr.d]="code.path" />
+        </svg>
+        @if (codes().length > 1) {
+          <div class="pager">
+            <button
+              shyButton
+              type="button"
+              variant="outline"
+              [disabled]="page() === 0"
+              (click)="turn(-1)"
+            >
+              Anterior
+            </button>
+            <span class="count" role="status"
+              >QR Code {{ page() + 1 }} de {{ codes().length }}</span
+            >
+            <button
+              shyButton
+              type="button"
+              [disabled]="page() === codes().length - 1"
+              (click)="turn(1)"
+            >
+              Próximo
+            </button>
+          </div>
+        }
+      </div>
     }
   }
 </section>
