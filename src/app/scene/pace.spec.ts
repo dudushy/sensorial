@@ -18,8 +18,7 @@ function run(pace: Pace, from: number, seconds: number, screen: number, work: nu
 describe('ritmo dos quadros', () => {
   it('navegador limitado a 30 quadros por segundo não é aparelho lento', () => {
     const { verdicts, probed } = run(new Pace(), 1000, 120, 33.3, 5);
-    expect(verdicts).not.toContain('slow');
-    expect(verdicts).toContain('smooth');
+    expect(verdicts).toEqual([]);
     expect(probed).toBe(12);
   });
 
@@ -50,9 +49,36 @@ describe('ritmo dos quadros', () => {
     expect(run(pace, now, 15, 10, 5).verdicts).toEqual([]);
   });
 
-  it('só chama de folgado depois de um tempo sem atraso, e ignora a montagem', () => {
-    expect(run(new Pace(), 1000, 15, 16.7, 5).verdicts).toEqual([]);
-    expect(run(new Pace(), 1000, 25, 10, 5).verdicts).toEqual(['smooth']);
+  it('com folga, não pede nada: o nível escolhido na abertura fica', () => {
+    const pace = new Pace();
+    expect(run(pace, 1000, 600, 10, 5).verdicts).toEqual([]);
+    expect(pace.held).toBe(true);
+  });
+
+  it('um engasgo passageiro não é lentidão: só três janelas lentas seguidas', () => {
+    const pace = new Pace();
+    let now = 1000;
+    /** Janelas inteiras de 60 quadros; os da medição da tela não contam. */
+    const feed = (windows: number, step: number) => {
+      const verdicts: Verdict[] = [];
+      for (let frames = 0; frames < windows * 60;) {
+        if (!pace.probing) frames++;
+        const verdict = pace.record((now += pace.probing ? 16.7 : step), false);
+        if (verdict) verdicts.push(verdict);
+      }
+      return verdicts;
+    };
+    pace.record(now, false);
+    expect(feed(2, 16.7)).toEqual([]);
+    // A primeira janela lenta só mede a tela; as duas seguintes ainda não bastam.
+    expect(feed(3, 33.4)).toEqual([]);
+    // Voltou ao normal: a contagem recomeça.
+    expect(feed(1, 16.7)).toEqual([]);
+    expect(feed(2, 33.4)).toEqual([]);
+    expect(feed(1, 33.4)).toEqual(['slow']);
+  });
+
+  it('ignora a montagem', () => {
     const pace = new Pace();
     for (let now = 0; now < 60_000; now += 100) expect(pace.record(now, true)).toBeUndefined();
     expect(pace.probing).toBe(false);
@@ -79,18 +105,14 @@ describe('ritmo dos quadros em tela rápida', () => {
       expect(run(pace, 1000, 60, 1000 / hertz, 15).verdicts).toContain('slow');
       const steady = new Pace();
       steady.screen = 1000 / hertz;
-      const { verdicts } = run(steady, 1000, 60, 1000 / hertz, 7);
-      expect(verdicts).not.toContain('slow');
-      expect(verdicts).toContain('smooth');
+      expect(run(steady, 1000, 60, 1000 / hertz, 7).verdicts).toEqual([]);
     }
   });
 
   it('em 90 Hz, show na batida da tela continua bom', () => {
     const pace = new Pace();
     pace.screen = beat;
-    const { verdicts } = run(pace, 1000, 60, beat, 8);
-    expect(verdicts).not.toContain('slow');
-    expect(verdicts).toContain('smooth');
+    expect(run(pace, 1000, 60, beat, 8).verdicts).toEqual([]);
   });
 
   it('tela que caiu para 60 Hz depois da abertura não vira aparelho lento', () => {

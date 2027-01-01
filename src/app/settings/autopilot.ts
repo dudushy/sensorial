@@ -139,10 +139,11 @@ const WORTHWHILE = 0.85;
 /** Diz se um degrau mudaria algo: o que a pessoa escolheu não muda. */
 type Matters = (rung: Rung) => boolean;
 
-/** Anda pela escada conforme o aparelho dá conta ou não. */
+/**
+ * Anda pela escada conforme o aparelho dá conta ou não. Só o teste da abertura sobe; depois
+ * dele, o automático fica onde parou e só desce se o show ficar lento de verdade.
+ */
 export class Autopilot {
-  /** Uma segunda chance por degrau, para não ficar trocando sem parar. */
-  private readonly retried = new Set<number>();
   /** Degrau mais pesado a que o automático sobe: o começo do teto, ou o topo da escada. */
   private highest: number;
   /**
@@ -247,19 +248,6 @@ export class Autopilot {
     return true;
   }
 
-  /** Recupera alguma coisa. Devolve se mudou. */
-  raise(matters: Matters): boolean {
-    for (let next = this.position - 1; next >= this.highest; next--) {
-      if (!this.changes(next, matters)) continue;
-      if (this.retried.has(next)) return false;
-      this.retried.add(next);
-      this.pending = undefined;
-      this.position = next;
-      return true;
-    }
-    return false;
-  }
-
   /** O degrau atual coube no teste da abertura. */
   approve(): void {
     this.proven = this.position;
@@ -304,13 +292,12 @@ export class Autopilot {
   }
 
   /**
-   * Acabou o teste da abertura. Ele não é a última palavra: durante o show, com folga, o
-   * automático tenta cada degrau acima uma vez.
+   * Acabou o teste da abertura, e o degrau está escolhido. Durante o show ele não sobe mais: cada
+   * troca refaz os materiais, e em aparelho fraco a subida virava gargalo e descia de novo.
    */
   settle(): void {
     this.proven = undefined;
     this.safe = undefined;
     this.pending = undefined;
-    this.retried.clear();
   }
 }

@@ -99,8 +99,6 @@ describe('piloto automático', () => {
     const pilot = Autopilot.startingAt('low', 'medium');
     while (pilot.leap(always));
     expect(pilot.rung.quality).toBe('medium');
-    while (pilot.raise(always));
-    expect(pilot.rung).toMatchObject({ quality: 'medium' });
     expect(pilot.rung.effects).toBeUndefined();
     const free = Autopilot.startingAt('low');
     while (free.leap(always));
@@ -203,8 +201,7 @@ describe('piloto automático', () => {
     expect(useful.lower(30, always)).toBe(true);
     expect(useful.rung.scale).toBe(0.65);
     useful.settle();
-    expect(useful.raise(always)).toBe(true);
-    expect(useful.rung.scale).toBe(0.8);
+    expect(useful.rung.scale).toBe(0.65);
   });
 
   it('um passo de nitidez que não aparece na medição não condena os seguintes', () => {
@@ -343,17 +340,19 @@ describe('piloto automático', () => {
     expect(top.leap(always)).toBe(false);
   });
 
-  it('durante o show, tenta cada degrau acima uma vez, mesmo além do teste da abertura', () => {
-    const pilot = Autopilot.startingAt('medium');
+  it('depois do teste da abertura, o degrau só desce: nada o faz subir de novo', () => {
+    const pilot = Autopilot.startingAt('light');
+    pilot.approve();
     pilot.settle();
-    const start = LADDER.indexOf(pilot.rung);
-    expect(pilot.raise(always)).toBe(true);
-    const above = pilot.rung;
-    expect(LADDER.indexOf(above)).toBe(start - 1);
-    // Não deu: volta, e não insiste no mesmo degrau.
-    pilot.lower(30, always);
-    expect(pilot.raise(always)).toBe(false);
-    expect(LADDER.indexOf(pilot.rung)).toBe(start);
+    let lowest = LADDER.indexOf(pilot.rung);
+    // O show ficou lento várias vezes, com folga entre elas.
+    for (let round = 0; round < LADDER.length; round++) {
+      pilot.steady();
+      pilot.lower(30, always);
+      const now = LADDER.indexOf(pilot.rung);
+      expect(now).toBeGreaterThanOrEqual(lowest);
+      lowest = now;
+    }
   });
 
   it('o médio fica sem o brilho, e com ele sem a cena em HDR, antes de perder as sombras', () => {
@@ -400,7 +399,6 @@ describe('piloto automático', () => {
     expect(pilot.rung).toMatchObject({ quality: 'low', scale: 1 });
     // Fim do teste: daí em diante não há mais para onde recuar.
     pilot.settle();
-    expect(pilot.raise(always)).toBe(true);
     expect(pilot.retreat()).toBe(false);
   });
 });

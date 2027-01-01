@@ -343,11 +343,6 @@ export class Settings {
     return this.autopilot.lower(milliseconds, this.matters) && this.climbed();
   }
 
-  /** O aparelho está com folga: o automático recupera alguma coisa, se ainda puder. */
-  raise(): boolean {
-    return this.autopilot.raise(this.matters) && this.climbed();
-  }
-
   /** O show andou sem atraso com os ajustes atuais. */
   steady(): void {
     this.autopilot.steady();

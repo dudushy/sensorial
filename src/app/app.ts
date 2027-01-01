@@ -386,7 +386,6 @@ export class App {
     const fixed: Tuner | undefined = preset && {
       current: () => preset,
       lower: () => false,
-      raise: () => false,
       steady: () => undefined,
       leap: () => false,
       approve: () => undefined,
