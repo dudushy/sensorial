@@ -148,6 +148,9 @@ export const scaleFor = (
   return quality === 'light' ? Math.min(scale, softestSolid) : scale;
 };
 
+/** Gigabytes de memória até onde o automático não troca o 3D pelo 2D, que gasta mais memória. */
+const SCARCE_MEMORY = 1;
+
 const MEASURING =
   typeof location !== 'undefined' && /[?&](benchmark|diagnostico|medir)\b/.test(location.search);
 
@@ -340,7 +343,10 @@ export class Settings {
    * Devolve se mudou; o que a pessoa escolheu continua como está.
    */
   lower(milliseconds: number): boolean {
-    return this.autopilot.lower(milliseconds, this.matters) && this.climbed();
+    // Quem escolheu o 2D à mão já está nele: aí o automático pode deixá-lo mais leve.
+    const solidOnly =
+      (this.device.memory ?? Infinity) <= SCARCE_MEMORY && this.choices().quality !== 'minimal';
+    return this.autopilot.lower(milliseconds, this.matters, solidOnly) && this.climbed();
   }
 
   /** O show andou sem atraso com os ajustes atuais. */
