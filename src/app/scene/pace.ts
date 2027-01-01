@@ -101,3 +101,20 @@ export class Pace {
     this.validUntil = now + VALID_MILLISECONDS[this.isSlow() ? 'slow' : 'limited'];
   }
 }
+
+/** Folga do teste da abertura sobre o tempo do quadro: um atraso de vez em quando não é lentidão. */
+const OPENING_SLACK = 1.15;
+
+/**
+ * Tempo por quadro, em milissegundos, que um nível precisa caber no teste da abertura para dar
+ * 60 quadros por segundo nesta tela. A tela só mostra um quadro a cada batida dela, então o
+ * limite é um número inteiro de batidas: em 60 Hz, uma (16,7 ms); em 120 Hz, duas; em 90 Hz,
+ * uma só, de 11,1 ms, porque duas já seriam 45 por segundo. Sem isto, um nível de 17 ms passava
+ * no teste em um celular de 90 Hz e o show andava a 30. Tela mais lenta que 60 Hz, como a que o
+ * navegador limita na bateria, vale o ritmo dela.
+ */
+export function openingBudget(rhythm: number | undefined): number {
+  if (rhythm === undefined) return USUAL_RHYTHM * OPENING_SLACK;
+  const beats = Math.max(1, Math.floor(USUAL_RHYTHM / rhythm + 0.1));
+  return rhythm * beats * OPENING_SLACK;
+}

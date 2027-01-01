@@ -40,7 +40,7 @@ import { setDetail } from './geometry';
 import { setOcclusion } from './occlusion';
 import { Look } from './looks';
 import { FrameProbe } from './probe';
-import { Pace } from './pace';
+import { Pace, openingBudget } from './pace';
 import { Casting, TrialStage, castShow } from './trial';
 import { Mirror, Pipeline } from './pipeline';
 import { clearSurfaces, loadSurfaces, surfaceUniforms } from './surfaces';
@@ -58,10 +58,6 @@ const MAX_PIXEL_RATIO = 2;
  * acima de `fits`, cede. O alvo é 60 quadros por segundo, e quase todo o show é mais leve que o teste.
  */
 const REHEARSAL = {
-  /** Tempo por quadro que o show quer: 60 por segundo. */
-  target: 1000 / 60,
-  /** Folga sobre o ritmo da tela: um quadro perdido de vez em quando não é lentidão. */
-  slack: 1.15,
   /**
    * Quadros de cada teste, e quantos do começo não contam. Em celular, os primeiros saem no
    * ritmo da tela mesmo com a placa atrasada, porque ela ainda tem fila para encher: no aparelho
@@ -505,7 +501,7 @@ export class SceneRenderer implements TrialStage {
     // Quem manda é o ritmo da tela: na bateria, o navegador pode limitar a 30 quadros.
     // No roteiro de medição com o nível fixo, não há o que testar.
     const rhythm = this.tuner.fixed ? undefined : await this.rhythm();
-    const budget = Math.max(REHEARSAL.target, rhythm ?? 0) * REHEARSAL.slack;
+    const budget = openingBudget(rhythm);
     this.opening.rhythm = rhythm;
     this.opening.budget = budget;
     // O prazo da subida conta daqui: aparelho que demorou a montar o elenco também é testado.
