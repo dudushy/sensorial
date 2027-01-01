@@ -148,6 +148,9 @@ export const scaleFor = (
   return quality === 'light' ? Math.min(scale, softestSolid) : scale;
 };
 
+/** Gigabytes de memória até onde o automático não troca o 3D pelo 2D, que gasta mais memória. */
+const SCARCE_MEMORY = 1;
+
 const MEASURING =
   typeof location !== 'undefined' && /[?&](benchmark|diagnostico|medir)\b/.test(location.search);
 
@@ -173,6 +176,7 @@ export class Settings {
   private readonly autopilot = Autopilot.startingAt(
     capped(firstGuess(this.device), this.recovery.ceiling),
     this.recovery.ceiling,
+    (this.device.memory ?? Infinity) <= SCARCE_MEMORY,
   );
   private readonly rung = signal<Rung>(this.autopilot.rung);
   readonly mode = signal<Mode>(parseMode(this.read(MODE_KEY)));

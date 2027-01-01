@@ -47,10 +47,13 @@ const MEDIUM = stages(
 const LOW = stages({ smoothing: 'off' }, { lights: 'off' }, { detail: 'low' });
 /**
  * O 3D leve, com a luz calculada por vértice: em placa de TV, o que pesa é a conta feita em cada
- * pixel, e sem ela o pixel quase não custa. Por isso ele recomeça na resolução cheia e com as
- * bordas lisas, e só cede nitidez depois de ceder o resto.
+ * pixel quase não custa. Por isso ele recomeça na resolução cheia e com as
+ * bordas lisas, e só cede nitidez depois de ceder o resto. Primeiro vão as malhas finas, que é o
+ * que pesa nele: na TV de 1 GB, o show inteiro andava a 23,7 ms com 60 quadros atrasados em 180,
+ * e só com a malha leve a 17 ms com 3. Sem as bordas lisas eram 21,4 ms com 41 atrasados, e sem
+ * o holofote 19,9 ms com 29.
  */
-const LIGHT = stages({ smoothing: 'off' }, { lights: 'off' }, { detail: 'low' });
+const LIGHT = stages({ detail: 'low' }, { smoothing: 'off' }, { lights: 'off' });
 /**
  * O pixelado: o 3D leve mais simples, em blocos nítidos, com uma fração dos pontos da tela. É o
  * último 3D antes do desenho: o custo por pixel quase some, e o que sobra é só a geometria.
@@ -167,15 +170,24 @@ export class Autopilot {
   constructor(
     private position: number,
     highest = 0,
+    /**
+     * O 3D nunca vira desenho em 2D sozinho. É para aparelho de pouca memória: o 2D guarda os
+     * recortes em folhas e gasta o triplo da memória de vídeo do 3D leve, e na TV de 1 GB ele
+     * fechou o navegador e, quando rodou, foi mais lento que o 3D leve.
+     */
+    private readonly solidOnly = false,
   ) {
     this.highest = highest;
   }
 
-  /** `ceiling` é o nível mais pesado que o aparelho pode usar, se houver um. */
-  static startingAt(quality: Quality, ceiling?: Quality): Autopilot {
+  /**
+   * `ceiling` é o nível mais pesado que o aparelho pode usar, se houver um. Com `solidOnly`, quem
+   * começa em 3D não desce para o 2D.
+   */
+  static startingAt(quality: Quality, ceiling?: Quality, solidOnly = false): Autopilot {
     const first = (wanted: Quality) =>
       LADDER.findIndex((rung) => rung.quality === wanted && !rung.effects);
-    return new Autopilot(first(quality), ceiling ? first(ceiling) : 0);
+    return new Autopilot(first(quality), ceiling ? first(ceiling) : 0, solidOnly);
   }
 
   /** Tira o teto: a pessoa escolheu um nível acima dele. */
@@ -222,7 +234,9 @@ export class Autopilot {
 
     // Só acima deste tempo vale trocar o 3D pelo desenho.
     const costly = next === FIRST_FLAT || next > SHARPEST_FLAT;
-    const blocked = costly && milliseconds <= UNWATCHABLE_MILLISECONDS;
+    const flatter = this.position < FIRST_FLAT && next >= FIRST_FLAT;
+    const blocked =
+      (costly && milliseconds <= UNWATCHABLE_MILLISECONDS) || (this.solidOnly && flatter);
     const { pending } = this;
     // A sequência acaba quando o próximo passo não é de nitidez, ou não vai ser dado.
     if (pending && (!softer || blocked)) {

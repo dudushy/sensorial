@@ -113,6 +113,27 @@ describe('piloto automático', () => {
     expect(pilot.rung.quality).toBe('minimal');
   });
 
+  it('com pouca memória, o 3D não vira 2D nem quando quase para', () => {
+    const pilot = Autopilot.startingAt('low', undefined, true);
+    while (pilot.lower(80, always));
+    expect(pilot.rung).toMatchObject({ quality: 'light', effects: { pixels: 'rough' } });
+    // Quem já começa no 2D, por não ter placa de vídeo, continua descendo nele.
+    const flat = Autopilot.startingAt('minimal', undefined, true);
+    expect(flat.lower(80, always)).toBe(true);
+    expect(flat.rung.quality).toBe('minimal');
+  });
+
+  it('o 3D leve cede as malhas finas antes das bordas lisas e do holofote', () => {
+    const light = LADDER.filter(({ quality }) => quality === 'light');
+    expect(light.slice(0, 4).map(({ effects }) => effects)).toEqual([
+      undefined,
+      { detail: 'low' },
+      { detail: 'low', smoothing: 'off' },
+      { detail: 'low', smoothing: 'off', lights: 'off' },
+    ]);
+    expect(light.slice(0, 4).every(({ scale }) => scale === 1)).toBe(true);
+  });
+
   it('o desenho em 2D nunca perde nitidez', () => {
     const pilot = Autopilot.startingAt('minimal');
     while (pilot.lower(33, always));
