@@ -148,7 +148,12 @@ export class DiagnosisPanel {
   constructor() {
     // Espera a página abrir: ler o aparelho gasta um instante da placa de vídeo.
     setTimeout(() => {
-      if (this.viewing()) return;
+      if (this.viewing()) {
+        // O leitor de QR Code pode abrir a parte seguinte nesta mesma aba: só muda o que vem
+        // depois do `#`, e a página não recarregaria sozinha.
+        addEventListener('hashchange', () => location.reload());
+        return;
+      }
       void readFacts().then((facts) => this.facts.set(facts));
     });
   }
@@ -165,8 +170,9 @@ export class DiagnosisPanel {
   }
 
   protected turn(by: number): void {
-    const last = this.codes().length - 1;
-    this.page.update((page) => Math.max(0, Math.min(last, page + by)));
+    // Dá a volta: nenhum botão se apaga, e o foco do controle remoto não se perde.
+    const count = this.codes().length;
+    this.page.update((page) => (page + by + count) % count);
   }
 
   protected again(): void {

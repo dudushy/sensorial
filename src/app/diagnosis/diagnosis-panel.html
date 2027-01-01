@@ -17,8 +17,9 @@
         } @else if (viewing()) {
           Este é o resultado medido no outro aparelho. Copie e cole na conversa.
         } @else if (codes().length > 1) {
-          Copie o texto e cole na conversa. Sem teclado, aponte a câmera do celular para cada um dos
-          {{ codes().length }} QR Codes, um de cada vez: o texto se junta no celular.
+          Copie o texto e cole na conversa. Sem teclado: aponte a câmera do celular para o QR Code e
+          abra o endereço. Depois aperte Próximo e repita, até ler os {{ codes().length }}. O
+          celular junta o texto.
         } @else {
           Copie o texto e cole na conversa. Sem teclado, aponte a câmera do celular para o QR Code:
           ele abre este mesmo texto lá.
@@ -71,26 +72,11 @@
         </svg>
         @if (codes().length > 1) {
           <div class="pager">
-            <button
-              shyButton
-              type="button"
-              variant="outline"
-              [disabled]="page() === 0"
-              (click)="turn(-1)"
-            >
-              Anterior
-            </button>
+            <button shyButton type="button" variant="outline" (click)="turn(-1)">Anterior</button>
             <span class="count" role="status"
               >QR Code {{ page() + 1 }} de {{ codes().length }}</span
             >
-            <button
-              shyButton
-              type="button"
-              [disabled]="page() === codes().length - 1"
-              (click)="turn(1)"
-            >
-              Próximo
-            </button>
+            <button shyButton type="button" (click)="turn(1)">Próximo</button>
           </div>
         }
       </div>

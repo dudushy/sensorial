@@ -15,6 +15,14 @@ function attempt<T>(read: () => T): T | undefined {
   }
 }
 
+/** Espera por uma resposta do navegador: navegador de TV pode nunca responder. */
+const PATIENCE_MILLISECONDS = 1500;
+const patient = <T>(answer: Promise<T>): Promise<T | undefined> =>
+  Promise.race([
+    answer.catch(() => undefined),
+    new Promise<undefined>((resolve) => setTimeout(resolve, PATIENCE_MILLISECONDS)),
+  ]);
+
 const matches = (query: string): boolean => attempt(() => matchMedia(query).matches) ?? false;
 /** Texto curto e em minúsculas: no QR Code, maiúscula custa três letras. */
 const tidy = (text: unknown, length = 48): string | undefined =>
@@ -60,9 +68,9 @@ async function systemLine(): Promise<DetailLine> {
   const data = browser.userAgentData;
   // Só o Chromium novo conta o modelo e a versão do sistema, e só quando perguntado.
   const high = data?.getHighEntropyValues
-    ? await data
-        .getHighEntropyValues(['model', 'platformVersion', 'architecture', 'bitness'])
-        .catch(() => undefined)
+    ? await patient(
+        data.getHighEntropyValues(['model', 'platformVersion', 'architecture', 'bitness']),
+      )
     : undefined;
   const { connection } = browser;
   return {
@@ -110,7 +118,7 @@ function screenLine(): DetailLine {
 async function processorLine(): Promise<DetailLine> {
   const memory = (performance as Performance & { memory?: { jsHeapSizeLimit?: number } }).memory;
   const estimate = navigator.storage?.estimate
-    ? await navigator.storage.estimate().catch(() => undefined)
+    ? await patient(navigator.storage.estimate())
     : undefined;
   const score = attempt(() => cpuScore());
   return {
