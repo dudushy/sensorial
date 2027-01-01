@@ -1,5 +1,6 @@
 import type { ProbeReport } from '../scene/probe';
 import type { TrialRequest } from '../scene/trial';
+import { PIXELATED } from '../settings/autopilot';
 import { Effects, Preset, Quality } from '../settings/graphics';
 import { COMPACT_MARK, compact, expand } from './compact';
 
@@ -55,6 +56,9 @@ export const DIAGNOSIS_STEPS: readonly DiagnosisStep[] = [
   { level: 'light', mode: 'show', tag: 'serrilhado', effects: { smoothing: 'off' } },
   { level: 'light', mode: 'show', tag: 'sem-holofote', effects: { lights: 'off' } },
   { level: 'light', mode: 'show', tag: 'malha-leve', effects: { detail: 'low' } },
+  // O último degrau do automático: o 3D leve em blocos, com uma fração dos pontos da tela.
+  { level: 'light', mode: 'show', tag: 'pixelado', effects: PIXELATED },
+  { level: 'light', mode: 'baby', tag: 'pixelado', effects: PIXELATED },
   { level: 'low', mode: 'show' },
   { level: 'medium', mode: 'baby' },
   { level: 'high', mode: 'baby' },

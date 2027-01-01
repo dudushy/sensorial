@@ -51,6 +51,13 @@ const LOW = stages({ smoothing: 'off' }, { lights: 'off' }, { detail: 'low' });
  * bordas lisas, e só cede nitidez depois de ceder o resto.
  */
 const LIGHT = stages({ smoothing: 'off' }, { lights: 'off' }, { detail: 'low' });
+/**
+ * O pixelado: o 3D leve mais simples, em blocos nítidos, com uma fração dos pontos da tela. É o
+ * último 3D antes do desenho: o custo por pixel quase some, e o que sobra é só a geometria.
+ */
+export const PIXELATED: Effects = { ...LIGHT[LIGHT.length - 1], pixels: 'on' };
+/** Os mesmos blocos sem alisar as bordas: o 3D mais barato que existe. */
+const ROUGH: Effects = { ...PIXELATED, pixels: 'rough' };
 export const BEST_CARTOON: Effects = { fluidity: 'high' };
 const [NO_GLOW, SPARSE_CARTOON, LIGHTEST_CARTOON] = stages(
   { reflections: 'off', bloom: 'off' },
@@ -105,29 +112,27 @@ export const LADDER: readonly Rung[] = [
     scale,
     effects: LIGHT[LIGHT.length - 1],
   })),
+  // Em blocos, a fração da resolução não vale: fica a do degrau de cima só para a escada
+  // continuar descendo, e quem desenha usa o tamanho dos blocos.
+  { quality: 'light', density: 0.4, scale: SOFTEST, effects: PIXELATED },
+  { quality: 'light', density: 0.4, scale: SOFTEST, effects: ROUGH },
   { quality: 'minimal', density: 0.4, scale: 1, effects: BEST_CARTOON },
   { quality: 'minimal', density: 0.4, scale: 1 },
   { quality: 'minimal', density: 0.4, scale: 1, effects: NO_GLOW },
   { quality: 'minimal', density: FEWEST, scale: 1, effects: SPARSE_CARTOON },
-  ...[1, 0.8, 0.65, 0.5].map((scale): Rung => ({
-    quality: 'minimal',
-    density: FEWEST,
-    scale,
-    effects: LIGHTEST_CARTOON,
-  })),
+  // O desenho nunca fica borrado: quem precisa de menos pontos já passou pelo pixelado.
+  { quality: 'minimal', density: FEWEST, scale: 1, effects: LIGHTEST_CARTOON },
 ];
 
 /**
- * Só acima deste tempo por quadro (menos de 28 por segundo) vale trocar o 3D pelo desenho, ou
- * deixar o desenho borrado.
+ * Só acima deste tempo por quadro (menos de 28 por segundo) vale trocar o 3D pelo desenho.
  */
 const UNWATCHABLE_MILLISECONDS = 36;
 
 /** Primeiro degrau em 2D; o de cima é o 3D mais simples. */
 const FIRST_FLAT = LADDER.findIndex(({ quality }) => quality === 'minimal');
-/** Último degrau do 2D com a resolução cheia. */
-const SHARPEST_FLAT =
-  LADDER.findIndex(({ quality, scale }) => quality === 'minimal' && scale < 1) - 1;
+/** Último degrau da escada: o 2D mais leve, na resolução cheia. */
+const SHARPEST_FLAT = LADDER.length - 1;
 /** Se perder nitidez não encurtar o quadro pelo menos até esta fração, não valeu a pena. */
 const WORTHWHILE = 0.85;
 
@@ -212,7 +217,7 @@ export class Autopilot {
       after.scale < before.scale &&
       (after.quality === 'minimal') === (before.quality === 'minimal');
 
-    // Só acima deste tempo vale trocar o 3D pelo desenho, ou deixar o desenho borrado.
+    // Só acima deste tempo vale trocar o 3D pelo desenho.
     const costly = next === FIRST_FLAT || next > SHARPEST_FLAT;
     const blocked = costly && milliseconds <= UNWATCHABLE_MILLISECONDS;
     const { pending } = this;

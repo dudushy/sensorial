@@ -61,6 +61,7 @@ const OPTION_NAMES: Record<Option, string> = {
   lens: 'Lente de cinema',
   grain: 'Grão de filme',
   floor: 'Chão do palco',
+  pixels: 'Pixelado',
 };
 const VALUE_NAMES: Record<Options[Option], string> = {
   off: 'Não',
@@ -69,6 +70,7 @@ const VALUE_NAMES: Record<Options[Option], string> = {
   medium: 'Médio',
   high: 'Alto',
   ultra: 'Ultra',
+  rough: 'Serrilhado',
 };
 const nameOf = (value: string): string => VALUE_NAMES[value as Options[Option]];
 const SECTIONS: { label: string; options: Option[] }[] = [
@@ -90,8 +92,13 @@ const SECTIONS: { label: string; options: Option[] }[] = [
     label: 'Personagens e materiais',
     options: ['detail', 'textures', 'clearcoat', 'outline', 'fluidity'],
   },
-  { label: 'Imagem e lente', options: ['smoothing', 'lens', 'grain'] },
+  { label: 'Imagem e lente', options: ['pixels', 'smoothing', 'lens', 'grain'] },
 ];
+/**
+ * O que não muda nada em blocos: as bordas são as do próprio ajuste, e o que pede a cena em HDR
+ * (brilho, raios, lente e grão) fica de fora.
+ */
+const BLOCKLESS: readonly Option[] = ['smoothing', 'bloom', 'rays', 'lens', 'grain'];
 const READ_EVERY_MILLISECONDS = 500;
 
 /** Quadros desenhados desde o começo e tamanho da imagem. */
@@ -207,9 +214,11 @@ export class SettingsPanel {
     return SECTIONS.map(({ label, options }) => ({
       label,
       options: options
-        .filter((key) => applies(key, quality))
+        .filter((key) => applies(key, quality) && !(graphics.pixelated && BLOCKLESS.includes(key)))
         .map((key) => {
-          const values = valuesOf(key, graphics);
+          // No pixelado, ligado é o mais leve: na tela, o "não" vem antes, como nos outros ajustes.
+          const listed = valuesOf(key, graphics);
+          const values = key === 'pixels' ? [...listed].reverse() : listed;
           // Um nível que aqui não existe conta como ligado.
           const shown = (value: string) => (values.includes(value) ? value : 'on');
           const name = OPTION_NAMES[key];

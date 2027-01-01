@@ -7,7 +7,7 @@ import {
   Vector2,
 } from '../engine';
 import type { Report } from '../../boot';
-import { Preset, Quality, Rendering, renderingOf } from '../settings/graphics';
+import { Preset, Quality, Rendering, pixelBlocks, renderingOf } from '../settings/graphics';
 import { Direction, burstAt, directionOf, marksAt } from '../show/direction';
 import { Random } from '../show/random';
 import { accentAt } from '../show/pulse';
@@ -1066,8 +1066,13 @@ export class SceneRenderer implements TrialStage {
     );
     // Com a cena em imagem própria, quem encolhe é ela: a tela fica inteira, e o grão, fino.
     const { buffered } = this.pipeline;
-    renderer.setPixelRatio(buffered ? ratio : ratio * this.graphics.scale);
+    // No pixelado, cada bloco ocupa um quadrado inteiro de pontos da tela, e quem amplia é a
+    // página, sem borrar.
+    const blocks = this.graphics.pixelated ? pixelBlocks(Math.min(width, height) * ratio) : 1;
+    renderer.setPixelRatio(buffered ? ratio : (ratio * this.graphics.scale) / blocks);
     renderer.setSize(width, height);
+    const { style } = this.canvas as Partial<HTMLCanvasElement>;
+    if (style) style.imageRendering = blocks > 1 ? 'pixelated' : '';
 
     const distance = height / 2 / Math.tan((FIELD_OF_VIEW * Math.PI) / 360);
     camera.aspect = width / height;
