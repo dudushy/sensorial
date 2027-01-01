@@ -62,8 +62,15 @@ const REHEARSAL = {
   target: 1000 / 60,
   /** Folga sobre o ritmo da tela: um quadro perdido de vez em quando não é lentidão. */
   slack: 1.15,
-  /** Quadros de cada teste; os primeiros ainda esperam a placa de vídeo acelerar. */
-  frames: 22,
+  /**
+   * Quadros de cada teste, e quantos do começo não contam. Em celular, os primeiros saem no
+   * ritmo da tela mesmo com a placa atrasada, porque ela ainda tem fila para encher: no aparelho
+   * medido pelo benchmark, 22 quadros davam 12,6 ms onde o mesmo ensaio, mais longo, dava de 28
+   * a 34 ms, que é o que o show faz. Só o fim do teste é julgado.
+   */
+  frames: 40,
+  warmup: 24,
+  /** Quadros do começo que não contam ao medir o ritmo da tela e no ensaio longo. */
   ignored: 6,
   least: 4,
   milliseconds: 700,
@@ -661,9 +668,9 @@ export class SceneRenderer implements TrialStage {
       const enough =
         times.length >= frames ||
         (frames === REHEARSAL.frames &&
-          times.length >= REHEARSAL.ignored + REHEARSAL.least &&
+          times.length >= REHEARSAL.warmup + REHEARSAL.least &&
           last - start > REHEARSAL.milliseconds);
-      if (enough) return typicalOf(times, REHEARSAL.ignored);
+      if (enough) return typicalOf(times, REHEARSAL.warmup);
       this.draw();
       const now = await nextFrame();
       if (now === undefined) return undefined;
