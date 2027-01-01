@@ -75,6 +75,23 @@ const REHEARSAL = {
   climbFor: 6000,
   /** Tela mais lenta que isto é janela coberta, e não o ritmo do aparelho. */
   slowest: 50,
+  /**
+   * Em aparelho lento, o que ainda está sendo preparado atrás da tela de carregamento atrasa os
+   * quadros parados: a medição do ritmo espera até este tempo por quadros limpos.
+   */
+  settle: 2000,
+  /**
+   * Sem ritmo limpo, ainda dá para testar se os quadros chegam mais depressa que isto: é
+   * aparelho lento, e não janela coberta, que o navegador desenha perto de uma vez por segundo.
+   */
+  covered: 250,
+  /**
+   * Teste perdido: depois destes quadros, se os últimos passaram todos de `far` vezes o limite,
+   * ele acaba ali. Em aparelho fraco, cada teste inteiro de um nível pesado leva vários segundos.
+   */
+  hopeless: 12,
+  hopelessTail: 6,
+  far: 3,
   /** Sem quadro por este tempo, a aba está escondida e não dá para testar. */
   patience: 1000,
   /**
@@ -531,7 +548,10 @@ export class SceneRenderer implements TrialStage {
     // O prazo da subida conta daqui: aparelho que demorou a montar o elenco também é testado.
     const testing = performance.now();
     let step = 1;
-    let cost = rhythm === undefined ? undefined : await test(step);
+    // Sem ritmo medido, mas com quadros chegando, o teste vale com o limite de 60 Hz: sem isto, um
+    // aparelho lento ficava com o palpite inicial, sem teste nenhum.
+    this.hopeless = budget * REHEARSAL.far;
+    let cost = this.testable ? await test(step) : undefined;
     // Coube: tenta o nível de cima inteiro, até não caber ou acabar o prazo.
     while (cost !== undefined && fits) {
       this.tuner.approve();
@@ -545,7 +565,7 @@ export class SceneRenderer implements TrialStage {
     }
     // Um teste sem medição (a tela parou por mais de um segundo no meio dele) não aprova nada:
     // fica o último nível que coube, e não o que ninguém viu rodar.
-    if (cost === undefined && rhythm !== undefined) this.tuner.retreat();
+    if (cost === undefined && this.testable) this.tuner.retreat();
     this.tuner.settle(cost ?? 0);
     this.configure(this.tuner.current());
     const sustained = this.film?.sustained;
@@ -650,17 +670,26 @@ export class SceneRenderer implements TrialStage {
         document.addEventListener('visibilitychange', resolve, { once: true }),
       );
     }
+    this.testable = false;
     const times: number[] = [];
+    const start = performance.now();
     let last = await nextFrame();
-    while (last !== undefined && times.length < REHEARSAL.idle) {
+    let beat = Infinity;
+    while (last !== undefined) {
       const now = await nextFrame();
       if (now === undefined) return undefined;
       times.push(now - last);
       last = now;
+      if (times.length < REHEARSAL.idle) continue;
+      // A batida é o intervalo curto que se repete: atraso só alonga, nunca encurta. Por isso
+      // vale um dos menores entre os últimos, e não a média.
+      const recent = times.slice(REHEARSAL.ignored - REHEARSAL.idle).sort((a, b) => a - b);
+      beat = recent[recent.length >> 2];
+      if (beat <= REHEARSAL.slowest || performance.now() - start > REHEARSAL.settle) break;
     }
     if (last === undefined) return undefined;
-    const rhythm = typicalOf(times, REHEARSAL.ignored);
-    return rhythm > REHEARSAL.slowest ? undefined : rhythm;
+    this.testable = beat <= REHEARSAL.covered;
+    return beat > REHEARSAL.slowest ? undefined : beat;
   }
 
   /**
@@ -670,6 +699,10 @@ export class SceneRenderer implements TrialStage {
    */
   /** Quanto a placa ainda devia no fim do último ensaio, em milissegundos. */
   private owed = 0;
+  /** Os quadros chegam: dá para testar, mesmo sem ritmo limpo. */
+  private testable = false;
+  /** Tempo de quadro, em milissegundos, acima do qual um teste curto já está perdido. */
+  private hopeless = Infinity;
 
   private async rehearse(
     frames = REHEARSAL.frames,
@@ -693,14 +726,18 @@ export class SceneRenderer implements TrialStage {
         (frames === REHEARSAL.frames &&
           times.length >= REHEARSAL.warmup + REHEARSAL.least &&
           last - start > REHEARSAL.milliseconds);
-      if (enough) {
+      const lost =
+        frames === REHEARSAL.frames &&
+        times.length >= REHEARSAL.hopeless &&
+        times.slice(-REHEARSAL.hopelessTail).every((time) => time > this.hopeless);
+      if (enough || lost) {
         // A página pode ter seguido no ritmo da tela com a placa atrasada: o que ela ainda
         // deve entra na conta, repartido entre os quadros do teste.
         this.draw();
         this.owed = this.renderer.drain();
         const share = this.owed / (times.length + 1);
         for (let index = 0; index < times.length; index++) times[index] += share;
-        return typicalOf(times, REHEARSAL.warmup);
+        return typicalOf(times, lost ? REHEARSAL.ignored : REHEARSAL.warmup);
       }
       this.draw();
       const now = await nextFrame(
