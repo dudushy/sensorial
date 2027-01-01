@@ -77,11 +77,18 @@ const REHEARSAL = {
   slowest: 50,
   /** Sem quadro por este tempo, a aba está escondida e não dá para testar. */
   patience: 1000,
+  /**
+   * Nos primeiros quadros de um teste a espera é maior: em placa fraca, preparar os materiais
+   * dos ajustes novos pode segurar a tela por mais de um segundo, e isso não é aba escondida.
+   * No celular medido pelo benchmark, um teste a cada abertura terminava sem medição.
+   */
+  hitch: 4000,
+  hitchFrames: 3,
 };
 /** Espera o próximo quadro da tela e devolve a hora dele; `undefined` se a aba está escondida. */
-const nextFrame = () =>
+const nextFrame = (patience = REHEARSAL.patience) =>
   new Promise<number | undefined>((resolve) => {
-    const timer = setTimeout(() => resolve(undefined), REHEARSAL.patience);
+    const timer = setTimeout(() => resolve(undefined), patience);
     requestAnimationFrame((now) => {
       clearTimeout(timer);
       resolve(now);
@@ -668,7 +675,7 @@ export class SceneRenderer implements TrialStage {
     // Os primeiros compilam os materiais e não contam.
     this.draw();
     this.draw();
-    const start = await nextFrame();
+    const start = await nextFrame(REHEARSAL.hitch);
     let last = start;
     while (last !== undefined && start !== undefined) {
       const enough =
@@ -678,7 +685,9 @@ export class SceneRenderer implements TrialStage {
           last - start > REHEARSAL.milliseconds);
       if (enough) return typicalOf(times, REHEARSAL.warmup);
       this.draw();
-      const now = await nextFrame();
+      const now = await nextFrame(
+        times.length < REHEARSAL.hitchFrames ? REHEARSAL.hitch : REHEARSAL.patience,
+      );
       if (now === undefined) return undefined;
       times.push(now - last);
       last = now;
