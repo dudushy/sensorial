@@ -102,8 +102,13 @@ export class Pace {
   }
 }
 
-/** Folga do teste da abertura sobre o tempo do quadro: um atraso de vez em quando não é lentidão. */
-const OPENING_SLACK = 1.15;
+/**
+ * Fração dos quadros do teste da abertura que pode perder a batida da tela: um em doze, além do
+ * pior, que o teste já descarta. Com 15%, o Médio passou a 12,6 ms em um celular de 90 Hz (um
+ * quadro atrasado em cada sete) e o show, sustentado, andou a 23 ms: quem já perde batidas em um
+ * teste de meio segundo perde muito mais depois.
+ */
+const OPENING_LATE = 0.08;
 
 /**
  * Tempo por quadro, em milissegundos, que um nível precisa caber no teste da abertura para dar
@@ -114,7 +119,7 @@ const OPENING_SLACK = 1.15;
  * navegador limita na bateria, vale o ritmo dela.
  */
 export function openingBudget(rhythm: number | undefined): number {
-  if (rhythm === undefined) return USUAL_RHYTHM * OPENING_SLACK;
+  if (rhythm === undefined) return USUAL_RHYTHM * (1 + OPENING_LATE);
   const beats = Math.max(1, Math.floor(USUAL_RHYTHM / rhythm + 0.1));
-  return rhythm * beats * OPENING_SLACK;
+  return rhythm * (beats + OPENING_LATE);
 }

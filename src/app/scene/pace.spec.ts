@@ -63,31 +63,33 @@ describe('limite do teste da abertura', () => {
   const frame = (hertz: number) => 1000 / hertz;
 
   it('é um número inteiro de batidas da tela que ainda dá 60 quadros por segundo', () => {
-    // 60 Hz: uma batida, com a folga.
-    expect(openingBudget(frame(60))).toBeCloseTo(19.17, 1);
+    // 60 Hz: uma batida, e um quadro em doze pode perdê-la.
+    expect(openingBudget(frame(60))).toBeCloseTo(18, 1);
     // 90 Hz: duas batidas já seriam 45 por segundo; tem de caber em uma.
-    expect(openingBudget(frame(90))).toBeCloseTo(12.78, 1);
-    expect(openingBudget(frame(75))).toBeCloseTo(15.33, 1);
+    expect(openingBudget(frame(90))).toBeCloseTo(12, 1);
+    expect(openingBudget(frame(75))).toBeCloseTo(14.4, 1);
     // 120 e 144 Hz: duas batidas.
-    expect(openingBudget(frame(120))).toBeCloseTo(19.17, 1);
-    expect(openingBudget(frame(144))).toBeCloseTo(15.97, 1);
-    expect(openingBudget(frame(240))).toBeCloseTo(19.17, 1);
+    expect(openingBudget(frame(120))).toBeCloseTo(17.33, 1);
+    expect(openingBudget(frame(144))).toBeCloseTo(14.44, 1);
+    expect(openingBudget(frame(240))).toBeCloseTo(17, 1);
   });
 
   it('não se perde com a imprecisão da medição do ritmo', () => {
-    expect(openingBudget(16.9)).toBeCloseTo(19.4, 1);
-    expect(openingBudget(8.4)).toBeCloseTo(19.3, 1);
-    expect(openingBudget(11.3)).toBeCloseTo(13, 1);
+    expect(openingBudget(16.9)).toBeCloseTo(18.25, 1);
+    expect(openingBudget(8.4)).toBeCloseTo(17.47, 1);
+    expect(openingBudget(11.3)).toBeCloseTo(12.2, 1);
   });
 
   it('em tela limitada a 30 por segundo, vale o ritmo dela; sem ritmo, 60 por segundo', () => {
-    expect(openingBudget(frame(30))).toBeCloseTo(38.33, 1);
-    expect(openingBudget(undefined)).toBeCloseTo(19.17, 1);
+    expect(openingBudget(frame(30))).toBeCloseTo(36, 1);
+    expect(openingBudget(undefined)).toBeCloseTo(18, 1);
   });
 
   it('o celular de 90 Hz medido: o Baixo cabe, e o Médio e o Alto, que o show fazia a 30, não', () => {
     const budget = openingBudget(11.1);
     expect(11.1).toBeLessThanOrEqual(budget);
+    // O Médio a 80% da resolução mediu 12,6 ms no teste e o show andou a 23.
+    expect(12.6).toBeGreaterThan(budget);
     expect(14.1).toBeGreaterThan(budget);
     expect(17.6).toBeGreaterThan(budget);
   });
