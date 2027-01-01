@@ -262,9 +262,10 @@ export class App {
         finishBoot();
         return;
       }
-      const scene = this.createScene();
-      // Se o navegador fechar carregando este nível, a próxima visita começa abaixo dele.
+      // Se o navegador fechar carregando este nível, a próxima visita começa abaixo dele. Vem
+      // antes de criar a cena, que já reserva memória de vídeo.
       this.settings.watch();
+      const scene = this.createScene();
       await scene.load(reportBoot);
       this.scene = scene;
       // Os ajustes podem ter mudado durante o teste.
@@ -272,6 +273,7 @@ export class App {
       this.loaded.set(true);
       if (!document.hidden) this.clock.resume();
       scene.start();
+      this.settings.onScreen();
       if (MEASURE.seconds) this.measure(scene);
       if (this.started()) this.setMusic(true);
       void this.keepScreenOn();

@@ -18,7 +18,16 @@ import {
 } from './graphics';
 import { MusicStyle, STYLE_KEYS } from '../music/styles';
 import { Autopilot, BEST_CARTOON, Rung } from './autopilot';
-import { GUARD_KEYS, GUARD_MILLISECONDS, Recovery, above, capped, recoveryOf } from './guard';
+import {
+  GUARD_BEAT,
+  GUARD_KEYS,
+  GUARD_MILLISECONDS,
+  Recovery,
+  above,
+  capped,
+  markOf,
+  recoveryOf,
+} from './guard';
 
 /** O do show tem o nome antigo do site, para não perder os ajustes de quem já usava. */
 const STORAGE_KEYS = {
@@ -128,13 +137,18 @@ export class Settings {
   // O benchmark e o roteiro de medição medem o aparelho como ele é, sem teto.
   private readonly recovery: Recovery = MEASURING
     ? {}
-    : recoveryOf(this.read(GUARD_KEYS.watch), this.read(GUARD_KEYS.ceiling));
+    : recoveryOf(this.read(GUARD_KEYS.watch), this.read(GUARD_KEYS.ceiling), Date.now());
   /** O nível que estava na tela quando o navegador fechou, na última visita. */
   readonly crashed = this.recovery.crashed;
   /** O nível mais pesado que o automático usa neste aparelho, depois de um fechamento. */
   readonly ceiling = signal(this.recovery.ceiling);
   private watching = false;
+  /** O show já carregou: só daí em diante o tempo no ar conta. */
+  private shown = false;
+  /** A anotação guardada é desta aba. */
+  private marked = false;
   private watchTimer?: ReturnType<typeof setTimeout>;
+  private beat?: ReturnType<typeof setInterval>;
   private readonly autopilot = Autopilot.startingAt(
     capped(firstGuess(this.device), this.recovery.ceiling),
     this.recovery.ceiling,
@@ -215,7 +229,14 @@ export class Settings {
    * navegador fechou com ele. Chamar ao carregar o show e quando a página volta a aparecer.
    */
   watch(): void {
+    if (MEASURING) return;
     this.watching = true;
+    this.arm();
+  }
+
+  /** O show carregou e está na tela: o tempo no ar começa a contar daqui. */
+  onScreen(): void {
+    this.shown = true;
     this.arm();
   }
 
@@ -227,6 +248,10 @@ export class Settings {
   /** O show ficou no ar, ou a página saiu de vista: o nível atual não é mais suspeito. */
   rest(): void {
     clearTimeout(this.watchTimer);
+    clearInterval(this.beat);
+    // A anotação de outra aba não é desta para apagar.
+    if (!this.marked) return;
+    this.marked = false;
     try {
       localStorage.removeItem(GUARD_KEYS.watch);
     } catch {
@@ -238,12 +263,19 @@ export class Settings {
     // Com a página escondida, fechar o navegador não é culpa dos gráficos.
     if (!this.watching || document.hidden) return;
     clearTimeout(this.watchTimer);
-    try {
-      localStorage.setItem(GUARD_KEYS.watch, this.current().quality);
-    } catch {
-      return;
-    }
-    this.watchTimer = setTimeout(() => this.rest(), GUARD_MILLISECONDS);
+    clearInterval(this.beat);
+    const mark = () => {
+      try {
+        localStorage.setItem(GUARD_KEYS.watch, markOf(this.current().quality, Date.now()));
+        this.marked = true;
+      } catch {
+        // Sem armazenamento não há vigia.
+      }
+    };
+    mark();
+    this.beat = setInterval(mark, GUARD_BEAT.every);
+    // Enquanto carrega, a anotação fica: carregar não é tempo no ar.
+    if (this.shown) this.watchTimer = setTimeout(() => this.rest(), GUARD_MILLISECONDS);
   }
 
   /** Tira das escolhas guardadas o nível que passa do teto: foi ele, ou um acima, que fechou. */
