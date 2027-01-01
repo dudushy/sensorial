@@ -142,7 +142,10 @@ export const scaleFor = (
 ): number => {
   if (!chosen || chosen === quality) return scale;
   if (chosen === 'minimal') return quality === 'minimal' ? scale : 1;
-  return quality === 'minimal' || quality === 'light' ? Math.min(scale, softestSolid) : scale;
+  if (quality === 'minimal') return Math.min(scale, softestSolid);
+  // O 3D leve escolhido à mão só perde nitidez nos degraus dele, para não a ganhar de volta.
+  if (chosen === 'light') return 1;
+  return quality === 'light' ? Math.min(scale, softestSolid) : scale;
 };
 
 const MEASURING =
