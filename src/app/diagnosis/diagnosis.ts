@@ -251,6 +251,8 @@ export function lineOf(
 export const failureLine = ({ level, mode, tag }: DiagnosisStep, reason: string): string =>
   `${level}${tag ? `+${tag}` : ''}${mode ? (mode === 'baby' ? ' bebe' : ' show') : ''} | falhou: ${reason.slice(0, 120)}`;
 
+/** Marca da linha de uma etapa medida com a janela escondida. */
+export const HIDDEN_MARK = 'janela escondida';
 const CRASHED = 'o navegador fechou nesta etapa';
 const STEP_LINE = /^([a-z]+)(\+[a-z-]+)? (bebe|show) \| (?:q ([\d.]+)\/|falhou: (.*))/;
 
@@ -263,7 +265,9 @@ const closes = (
   // Etapa que fechou o navegador encerra o modo dela, seja qual for o nível.
   return outcome === 'crashed'
     ? level !== 'auto'
-    : heavy && (outcome === 'failed' || outcome.milliseconds > TOO_SLOW_MILLISECONDS);
+    : // Arredondado como na linha: a conta dá o mesmo agora e depois de a página recarregar.
+      heavy &&
+        (outcome === 'failed' || Number(tenth(outcome.milliseconds)) > TOO_SLOW_MILLISECONDS);
 };
 
 /** Os modos que as etapas já medidas encerraram, lidos das linhas delas. */
@@ -271,7 +275,8 @@ function closedModes(lines: readonly string[]): Set<'baby' | 'show'> {
   const closed = new Set<'baby' | 'show'>();
   for (const line of lines) {
     const found = STEP_LINE.exec(line);
-    if (!found) continue;
+    // Etapa medida com a janela escondida não diz nada do aparelho, e não encerra nada.
+    if (!found || line.includes(HIDDEN_MARK)) continue;
     const [, level, tag, mode, average, reason] = found;
     const outcome =
       reason === undefined

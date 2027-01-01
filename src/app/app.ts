@@ -21,6 +21,7 @@ import {
 import { finishBoot, reportBoot } from '../boot';
 import {
   DIAGNOSIS_STEPS,
+  HIDDEN_MARK,
   PROGRESS_KEY,
   failureLine,
   lineOf,
@@ -321,7 +322,7 @@ export class App {
     const measured = SIMULATED_LOAD > 1 ? `${result} | carga ${SIMULATED_LOAD}` : result;
     const lines = [
       ...DIAGNOSIS.lines,
-      hiddenDuringStep ? `${measured} | janela escondida` : measured,
+      hiddenDuringStep ? `${measured} | ${HIDDEN_MARK}` : measured,
     ];
     // Com a janela escondida, nem a lentidão nem a falha são do aparelho: não pula o resto do
     // modo por elas.
