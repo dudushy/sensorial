@@ -194,6 +194,8 @@ export interface Film {
    * com os ajustes escolhidos, para comparar um teste curto com o show sustentado.
    */
   sustained?: number;
+  /** Só no benchmark: o piso do palco não é desenhado, e o show continua o mesmo. */
+  bare?: boolean;
 }
 
 /** Quem decide o que ceder ou recuperar conforme o aparelho dá conta. */
@@ -939,6 +941,7 @@ export class SceneRenderer implements TrialStage {
       graphics.hdr && graphics.reflections > 0,
       graphics.simple,
     );
+    this.floor.hidden = !!this.film?.bare;
     // Em HDR, quem suaviza as bordas é a própria cena, e a tela não importa.
     if (!graphics.hdr && graphics.antialias !== this.antialias) this.replaceCanvas();
     this.flatLights?.dispose();

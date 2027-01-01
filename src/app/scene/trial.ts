@@ -34,6 +34,8 @@ export interface TrialRequest {
   load: number;
   /** Até onde procurar as tomadas, em segundos de show; sem isto, oito minutos. */
   horizon?: number;
+  /** Não desenha o piso do palco: o show e as tomadas são os mesmos, para medir o custo dele. */
+  bare?: boolean;
 }
 
 /** Passo do relógio do roteiro, em segundos. */

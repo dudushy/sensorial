@@ -195,6 +195,12 @@ describe('diagnóstico do aparelho', () => {
     );
     // Uma variação leva o nome dela e os ajustes que mudam.
     expect(trialOf(DIAGNOSIS_STEPS[3]).effects).toMatchObject({ smoothing: 'off', detail: 'low' });
+    // Sem o piso, o show é o mesmo da etapa anterior: só o desenho do piso fica de fora.
+    expect(trialOf(DIAGNOSIS_STEPS[10])).toMatchObject({
+      bare: true,
+      effects: trialOf(DIAGNOSIS_STEPS[9]).effects,
+    });
+    expect(trialOf(DIAGNOSIS_STEPS[9]).bare).toBeUndefined();
     expect(lineOf('minimal', REPORT, PRESET, 'baby', undefined, 'leve')).toContain(
       'minimal+leve bebe | ',
     );

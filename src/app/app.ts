@@ -417,6 +417,7 @@ export class App {
         calm: false,
         live: true,
         load: trial.load,
+        bare: trial.bare,
         // No automático do benchmark, um ensaio longo mostra se o teste curto engana.
         sustained: DIAGNOSIS?.stage === 'run' && !fixed ? SUSTAINED_FRAMES : undefined,
       },

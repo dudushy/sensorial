@@ -62,6 +62,8 @@ const DISC = { width: 1.5, featured: 1.25, power: 0.5, accent: 0.12 };
  */
 export class StageFloor {
   readonly root = new Group();
+  /** Só no benchmark: o piso existe para o show, mas não é desenhado. */
+  hidden = false;
   private readonly geometry = new PlaneGeometry(1, 1);
   private readonly ground: PlaneGeometry;
   private readonly surface: Mesh<PlaneGeometry, ShaderMaterial>;
@@ -138,7 +140,7 @@ export class StageFloor {
     /** `marks` são as luzinhas do piso, de 0 a 1. */
     light: FloorLight & { marks: number },
   ): void {
-    this.root.visible = presence > 0.002;
+    this.root.visible = !this.hidden && presence > 0.002;
     if (!this.root.visible) return;
     const { uPresence, uGlow, uPools, uColors, uMarks } = this.surface.material.uniforms;
     uPresence.value = presence;
