@@ -934,9 +934,10 @@ export class SceneRenderer implements TrialStage {
     this.floor?.dispose();
     this.floor = new StageFloor(
       this.scene,
-      graphics.economy,
+      graphics.economy || graphics.simple,
       graphics.contact,
       graphics.hdr && graphics.reflections > 0,
+      graphics.simple,
     );
     // Em HDR, quem suaviza as bordas é a própria cena, e a tela não importa.
     if (!graphics.hdr && graphics.antialias !== this.antialias) this.replaceCanvas();
