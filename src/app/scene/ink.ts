@@ -93,6 +93,11 @@ export class Ink {
         0,
         Math.log2(SEEK_GAP * (this.outline + RIM) * size) + 0.5,
       );
+      // Nível inteiro em que um pixel tem pelo menos 1,78 vez o alcance do contorno: lido a
+      // essa distância, em oito direções e no meio, cobre o alcance e a folga das buscas.
+      page.material.uniforms['uFar'].value = Math.ceil(
+        (page.material.uniforms['uBlur'].value as number) + 2,
+      );
       renderer.setRenderTarget(sheet);
       renderer.render(this.desk, camera);
     } else {
@@ -128,6 +133,11 @@ const ways = (turn: number) =>
 const AROUND = ways(0);
 /** O fio claro é o que se vê contra o fundo: procura também no meio de cada vão. */
 const BETWEEN = ways(0.5);
+/**
+ * Oito direções para saber se há corpo por perto. Lidas numa versão do rascunho em que um pixel
+ * cobre mais que o alcance do contorno, elas e a leitura do meio não deixam vão.
+ */
+const NEARBY = [0, 2.5, 5, 7.5, 10, 12.5, 15, 17.5].map((turn) => ways(turn)[0]);
 const seek = (way: string, distance: number, blur = 'uBlur') =>
   `textureLod(uDraft, vAt + ${way} * ${distance.toFixed(5)}, ${blur}).a`;
 
@@ -136,7 +146,7 @@ const penMaterial = (outline: number) =>
   new ShaderMaterial({
     depthTest: false,
     depthWrite: false,
-    uniforms: { uDraft: { value: null }, uBlur: { value: 0 } },
+    uniforms: { uDraft: { value: null }, uBlur: { value: 0 }, uFar: { value: 0 } },
     vertexShader: `
       varying vec2 vAt;
       void main() {
@@ -146,6 +156,7 @@ const penMaterial = (outline: number) =>
     fragmentShader: `
       uniform sampler2D uDraft;
       uniform float uBlur;
+      uniform float uFar;
       varying vec2 vAt;
       // No rascunho, a transparência guarda a profundidade: zero é papel em branco.
       // O corpo começa em 0.6; abaixo disso é a beirada, que entra aos poucos para sair lisa.
@@ -153,6 +164,26 @@ const penMaterial = (outline: number) =>
       void main() {
         vec4 paint = textureLod(uDraft, vAt, 0.0);
         float body = solid(paint.a);
+        float nearer = 0.0;
+        ${[0, 5, 10, 15]
+          .map((way) => `nearer = max(nearer, ${seek(AROUND[way], INNER_LINE, '0.0')});`)
+          .join('\n        ')}
+        float inner = smoothstep(0.018, 0.036, nearer - paint.a) * body;
+        vec3 color = paint.rgb * (1.0 - inner * 0.88) * body;
+        // A folha é quase toda papel em branco ou corpo cheio, e as buscas do contorno são a
+        // parte cara do desenho de uma pose. Dentro do corpo elas não mudam nada.
+        if (body >= 1.0) {
+          gl_FragColor = vec4(color, 1.0);
+          return;
+        }
+        // Longe do corpo também não: nove leituras bem reduzidas cobrem tudo o que as buscas
+        // alcançam, e só a faixa em volta do corpo segue adiante.
+        float close = textureLod(uDraft, vAt, uFar).a;
+        ${NEARBY.map((way) => `close = max(close, ${seek(way, outline + RIM, 'uFar')});`).join('\n        ')}
+        if (close <= 0.0) {
+          gl_FragColor = vec4(0.0);
+          return;
+        }
         float line = body;
         float rim = body;
         // Quantas buscas acham o corpo: quase todas, é um vão pequeno cercado por ele.
@@ -169,12 +200,6 @@ const penMaterial = (outline: number) =>
         // A leitura borrada deixa a beirada mole: aqui ela volta a ser um traço firme.
         line = smoothstep(0.3, 0.7, line);
         rim = smoothstep(0.3, 0.7, rim);
-        float nearer = 0.0;
-        ${[0, 5, 10, 15]
-          .map((way) => `nearer = max(nearer, ${seek(AROUND[way], INNER_LINE, '0.0')});`)
-          .join('\n        ')}
-        float inner = smoothstep(0.018, 0.036, nearer - paint.a) * body;
-        vec3 color = paint.rgb * (1.0 - inner * 0.88) * body;
         // No vão pequeno, o fio claro viraria um borrão solto: ele fecha de preto.
         float closed = smoothstep(0.8, 0.86, around / ${SEEKS * 2}.0) * rim;
         // No buraco maior, como o da rosquinha, o fio viraria um anel solto lá dentro. Buraco é

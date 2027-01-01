@@ -284,6 +284,8 @@ export class SceneRenderer implements TrialStage {
   };
   private directed?: Act;
   private probe?: FrameProbe;
+  /** Poses do desenho em 2D feitas desde a última medida de quadro. */
+  private posed = 0;
   private readonly key = new DirectionalLight('#fff4e0');
   private readonly rim = new DirectionalLight('#9db8ff');
   private readonly sky = new HemisphereLight('#ffffff', '#6a5a80');
@@ -470,7 +472,8 @@ export class SceneRenderer implements TrialStage {
     this.draw();
     this.prepareCast();
     this.prepareSpares();
-    this.probe?.end(info.calls, info.triangles);
+    this.probe?.end(info.calls, info.triangles, this.posed);
+    this.posed = 0;
   }
 
   /** A imagem atual, para comparar duas versões do mesmo instante. */
@@ -1145,7 +1148,11 @@ export class SceneRenderer implements TrialStage {
     this.updateLights(seconds, beat);
     this.updateFloor(seconds, beat, performers);
     if (!shown) return;
-    this.cartoon?.draw();
+    if (this.cartoon) {
+      const before = this.cartoon.drawn;
+      this.cartoon.draw();
+      this.posed += this.cartoon.drawn - before;
+    }
     const load = this.film?.load ?? 1;
     for (let pass = 0; pass < load; pass++) this.pipeline.render(seconds);
     this.drawn++;

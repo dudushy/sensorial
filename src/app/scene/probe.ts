@@ -54,6 +54,8 @@ export interface ProbeReport {
   late: number;
   drawCalls: number;
   triangles: number;
+  /** Poses do desenho em 2D feitas durante a medição: cada uma é um desenho inteiro a mais. */
+  poses: number;
   width: number;
   height: number;
 }
@@ -87,6 +89,7 @@ export class FrameProbe {
   private readonly waiting: Uint8Array;
   private readonly calls: Uint32Array;
   private readonly triangles: Uint32Array;
+  private readonly poses: Uint8Array;
   private count = 0;
   private last = 0;
   private since = 0;
@@ -110,6 +113,7 @@ export class FrameProbe {
     this.waiting = new Uint8Array(this.room);
     this.calls = new Uint32Array(this.room);
     this.triangles = new Uint32Array(this.room);
+    this.poses = new Uint8Array(this.room);
     this.timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
     if (this.timer)
       for (let index = 0; index < QUERIES; index++) this.queries.push(gl.createQuery());
@@ -160,13 +164,14 @@ export class FrameProbe {
   }
 
   /** Depois de desenhar. */
-  end(calls: number, triangles: number): void {
+  end(calls: number, triangles: number, poses = 0): void {
     if (!this.drawing) return;
     this.drawing = false;
     this.close();
     this.scripts[this.count] = performance.now() - this.since;
     this.calls[this.count] = calls;
     this.triangles[this.count] = triangles;
+    this.poses[this.count] = poses;
     this.count++;
     if (this.timer) this.collect();
   }
@@ -205,9 +210,11 @@ export class FrameProbe {
     let late = 0;
     let calls = 0;
     let triangles = 0;
+    let poses = 0;
     for (let index = 0; index < count; index++) {
       calls += this.calls[from + index];
       triangles += this.triangles[from + index];
+      poses += this.poses[from + index];
       const interval = this.intervals[from + index];
       if (Number.isNaN(interval)) continue;
       picked[timed++] = interval;
@@ -223,6 +230,7 @@ export class FrameProbe {
       late,
       drawCalls: Math.round(calls / Math.max(1, count)),
       triangles: Math.round(triangles / Math.max(1, count)),
+      poses,
       width: gl.drawingBufferWidth,
       height: gl.drawingBufferHeight,
     };
