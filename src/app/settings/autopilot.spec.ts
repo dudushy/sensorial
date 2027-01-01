@@ -1,5 +1,5 @@
 import { Autopilot, LADDER, Rung } from './autopilot';
-import { OPTIONS, OPTION_KEYS, QUALITIES, graphicsOf, optionsOf } from './graphics';
+import { OPTIONS, OPTION_KEYS, QUALITIES, applies, graphicsOf, optionsOf } from './graphics';
 
 const always = () => true;
 
@@ -247,6 +247,12 @@ describe('piloto automático', () => {
     expect(LADDER[first]).toEqual({ quality: 'light', density: 0.4, scale: 1 });
     expect(LADDER[first - 1].quality).toBe('low');
     expect(graphicsOf('light')).toMatchObject({ simple: true, hdr: false, shadowSize: 0 });
+    // O piso dele não reflete: o reflexo pedido em outro nível não liga a cena em HDR nele.
+    expect(graphicsOf('light', { reflections: 'high' })).toMatchObject({
+      reflections: 0,
+      hdr: false,
+    });
+    expect(applies('reflections', 'light')).toBe(false);
     expect(LADDER.slice(flat).every(({ quality }) => quality === 'minimal')).toBe(true);
   });
 

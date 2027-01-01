@@ -47,8 +47,11 @@ const SOLID_ONLY: readonly Option[] = [
   'grain',
 ];
 
-/** O que o 3D leve não tem: tudo isto é conta feita por pixel. */
-const HEAVY_ONLY: readonly Option[] = ['shadows', 'textures', 'clearcoat'];
+/**
+ * O que o 3D leve não tem: tudo isto é conta feita por pixel. O reflexo entra na lista porque
+ * quem reflete é o piso, e o piso dele só recebe a cor pronta do vértice.
+ */
+const HEAVY_ONLY: readonly Option[] = ['shadows', 'reflections', 'textures', 'clearcoat'];
 
 /** Se o ajuste faz diferença no nível: o desenho em 2D e o 3D leve têm os deles. */
 export const applies = (option: Option, quality: Quality): boolean =>
@@ -197,7 +200,7 @@ export function graphicsOf(quality: Quality, effects: Effects = {}): Graphics {
     options[option] === 'on' &&
     !(simple && (option === 'textures' || option === 'clearcoat'));
   const bloom = BLOOM[options.bloom],
-    reflections = REFLECTIONS[options.reflections];
+    reflections = simple ? 0 : REFLECTIONS[options.reflections];
   const [rays, lens, grain] = [on('rays'), on('lens'), on('grain')];
   const hdr = !economy && !!(bloom || reflections || rays || lens || grain);
   const samples = SMOOTHING[options.smoothing];
