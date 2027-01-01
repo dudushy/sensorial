@@ -131,6 +131,24 @@ describe('diagnóstico do aparelho', () => {
     ];
     expect(parse(nextOf(11, harmless, { milliseconds: 20 }))).toMatchObject({ step: 12 });
     expect(parse(nextOf(14, harmless, { milliseconds: 20 }))).toMatchObject({ step: 15 });
+    // Etapa medida com a janela escondida não encerra nada, nem na hora nem depois.
+    const hidden = [
+      'low bebe | q 900/950/990 | janela escondida',
+      'low show | falhou: tempo esgotado | janela escondida',
+    ];
+    expect(parse(nextOf(11, hidden, { milliseconds: 0 }))).toMatchObject({ step: 12 });
+    expect(parse(nextOf(14, hidden, { milliseconds: 20 }))).toMatchObject({ step: 15 });
+    // O que fechou o navegador encerra o modo dele mesmo sendo 2D ou variação.
+    const crashed = ['minimal+leve show | falhou: o navegador fechou nesta etapa'];
+    expect(parse(nextOf(14, crashed, { milliseconds: 20 }))).toEqual({
+      stage: 'done',
+      lines: crashed,
+    });
+    // No limite, a conta é a do número escrito na linha.
+    expect(parse(nextOf(6, ['a'], { milliseconds: 250.04 }))).toMatchObject({ step: 7 });
+    expect(parse(nextOf(11, ['low bebe | q 250/300/310'], { milliseconds: 20 }))).toMatchObject({
+      step: 12,
+    });
     // No fim do show, que é o último, acaba.
     expect(parse(nextOf(11, [...slow, 'a'], 'failed'))).toEqual({
       stage: 'done',
