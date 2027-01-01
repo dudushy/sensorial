@@ -37,6 +37,7 @@ import { LIMITS, Level, MODES, Settings } from './settings';
 
 const QUALITY_NAMES: Record<Quality, string> = {
   minimal: 'desenho 2D',
+  light: '3D leve',
   low: 'baixo',
   medium: 'médio',
   high: 'alto',
@@ -54,7 +55,6 @@ const OPTION_NAMES: Record<Option, string> = {
   detail: 'Detalhe das formas',
   textures: 'Texturas realistas',
   clearcoat: 'Verniz',
-  shading: 'Luz nos materiais',
   outline: 'Contorno',
   fluidity: 'Fluidez da animação',
   smoothing: 'Bordas lisas',
@@ -88,7 +88,7 @@ const SECTIONS: { label: string; options: Option[] }[] = [
   },
   {
     label: 'Personagens e materiais',
-    options: ['detail', 'shading', 'textures', 'clearcoat', 'outline', 'fluidity'],
+    options: ['detail', 'textures', 'clearcoat', 'outline', 'fluidity'],
   },
   { label: 'Imagem e lente', options: ['smoothing', 'lens', 'grain'] },
 ];

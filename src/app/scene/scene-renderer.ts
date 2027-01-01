@@ -218,6 +218,7 @@ export interface Tuner {
 /** Como em "gráficos ultra". */
 export const QUALITY_NAMES: Record<Quality, string> = {
   minimal: 'em 2D',
+  light: 'leves',
   low: 'simples',
   medium: 'médios',
   high: 'altos',

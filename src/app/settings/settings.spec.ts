@@ -79,7 +79,13 @@ describe('palpite para o teste da abertura', () => {
     ['placa boa em um celular', { power: 600, cores: 8, mobile: true }, 'medium'],
     ['placa forte rodando devagar', { power: 50 }, 'low'],
     ['placa sem nome, mas rápida', { gpu: '', power: 600 }, 'high'],
-    ['placa muito lenta', { gpu: '', power: 8 }, 'low'],
+    ['placa lenta', { gpu: '', power: 30 }, 'low'],
+    [
+      'placa de TV, lenta demais para a luz por pixel',
+      { gpu: 'Mali-G31', power: 3, tv: true },
+      'light',
+    ],
+    ['placa muito lenta', { gpu: '', power: 8 }, 'light'],
     ['pouca memória', { memory: 2 }, 'low'],
   ])('%s', (_, changes, quality) => {
     expect(firstGuess({ ...desktop, ...changes })).toBe(quality);
@@ -93,7 +99,7 @@ describe('palpite para o teste da abertura', () => {
 
 describe('definição', () => {
   it('automática e alta suavizam as bordas em todos os níveis', () => {
-    for (const quality of ['minimal', 'low', 'medium', 'high', 'ultra'] as const) {
+    for (const quality of QUALITIES) {
       for (const definition of ['auto', 'high'] as const) {
         const { hdr, antialias, samples, scale } = renderingOf(quality, definition);
         expect(hdr ? samples >= 4 : antialias).toBe(true);

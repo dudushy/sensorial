@@ -12,7 +12,8 @@ describe('vigia de fechamento', () => {
 
   it('um fechamento põe o teto um nível abaixo do que fechou', () => {
     expect(recoveryOf(OLD('ultra'), null, NOW)).toEqual({ crashed: 'ultra', ceiling: 'high' });
-    expect(recoveryOf(OLD('low'), null, NOW)).toEqual({ crashed: 'low', ceiling: 'minimal' });
+    expect(recoveryOf(OLD('low'), null, NOW)).toEqual({ crashed: 'low', ceiling: 'light' });
+    expect(recoveryOf(OLD('light'), null, NOW)).toEqual({ crashed: 'light', ceiling: 'minimal' });
   });
 
   it('o mais leve não tem para onde descer', () => {

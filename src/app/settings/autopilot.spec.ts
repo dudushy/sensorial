@@ -12,12 +12,13 @@ describe('piloto automático', () => {
       expect(density).toBeLessThanOrEqual(before.density);
       expect(density).toBeLessThan(1);
       expect(QUALITIES.indexOf(quality)).toBeLessThanOrEqual(QUALITIES.indexOf(before.quality));
-      if (scale < 1) expect(['ultra', 'medium', 'low', 'minimal']).toContain(quality);
-      // Dentro do Ultra, do Alto para baixo no 3D e dentro do 2D, a nitidez nunca volta a subir
-      // no caminho para baixo. Só o Alto, que inteiro pesa menos que o fim do Ultra, e o 2D
-      // recomeçam na resolução cheia.
+      if (scale < 1) expect(['ultra', 'medium', 'low', 'light', 'minimal']).toContain(quality);
+      // Dentro do Ultra, do Alto ao Baixo, dentro do 3D leve e dentro do 2D, a nitidez nunca volta
+      // a subir no caminho para baixo. Só o Alto, que inteiro pesa menos que o fim do Ultra, o 3D
+      // leve, em que o pixel quase não custa, e o 2D recomeçam na resolução cheia.
       const restarts =
         (quality === 'high' && before.quality === 'ultra') ||
+        (quality === 'light' && before.quality !== 'light') ||
         (quality === 'minimal' && before.quality !== 'minimal');
       if (!restarts) expect(scale).toBeLessThanOrEqual(before.scale);
       if (quality === 'minimal' && scale < 1) expect(density).toBe(0.3);
@@ -98,7 +99,7 @@ describe('piloto automático', () => {
   it('acima de 28 quadros por segundo, fica no 3D mais simples em vez de virar 2D', () => {
     const pilot = Autopilot.startingAt('ultra');
     for (let milliseconds = 33; pilot.lower(milliseconds, always); milliseconds *= 0.999);
-    expect(pilot.rung).toMatchObject({ quality: 'low', effects: { detail: 'low' } });
+    expect(pilot.rung).toMatchObject({ quality: 'light', effects: { detail: 'low' } });
     expect(pilot.lower(60, always)).toBe(true);
     expect(pilot.rung.quality).toBe('minimal');
   });
@@ -173,8 +174,10 @@ describe('piloto automático', () => {
     pilot.steady();
     expect(pilot.lower(30, always)).toBe(true);
     expect(pilot.rung).toMatchObject({ scale: 0.65, effects: { smoothing: 'low' } });
-    while (pilot.lower(30, always));
-    expect(pilot.rung).toMatchObject({ quality: 'low', scale: 0.65 });
+    while (pilot.rung.quality !== 'light') expect(pilot.lower(30, always)).toBe(true);
+    // O Baixo inteiro ficou com os 65%; o 3D leve recomeça na resolução cheia.
+    expect(LADDER[LADDER.indexOf(pilot.rung) - 1]).toMatchObject({ quality: 'low' });
+    expect(pilot.rung).toMatchObject({ quality: 'light', scale: 1 });
   });
 
   it('julga a nitidez também quando outra coisa muda junto, como ao pular um degrau', () => {
@@ -233,8 +236,13 @@ describe('piloto automático', () => {
   it('os personagens em 3D ficam até o fim: o 2D só vem depois do 3D mais simples', () => {
     const flat = LADDER.findIndex(({ quality }) => quality === 'minimal');
     const simplest = LADDER[flat - 1];
-    expect(simplest).toMatchObject({ quality: 'low', scale: 0.5 });
-    expect(optionsOf('low', simplest.effects)).toMatchObject({ lights: 'off', detail: 'low' });
+    expect(simplest).toMatchObject({ quality: 'light', scale: 0.5 });
+    expect(optionsOf('light', simplest.effects)).toMatchObject({ lights: 'off', detail: 'low' });
+    // Antes dele, o 3D leve inteiro: resolução cheia, bordas lisas e holofote.
+    const first = LADDER.findIndex(({ quality }) => quality === 'light');
+    expect(LADDER[first]).toEqual({ quality: 'light', density: 0.4, scale: 1 });
+    expect(LADDER[first - 1].quality).toBe('low');
+    expect(graphicsOf('light')).toMatchObject({ simple: true, hdr: false, shadowSize: 0 });
     expect(LADDER.slice(flat).every(({ quality }) => quality === 'minimal')).toBe(true);
   });
 

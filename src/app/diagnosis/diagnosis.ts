@@ -22,6 +22,11 @@ export interface DiagnosisStep {
 /** O 2D mais leve da escada, e o mesmo sem alisar as bordas, que em placa de TV pode pesar. */
 const LIGHT: Effects = { reflections: 'off', bloom: 'off', detail: 'low', fluidity: 'low' };
 const JAGGED: Effects = { ...LIGHT, smoothing: 'off' };
+/**
+ * O 3D leve no mais simples dele: a diferença para o comum diz quanto do que sobra é dos
+ * triângulos, do holofote e das bordas lisas.
+ */
+const PLAINEST: Effects = { smoothing: 'off', lights: 'off', detail: 'low' };
 
 /**
  * O modo bebê é o padrão do site e o show é o mais pesado: o 2D e o 3D mais simples são medidos
@@ -32,6 +37,8 @@ export const DIAGNOSIS_STEPS: readonly DiagnosisStep[] = [
   { level: 'minimal', mode: 'baby' },
   { level: 'minimal', mode: 'baby', tag: 'leve', effects: LIGHT },
   { level: 'minimal', mode: 'baby', tag: 'leve-serrilhado', effects: JAGGED },
+  { level: 'light', mode: 'baby', tag: 'leve', effects: PLAINEST },
+  { level: 'light', mode: 'baby' },
   { level: 'low', mode: 'baby' },
   { level: 'medium', mode: 'baby' },
   { level: 'high', mode: 'baby' },
@@ -39,6 +46,8 @@ export const DIAGNOSIS_STEPS: readonly DiagnosisStep[] = [
   // No show, o 2D mais leve vem antes: se o comum derrubar o navegador, este já foi medido.
   { level: 'minimal', mode: 'show', tag: 'leve', effects: LIGHT },
   { level: 'minimal', mode: 'show' },
+  { level: 'light', mode: 'show', tag: 'leve', effects: PLAINEST },
+  { level: 'light', mode: 'show' },
   { level: 'low', mode: 'show' },
   // Do baixo para o médio entram a cena em HDR com brilho e as sombras: cada um é medido fora.
   { level: 'medium', mode: 'show', tag: 'sem-brilho', effects: { bloom: 'off' } },
@@ -317,6 +326,7 @@ export const deviceLines = (device: DeviceFacts): string[] => [
 const LEVEL_NAMES: Record<DiagnosisStep['level'], string> = {
   auto: 'automático',
   minimal: 'mínimo (2D)',
+  light: '3D leve',
   low: 'baixo',
   medium: 'médio',
   high: 'alto',
