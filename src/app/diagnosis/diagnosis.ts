@@ -17,6 +17,8 @@ export interface DiagnosisStep {
   /** Uma variação do nível, para saber o que pesa: o nome dela e o que muda. */
   tag?: string;
   effects?: Effects;
+  /** Não desenha o piso do palco, sem mudar o show. */
+  bare?: boolean;
 }
 
 /** O 2D mais leve da escada, e o mesmo sem alisar as bordas, que em placa de TV pode pesar. */
@@ -27,8 +29,6 @@ const JAGGED: Effects = { ...LIGHT, smoothing: 'off' };
  * triângulos, do holofote e das bordas lisas.
  */
 const PLAINEST: Effects = { smoothing: 'off', lights: 'off', detail: 'low' };
-/** O mesmo sem o piso do palco: a diferença é o que o piso e quem dança nele custam. */
-const FLOORLESS: Effects = { ...PLAINEST, floor: 'off' };
 
 /**
  * O modo bebê é o padrão do site e o show é o mais pesado: o 2D e o 3D mais simples são medidos
@@ -48,7 +48,8 @@ export const DIAGNOSIS_STEPS: readonly DiagnosisStep[] = [
   { level: 'minimal', mode: 'show', tag: 'leve', effects: LIGHT },
   { level: 'minimal', mode: 'show' },
   { level: 'light', mode: 'show', tag: 'leve', effects: PLAINEST },
-  { level: 'light', mode: 'show', tag: 'leve-sem-chao', effects: FLOORLESS },
+  // O mesmo show, nos mesmos momentos, só sem desenhar o piso: a diferença é o custo dele.
+  { level: 'light', mode: 'show', tag: 'leve-sem-chao', effects: PLAINEST, bare: true },
   { level: 'light', mode: 'show' },
   { level: 'low', mode: 'show' },
   { level: 'medium', mode: 'baby' },
@@ -146,7 +147,7 @@ export function parseDiagnosis(query: URLSearchParams, hash: string): Diagnosis 
 }
 
 /** O pedido de medição de uma etapa. No automático, o modo e os ajustes são os do aparelho. */
-export const trialOf = ({ level, mode, effects = {} }: DiagnosisStep): TrialRequest => ({
+export const trialOf = ({ level, mode, effects = {}, bare }: DiagnosisStep): TrialRequest => ({
   seconds: SECONDS,
   seed: SEED,
   quality: level === 'auto' ? undefined : level,
@@ -156,6 +157,7 @@ export const trialOf = ({ level, mode, effects = {} }: DiagnosisStep): TrialRequ
   effects,
   load: 1,
   horizon: HORIZON_SECONDS,
+  bare,
 });
 
 /** O que o teste da abertura mediu antes de escolher os ajustes automáticos. */
