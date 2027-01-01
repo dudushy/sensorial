@@ -135,6 +135,11 @@ export class Autopilot {
   private sharpest = 0;
   /** Degrau que o teste da abertura já viu caber. */
   private proven?: number;
+  /**
+   * Último degrau que o teste aprovou, mesmo que a aprovação tenha caído por a nitidez ter sido
+   * devolvida: é para onde voltar quando um teste não mede nada.
+   */
+  private safe?: number;
 
   constructor(private position: number) {}
 
@@ -225,6 +230,7 @@ export class Autopilot {
   /** O degrau atual coube no teste da abertura. */
   approve(): void {
     this.proven = this.position;
+    this.safe = this.position;
     this.pending = undefined;
   }
 
@@ -246,8 +252,9 @@ export class Autopilot {
    * Devolve se mudou.
    */
   retreat(): boolean {
-    if (this.proven === undefined || this.position === this.proven) return false;
-    this.position = this.proven;
+    const target = this.proven ?? this.safe;
+    if (target === undefined || this.position === target) return false;
+    this.position = target;
     this.pending = undefined;
     return true;
   }
@@ -269,6 +276,7 @@ export class Autopilot {
    */
   settle(): void {
     this.proven = undefined;
+    this.safe = undefined;
     this.pending = undefined;
     this.retried.clear();
   }

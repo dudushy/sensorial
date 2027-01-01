@@ -286,4 +286,27 @@ describe('piloto automático', () => {
     expect(pilot.rung).toBe(high);
     expect(pilot.approved).toBe(true);
   });
+
+  it('volta ao degrau aprovado mesmo depois de a nitidez ser devolvida, como no celular de 90 Hz', () => {
+    // Baixo aprovado, Médio não coube, perder nitidez não ajudou (14,8, 12,6 e 22,2 ms), o
+    // degrau seguinte não pôde ser medido: o show não pode ficar no Médio que ninguém viu caber.
+    const pilot = Autopilot.startingAt('low');
+    pilot.approve();
+    expect(pilot.leap(always)).toBe(true);
+    expect(pilot.rung).toMatchObject({ quality: 'medium', scale: 1 });
+    expect(pilot.lower(14.8, always)).toBe(true);
+    expect(pilot.lower(12.6, always)).toBe(true);
+    expect(pilot.rung.scale).toBe(0.65);
+    expect(pilot.lower(22.2, always)).toBe(true);
+    expect(pilot.rung).toMatchObject({ quality: 'medium', scale: 1 });
+    expect(pilot.approved).toBe(false);
+    expect(pilot.lower(14.8, always)).toBe(true);
+    expect(pilot.rung.quality).toBe('medium');
+    expect(pilot.retreat()).toBe(true);
+    expect(pilot.rung).toMatchObject({ quality: 'low', scale: 1 });
+    // Fim do teste: daí em diante não há mais para onde recuar.
+    pilot.settle();
+    expect(pilot.raise(always)).toBe(true);
+    expect(pilot.retreat()).toBe(false);
+  });
 });
