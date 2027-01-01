@@ -1,4 +1,4 @@
-import { Pace, Verdict, openingBudget } from './pace';
+import { Pace, Verdict, openingBudget, openingFits } from './pace';
 
 /** Roda o show por alguns segundos: `screen` é o ritmo da tela, `work` o tempo de desenhar. */
 function run(pace: Pace, from: number, seconds: number, screen: number, work: number) {
@@ -92,5 +92,47 @@ describe('limite do teste da abertura', () => {
     expect(12.6).toBeGreaterThan(budget);
     expect(14.1).toBeGreaterThan(budget);
     expect(17.6).toBeGreaterThan(budget);
+  });
+});
+
+describe('veredito do teste da abertura', () => {
+  const frame = (hertz: number) => 1000 / hertz;
+  /** Quinze quadros que contam: `late` deles levam `beats` batidas, os outros uma só. */
+  const test = (hertz: number, late: number, beats: number, usual = 1) =>
+    Array.from({ length: 15 }, (_, index) => frame(hertz) * (index < late ? beats : usual));
+
+  it('cabe quem anda no ritmo da tela, com um atraso isolado', () => {
+    for (const hertz of [60, 90, 100, 120, 144]) {
+      expect(openingFits(test(hertz, 0, 2), frame(hertz))).toBe(true);
+    }
+    expect(openingFits(test(60, 1, 2), frame(60))).toBe(true);
+    expect(openingFits(test(90, 1, 2), frame(90))).toBe(true);
+    // Em 120 Hz o show anda de duas em duas batidas: isso é caber.
+    expect(openingFits(test(120, 0, 2, 2), frame(120))).toBe(true);
+    expect(openingFits(test(120, 1, 3, 2), frame(120))).toBe(true);
+  });
+
+  it('não cabe quem perde a batida em dois quadros de quinze, como o Médio no celular de 90 Hz', () => {
+    expect(openingFits(test(90, 2, 2), frame(90))).toBe(false);
+    expect(openingFits(test(60, 2, 2), frame(60))).toBe(false);
+  });
+
+  it('em tela de várias batidas, quadro adiantado não compensa quadro atrasado', () => {
+    // Oito quadros de três batidas e sete de uma: a média fica abaixo do limite de 17,3 ms.
+    const uneven = test(120, 8, 3);
+    const mean = uneven.reduce((sum, time) => sum + time, 0) / uneven.length;
+    expect(mean).toBeLessThan(openingBudget(frame(120)));
+    expect(openingFits(uneven, frame(120))).toBe(false);
+  });
+
+  it('a oscilação da hora do quadro em torno da batida não conta como atraso', () => {
+    const jittery = Array.from({ length: 15 }, (_, index) => frame(60) + (index % 2 ? 3 : -3));
+    expect(openingFits(jittery, frame(60))).toBe(true);
+  });
+
+  it('sem ritmo medido, vale a média; sem quadros, não cabe', () => {
+    expect(openingFits(test(60, 0, 2), undefined)).toBe(true);
+    expect(openingFits(test(30, 0, 2), undefined)).toBe(false);
+    expect(openingFits([], frame(60))).toBe(false);
   });
 });
