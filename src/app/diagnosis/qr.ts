@@ -1,7 +1,8 @@
 /**
- * QR Code de um texto, em bytes e com a correção de erros mais leve (L): é lido de uma tela, sem
- * sujeira nem dobra, e assim cabe mais texto em menos quadradinhos. Feito aqui para o site não
- * depender de mais nada.
+ * QR Code de um texto, com a correção de erros mais leve (L): é lido de uma tela, sem sujeira nem
+ * dobra, e assim cabe mais texto em menos quadradinhos. O texto vai em bytes e pode ser seguido
+ * de um trecho em modo alfanumérico, que ocupa menos. Feito aqui para o site não depender de
+ * mais nada.
  */
 
 /** Bytes de correção por bloco e quantidade de blocos, por versão (1 a 40), no nível L. */
@@ -70,10 +71,26 @@ export function correctionOf(data: readonly number[], divisor: readonly number[]
   return rest;
 }
 
-/** Os bytes do texto com cabeçalho e enchimento, e a menor versão em que cabem. */
-function pack(bytes: Uint8Array): { version: number; data: number[] } {
+/** As letras do modo alfanumérico, na ordem dos valores. */
+const LETTERS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:';
+/** Bits do tamanho de um trecho alfanumérico, que crescem com a versão. */
+const lettersCount = (version: number) => (version <= 9 ? 9 : version <= 26 ? 11 : 13);
+
+/**
+ * Os bytes do texto e, depois deles, as letras em modo alfanumérico (11 bits a cada duas), com
+ * cabeçalho e enchimento, e a menor versão em que cabem.
+ */
+function pack(bytes: Uint8Array, letters: string): { version: number; data: number[] } {
+  const values = Array.from(letters, (letter) => LETTERS.indexOf(letter));
+  if (values.indexOf(-1) >= 0) throw new Error('Letra fora do modo alfanumérico.');
   let version = 1;
-  const needs = (candidate: number) => 4 + (candidate <= 9 ? 8 : 16) + bytes.length * 8;
+  const needs = (candidate: number) =>
+    4 +
+    (candidate <= 9 ? 8 : 16) +
+    bytes.length * 8 +
+    (values.length
+      ? 4 + lettersCount(candidate) + (values.length >> 1) * 11 + (values.length & 1) * 6
+      : 0);
   while (version <= LAST_VERSION && needs(version) > dataCodewords(version) * 8) version++;
   if (version > LAST_VERSION) throw new Error('Texto grande demais para um QR Code.');
   const bits: number[] = [];
@@ -83,6 +100,13 @@ function pack(bytes: Uint8Array): { version: number; data: number[] } {
   push(4, 4);
   push(bytes.length, version <= 9 ? 8 : 16);
   for (const byte of bytes) push(byte, 8);
+  if (values.length) {
+    push(2, 4);
+    push(values.length, lettersCount(version));
+    for (let index = 0; index + 1 < values.length; index += 2)
+      push(values[index] * 45 + values[index + 1], 11);
+    if (values.length & 1) push(values[values.length - 1], 6);
+  }
   const room = dataCodewords(version) * 8;
   push(0, Math.min(4, room - bits.length));
   push(0, (8 - (bits.length % 8)) % 8);
@@ -175,9 +199,12 @@ function penaltyOf(modules: boolean[][]): number {
   return penalty + Math.floor(Math.abs((dark * 20) / (size * size) - 10)) * 10;
 }
 
-/** Os quadradinhos do QR Code de `text`: `true` é escuro. Linhas de cima para baixo. */
-export function qrCode(text: string): boolean[][] {
-  const { version, data } = pack(new TextEncoder().encode(text));
+/**
+ * Os quadradinhos do QR Code de `text` seguido de `letters`: `true` é escuro. Linhas de cima
+ * para baixo. `letters` só aceita as letras do modo alfanumérico, e ocupa menos por isso.
+ */
+export function qrCode(text: string, letters = ''): boolean[][] {
+  const { version, data } = pack(new TextEncoder().encode(text), letters);
   const stream = interleave(version, data);
   const size = version * 4 + 17;
   const modules = Array.from({ length: size }, () => new Array<boolean>(size).fill(false));

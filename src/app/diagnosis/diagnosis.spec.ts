@@ -284,6 +284,18 @@ describe('QR Code', () => {
     expect(() => qrCode('a'.repeat(3000))).toThrow();
   });
 
+  it('guarda letras em modo alfanumérico depois dos bytes, em menos espaço', () => {
+    // Na menor versão cabem 152 bits: 12 do trecho em bytes vazio, 13 de cabeçalho e 127 de
+    // letras, que são 23 letras (11 bits a cada duas e 6 da que sobra).
+    expect(qrCode('', 'A'.repeat(23))).toHaveLength(21);
+    expect(qrCode('', 'A'.repeat(24))).toHaveLength(25);
+    expect(qrCode('a'.repeat(600), 'A1$%*+-./: '.repeat(80)).length).toBeLessThan(
+      qrCode('a'.repeat(600) + 'A1$%*+-./: '.repeat(80)).length,
+    );
+    expect(() => qrCode('', 'a')).toThrow();
+    expect(() => qrCode('', '#')).toThrow();
+  });
+
   it('desenha um retângulo por fileira de quadradinhos escuros', () => {
     expect(
       qrPath([
