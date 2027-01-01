@@ -52,11 +52,12 @@ const KEPT = { least: 8, most: 120 };
  * uma volta de 8 poses, toda troca de pose era um desenho novo, para sempre, e numa TV de 1 GB
  * cada um custava de 4 a 12 quadros. Por isso a volta também encolhe (`loop`), a folha tem um
  * tamanho máximo (`sheet`), que deixa caber mais desenhos no mesmo teto, e entra um desenho novo
- * por quadro.
+ * por quadro. O mínimo guardado por personagem (`least`) é a volta e mais dois, para piscar e
+ * sorrir não empurrarem uma pose da volta para fora.
  */
-const THRIFT = [
-  { memory: 1, share: 0.25, least: 3, loop: 4, sheet: 768 },
-  { memory: 2, share: 0.5, least: 5, loop: 6, sheet: 1024 },
+export const THRIFT = [
+  { memory: 1, share: 0.25, least: 6, loop: 4, sheet: 768 },
+  { memory: 2, share: 0.5, least: 8, loop: 6, sheet: 1024 },
 ];
 const thriftOf = (memory?: number) =>
   THRIFT.find((entry) => memory !== undefined && memory <= entry.memory);
