@@ -102,19 +102,20 @@ export class DiagnosisPanel {
       // Sem armazenamento, cada leitura mostra só a parte dela.
     }
     const parts = addPart(saved, part);
+    let kept = true;
     try {
       localStorage.setItem(PARTS_KEY, JSON.stringify(parts));
     } catch {
-      // Idem.
+      kept = false;
     }
-    return { part: part.part, total: part.total, ...joinParts(parts) };
+    return { part: part.part, total: part.total, kept, ...joinParts(parts) };
   });
   /** O que dizer a quem está lendo as partes: quantas são e quais faltam. */
   protected readonly reading = computed(() => {
     const gathered = this.gathered();
     if (!gathered) return undefined;
-    const { part, total, missing } = gathered;
-    return { part, total, missing: missing.join(', ') };
+    const { part, total, missing, kept } = gathered;
+    return { part, total, kept, missing: missing.join(', ') };
   });
 
   protected readonly ready = computed(() => this.viewing() || !!this.facts());
