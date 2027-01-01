@@ -51,6 +51,10 @@ export const DIAGNOSIS_STEPS: readonly DiagnosisStep[] = [
   // O mesmo show, nos mesmos momentos, só sem desenhar o piso: a diferença é o custo dele.
   { level: 'light', mode: 'show', tag: 'leve-sem-chao', effects: PLAINEST, bare: true },
   { level: 'light', mode: 'show' },
+  // O 3D leve inteiro sem uma coisa de cada vez: diz qual delas o automático deve ceder primeiro.
+  { level: 'light', mode: 'show', tag: 'serrilhado', effects: { smoothing: 'off' } },
+  { level: 'light', mode: 'show', tag: 'sem-holofote', effects: { lights: 'off' } },
+  { level: 'light', mode: 'show', tag: 'malha-leve', effects: { detail: 'low' } },
   { level: 'low', mode: 'show' },
   { level: 'medium', mode: 'baby' },
   { level: 'high', mode: 'baby' },
