@@ -23,6 +23,8 @@ const HORIZON = 1.75;
 /** Achatamento de um círculo deitado no chão. */
 export const FLATTEN = 0.2;
 const MAX_POOLS = 4;
+/** Divisões do piso com a luz calculada por vértice: o bastante para uma mancha de luz ficar lisa. */
+const GRID = { columns: 96, rows: 32 };
 /** Cores da luz própria do palco: vai do turquesa ao rosa e volta, sem passar pelo verde-oliva. */
 const HUES = { middle: 0.72, reach: 0.22, seconds: 90 };
 
@@ -61,6 +63,7 @@ const DISC = { width: 1.5, featured: 1.25, power: 0.5, accent: 0.12 };
 export class StageFloor {
   readonly root = new Group();
   private readonly geometry = new PlaneGeometry(1, 1);
+  private readonly ground: PlaneGeometry;
   private readonly surface: Mesh<PlaneGeometry, ShaderMaterial>;
   private readonly shadows: InstancedMesh<PlaneGeometry, ShaderMaterial>;
   /** Um disco de luz por personagem, que anda com ele. */
@@ -72,15 +75,24 @@ export class StageFloor {
 
   constructor(
     private readonly scene: Scene,
-    /** Placa fraca: uma luz só e piso liso. */
+    /**
+     * Placa fraca: piso liso, com a luz calculada nos vértices de uma grade. O piso cobre quase
+     * metade da tela, e em placa de TV a conta feita em cada pixel dele pesa mais que o elenco.
+     */
     simple: boolean,
     /** Sombra dos pés. */
     private readonly contact = 1,
     /** Piso encerado, que reflete de leve quem dança. */
     glossy = false,
+    /** Manchas dos holofotes no piso liso; o desenho em 2D tem as luzes dele. */
+    pools = false,
   ) {
     this.root.renderOrder = -3;
-    this.surface = new Mesh(this.geometry, floorMaterial(simple, glossy));
+    this.ground = simple ? new PlaneGeometry(1, 1, GRID.columns, GRID.rows) : this.geometry;
+    this.surface = new Mesh(
+      this.ground,
+      simple ? plainFloorMaterial(pools) : floorMaterial(glossy),
+    );
     this.shadows = new InstancedMesh(this.geometry, shadowMaterial(), MAX_ACTORS);
     this.shadows.renderOrder = 1;
     this.shadows.visible = contact > 0;
@@ -97,13 +109,14 @@ export class StageFloor {
   /** Imagem de quem dança, de cabeça para baixo, para o piso refletir. */
   reflect(image: Texture | null): void {
     const { uReflection, uReflectivity } = this.surface.material.uniforms;
+    if (!uReflection) return;
     uReflection.value = image;
     uReflectivity.value = image ? REFLECTIVITY : 0;
   }
 
   /** `pixels` é o tamanho real da imagem. */
   resize(width: number, height: number, pixels: Vector2): void {
-    this.surface.material.uniforms['uScreen'].value.copy(pixels);
+    this.surface.material.uniforms['uScreen']?.value.copy(pixels);
     const front = floorAt(width, height, 0),
       back = floorAt(width, height, HORIZON);
     const { surface } = this;
@@ -129,7 +142,7 @@ export class StageFloor {
     if (!this.root.visible) return;
     const { uPresence, uGlow, uPools, uColors, uMarks } = this.surface.material.uniforms;
     uPresence.value = presence;
-    uMarks.value = light.marks;
+    if (uMarks) uMarks.value = light.marks;
     this.glow.setHSL(
       HUES.middle + HUES.reach * Math.sin((seconds / HUES.seconds) * Math.PI * 2),
       0.75,
@@ -177,6 +190,7 @@ export class StageFloor {
   dispose(): void {
     this.scene.remove(this.root);
     this.geometry.dispose();
+    this.ground.dispose();
     this.surface.material.dispose();
     this.shadows.material.dispose();
     this.shadows.dispose();
@@ -185,22 +199,81 @@ export class StageFloor {
   }
 }
 
-const floorMaterial = (simple: boolean, glossy: boolean) =>
+/** Da tela para o chão: quanto mais no fundo, menor tudo fica. */
+const ground = (at: string) => `
+        float depth = (${at}.y - uFront.x) / (uFront.y - uFront.x);
+        float scale = 1.0 - ${(1 - FAR_SIZE).toFixed(3)} * depth;
+        float across = ${at}.x / scale;
+        float along = (depth - 0.45) * (uFront.y - uFront.x) / ${FLATTEN.toFixed(3)};
+        float unit = min(uSize.x, uSize.y);
+
+        // Luz do próprio palco: uma elipse larga no meio.
+        vec2 away = vec2(across / (uSize.x * 0.52), along / (unit * 0.8));
+        float wide = exp(-dot(away, away) * 1.7);
+        vec3 light = uGlow * wide;`;
+
+const POOLS = `for (int i = 0; i < ${MAX_POOLS}; i++) {
+          // Mancha apagada tem raio zero: o vértice do meio do piso dividiria zero por zero.
+          vec2 gap = vec2(across - uPools[i].x, along) / max(uPools[i].z, 1.0);
+          float d = length(gap);
+          light += uColors[i] * (smoothstep(1.15, 0.55, d) * 0.42 + exp(-d * d * 1.2) * 0.35);
+        }`;
+
+const FADE = `float fade = smoothstep(${HORIZON.toFixed(2)}, 0.95, depth);`;
+
+const lightUniforms = () => ({
+  uPresence: { value: 0 },
+  uSize: { value: new Vector2(1, 1) },
+  /** Altura na tela da beira e do fundo do palco. */
+  uFront: { value: new Vector2() },
+  uGlow: { value: new Color() },
+  uPools: { value: Array.from({ length: MAX_POOLS }, () => new Vector4()) },
+  uColors: { value: Array.from({ length: MAX_POOLS }, () => new Color(0)) },
+});
+
+/** O piso liso: toda a luz sai pronta do vértice, e o pixel só recebe a cor. */
+const plainFloorMaterial = (pools: boolean) =>
+  new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: lightUniforms(),
+    vertexShader: `
+      uniform float uPresence;
+      uniform vec2 uSize, uFront;
+      uniform vec3 uGlow, uColors[${MAX_POOLS}];
+      uniform vec4 uPools[${MAX_POOLS}];
+      varying vec4 vLight;
+      void main() {
+        vec4 at = modelMatrix * vec4(position, 1.0);
+        ${ground('at')}
+        ${pools ? POOLS : ''}
+        ${FADE}
+        light *= fade;
+        #ifdef SCREEN_OUTPUT
+        // As cores da tela, com a mesma curva que o pixel usaria.
+        light = mix(pow(max(light, 0.0), vec3(0.41666)) * 1.055 - 0.055, light * 12.92,
+          vec3(lessThanEqual(light, vec3(0.0031308))));
+        #endif
+        vLight = vec4(light, uPresence * mix(0.0, 0.94, fade));
+        gl_Position = projectionMatrix * viewMatrix * at;
+      }`,
+    fragmentShader: `
+      varying vec4 vLight;
+      void main() {
+        gl_FragColor = vLight;
+      }`,
+  });
+
+const floorMaterial = (glossy: boolean) =>
   new ShaderMaterial({
     transparent: true,
     depthWrite: false,
     uniforms: {
-      uPresence: { value: 0 },
-      uSize: { value: new Vector2(1, 1) },
-      /** Altura na tela da beira e do fundo do palco. */
-      uFront: { value: new Vector2() },
-      uGlow: { value: new Color() },
+      ...lightUniforms(),
       uMarks: { value: 0 },
       uReflection: { value: null as Texture | null },
       uReflectivity: { value: 0 },
       uScreen: { value: new Vector2(1, 1) },
-      uPools: { value: Array.from({ length: MAX_POOLS }, () => new Vector4()) },
-      uColors: { value: Array.from({ length: MAX_POOLS }, () => new Color(0)) },
     },
     vertexShader: `
       varying vec2 vAt;
@@ -217,25 +290,8 @@ const floorMaterial = (simple: boolean, glossy: boolean) =>
       varying vec2 vAt;
       ${glossy ? 'uniform sampler2D uReflection; uniform float uReflectivity; uniform vec2 uScreen;' : ''}
       void main() {
-        // Da tela para o chão: quanto mais no fundo, menor tudo fica.
-        float depth = (vAt.y - uFront.x) / (uFront.y - uFront.x);
-        float scale = 1.0 - ${(1 - FAR_SIZE).toFixed(3)} * depth;
-        float across = vAt.x / scale;
-        float along = (depth - 0.45) * (uFront.y - uFront.x) / ${FLATTEN.toFixed(3)};
-        float unit = min(uSize.x, uSize.y);
-
-        // Luz do próprio palco: uma elipse larga no meio.
-        vec2 away = vec2(across / (uSize.x * 0.52), along / (unit * 0.8));
-        float wide = exp(-dot(away, away) * 1.7);
-        vec3 light = uGlow * wide;
-        ${
-          simple
-            ? ''
-            : `for (int i = 0; i < ${MAX_POOLS}; i++) {
-          vec2 gap = vec2(across - uPools[i].x, along) / uPools[i].z;
-          float d = length(gap);
-          light += uColors[i] * (smoothstep(1.15, 0.55, d) * 0.42 + exp(-d * d * 1.2) * 0.35);
-        }
+        ${ground('vAt')}
+        ${POOLS}
         // Placas do piso, em xadrez bem discreto, com a emenda polida.
         vec2 tile = vec2(across / (unit * 0.17), log(max(0.08, scale)) * -11.0);
         vec2 width = fwidth(tile) + 0.001;
@@ -257,7 +313,6 @@ const floorMaterial = (simple: boolean, glossy: boolean) =>
           vec3 tone = 0.55 + 0.45 * cos(6.2832 * (turn * 3.0 + vec3(0.0, 0.33, 0.67)));
           // Lá no fundo elas ficam menores que um pixel: somem, em vez de cintilar.
           light += tone * dash * lit * 0.42 * smoothstep(0.6, 0.2, max(blur.x, blur.y));
-        }`
         }
         ${
           glossy
@@ -272,7 +327,7 @@ const floorMaterial = (simple: boolean, glossy: boolean) =>
         }`
             : ''
         }
-        float fade = smoothstep(${HORIZON.toFixed(2)}, 0.95, depth);
+        ${FADE}
         gl_FragColor = vec4(light * fade, uPresence * mix(0.0, 0.94, fade));
         #include <colorspace_fragment>
       }`,

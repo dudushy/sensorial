@@ -27,6 +27,8 @@ const JAGGED: Effects = { ...LIGHT, smoothing: 'off' };
  * triângulos, do holofote e das bordas lisas.
  */
 const PLAINEST: Effects = { smoothing: 'off', lights: 'off', detail: 'low' };
+/** O mesmo sem o piso do palco: a diferença é o que o piso e quem dança nele custam. */
+const FLOORLESS: Effects = { ...PLAINEST, floor: 'off' };
 
 /**
  * O modo bebê é o padrão do site e o show é o mais pesado: o 2D e o 3D mais simples são medidos
@@ -46,6 +48,7 @@ export const DIAGNOSIS_STEPS: readonly DiagnosisStep[] = [
   { level: 'minimal', mode: 'show', tag: 'leve', effects: LIGHT },
   { level: 'minimal', mode: 'show' },
   { level: 'light', mode: 'show', tag: 'leve', effects: PLAINEST },
+  { level: 'light', mode: 'show', tag: 'leve-sem-chao', effects: FLOORLESS },
   { level: 'light', mode: 'show' },
   { level: 'low', mode: 'show' },
   { level: 'medium', mode: 'baby' },
