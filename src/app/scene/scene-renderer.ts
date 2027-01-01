@@ -680,12 +680,14 @@ export class SceneRenderer implements TrialStage {
       if (now === undefined) return undefined;
       times.push(now - last);
       last = now;
-      if (times.length < REHEARSAL.idle) continue;
+      // O prazo vale mesmo sem todos os quadros: a 200 ms cada, esperar os catorze passaria dele.
+      const late = performance.now() - start > REHEARSAL.settle;
+      if (times.length < REHEARSAL.idle && !late) continue;
       // A batida é o intervalo curto que se repete: atraso só alonga, nunca encurta. Por isso
       // vale um dos menores entre os últimos, e não a média.
       const recent = times.slice(REHEARSAL.ignored - REHEARSAL.idle).sort((a, b) => a - b);
       beat = recent[recent.length >> 2];
-      if (beat <= REHEARSAL.slowest || performance.now() - start > REHEARSAL.settle) break;
+      if (beat <= REHEARSAL.slowest || late) break;
     }
     if (last === undefined) return undefined;
     this.testable = beat <= REHEARSAL.covered;
@@ -737,7 +739,9 @@ export class SceneRenderer implements TrialStage {
         this.owed = this.renderer.drain();
         const share = this.owed / (times.length + 1);
         for (let index = 0; index < times.length; index++) times[index] += share;
-        return typicalOf(times, lost ? REHEARSAL.ignored : REHEARSAL.warmup);
+        // O custo do teste perdido é o dos quadros que o encerraram: os rápidos do começo
+        // baixariam a média e poderiam segurar o aparelho em um nível lento.
+        return typicalOf(times, lost ? times.length - REHEARSAL.hopelessTail : REHEARSAL.warmup);
       }
       this.draw();
       const now = await nextFrame(
