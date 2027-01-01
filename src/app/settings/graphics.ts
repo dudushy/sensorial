@@ -29,6 +29,9 @@ export const OPTIONS = {
   lens: ['off', 'on'],
   grain: ['off', 'on'],
   floor: ['off', 'on'],
+  // Do mais leve ao mais pesado, como os outros: em blocos é o que menos custa, e os blocos
+  // sem alisar as bordas (`rough`) custam menos ainda.
+  pixels: ['rough', 'on', 'off'],
 } as const;
 export type Option = keyof typeof OPTIONS;
 export type Options = { [Key in Option]: (typeof OPTIONS)[Key][number] };
@@ -53,10 +56,23 @@ const SOLID_ONLY: readonly Option[] = [
  */
 const HEAVY_ONLY: readonly Option[] = ['shadows', 'reflections', 'textures', 'clearcoat'];
 
+/** O que só o 3D leve tem: a imagem em blocos, como em jogo antigo. */
+const LIGHT_ONLY: readonly Option[] = ['pixels'];
+
 /** Se o ajuste faz diferença no nível: o desenho em 2D e o 3D leve têm os deles. */
 export const applies = (option: Option, quality: Quality): boolean =>
   !(quality === 'minimal' ? SOLID_ONLY : FLAT_ONLY).includes(option) &&
-  !(quality === 'light' && HEAVY_ONLY.includes(option));
+  !(quality === 'light' ? HEAVY_ONLY : LIGHT_ONLY).includes(option);
+
+/** Linhas de blocos no lado menor da tela, no pixelado: perto dos videogames de 16 bits. */
+const PIXEL_ROWS = 256;
+
+/**
+ * De quantos pontos da tela é o lado de cada bloco do pixelado. Sempre um número inteiro, para
+ * todos os blocos saírem do mesmo tamanho. `shortSide` é o lado menor da imagem, em pontos.
+ */
+export const pixelBlocks = (shortSide: number): number =>
+  Math.max(2, Math.round(shortSide / PIXEL_ROWS));
 
 const PLAIN: Options = {
   lights: 'low',
@@ -76,6 +92,7 @@ const PLAIN: Options = {
   lens: 'off',
   grain: 'off',
   floor: 'on',
+  pixels: 'off',
 };
 
 /** O pacote de cada nível. */
@@ -153,6 +170,11 @@ export interface Graphics {
    * verniz, sem texturas realistas e sem sombra de holofote.
    */
   simple: boolean;
+  /**
+   * Pixelado: o 3D leve desenhado com poucos pontos e ampliado em blocos nítidos. O custo cai com
+   * a quantidade de pontos, e é o que sobra para o aparelho que não aguenta mais nada.
+   */
+  pixelated: boolean;
   /** Fração do detalhe das malhas. */
   detail: number;
   /** Desenho animado em 2D: cores chapadas e contorno preto (`cartoon.ts`). */
@@ -195,11 +217,14 @@ export function graphicsOf(quality: Quality, effects: Effects = {}): Graphics {
   const options = optionsOf(quality, effects);
   const economy = quality === 'minimal';
   const simple = quality === 'light';
+  const pixelated = simple && options.pixels !== 'off';
   const on = (option: 'textures' | 'fog' | 'rays' | 'flares' | 'lens' | 'grain' | 'clearcoat') =>
     !economy &&
     options[option] === 'on' &&
-    !(simple && (option === 'textures' || option === 'clearcoat'));
-  const bloom = BLOOM[options.bloom],
+    !(simple && (option === 'textures' || option === 'clearcoat')) &&
+    // Os blocos são a própria tela em tamanho menor: nada de cena em HDR por cima deles.
+    !(pixelated && (option === 'rays' || option === 'lens' || option === 'grain'));
+  const bloom = pixelated ? 0 : BLOOM[options.bloom],
     reflections = simple ? 0 : REFLECTIONS[options.reflections];
   const [rays, lens, grain] = [on('rays'), on('lens'), on('grain')];
   const hdr = !economy && !!(bloom || reflections || rays || lens || grain);
@@ -208,7 +233,9 @@ export function graphicsOf(quality: Quality, effects: Effects = {}): Graphics {
     hdr,
     bloom,
     samples: hdr ? samples : 0,
-    smooth: samples > 0,
+    // Em blocos, quem diz se as bordas são lisas é o próprio ajuste dos blocos: lisas, os blocos
+    // da borda não ficam trocando de cor enquanto o personagem dança.
+    smooth: pixelated ? options.pixels === 'on' : samples > 0,
     spotlights: LIGHTS[options.lights],
     shadowSize: economy || simple ? 0 : SHADOWS[options.shadows],
     // No 3D, quem encosta no chão o escurece mesmo sem sombra de holofote.
@@ -222,6 +249,7 @@ export function graphicsOf(quality: Quality, effects: Effects = {}): Graphics {
     reflections,
     clearcoat: on('clearcoat') || on('textures'),
     simple,
+    pixelated,
     detail: DETAIL[options.detail],
     economy,
     outline: OUTLINE[options.outline],
@@ -268,7 +296,8 @@ export function renderingOf(
   const whole = definition === 'high' || (quality === 'ultra' && !graphics.hdr);
   return {
     ...graphics,
-    scale: low ? LOW_DEFINITION : whole ? 1 : scale,
+    // Em blocos, o tamanho da imagem é o dos blocos (`pixelBlocks`), e não uma fração.
+    scale: graphics.pixelated ? 1 : low ? LOW_DEFINITION : whole ? 1 : scale,
     antialias: !graphics.hdr && graphics.smooth,
   };
 }

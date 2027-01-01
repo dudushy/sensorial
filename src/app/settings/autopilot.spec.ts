@@ -1,5 +1,16 @@
 import { Autopilot, LADDER, Rung } from './autopilot';
-import { OPTIONS, OPTION_KEYS, QUALITIES, applies, graphicsOf, optionsOf } from './graphics';
+import {
+  OPTIONS,
+  OPTION_KEYS,
+  QUALITIES,
+  applies,
+  graphicsOf,
+  optionsOf,
+  pixelBlocks,
+  renderingOf,
+} from './graphics';
+
+const PIXELATED_RUNG = LADDER.find(({ effects }) => effects?.pixels === 'on')!;
 
 const always = () => true;
 
@@ -104,12 +115,57 @@ describe('piloto automático', () => {
     expect(pilot.rung.quality).toBe('minimal');
   });
 
-  it('o desenho em 2D não perde nitidez enquanto passar de 28 quadros por segundo', () => {
+  it('o desenho em 2D nunca perde nitidez', () => {
     const pilot = Autopilot.startingAt('minimal');
     while (pilot.lower(33, always));
     expect(pilot.rung).toMatchObject({ quality: 'minimal', density: 0.3, scale: 1 });
-    expect(pilot.lower(60, always)).toBe(true);
-    expect(pilot.rung.scale).toBeLessThan(1);
+    // Nem quando quase para: quem precisava de menos pontos já passou pelo pixelado.
+    expect(pilot.lower(60, always)).toBe(false);
+    expect(LADDER.every(({ quality, scale }) => quality !== 'minimal' || scale === 1)).toBe(true);
+  });
+
+  it('o último 3D é o pixelado, e o 2D só vem se nem ele passar de 28 quadros por segundo', () => {
+    const pilot = Autopilot.startingAt('light');
+    while (pilot.lower(30, always));
+    // Primeiro com as bordas lisas, depois sem: é o 3D mais barato que existe.
+    expect(pilot.rung).toMatchObject({ quality: 'light', effects: { pixels: 'rough' } });
+    const rough = LADDER.findIndex(({ effects }) => effects?.pixels === 'rough');
+    expect(LADDER[rough - 1]).toBe(PIXELATED_RUNG);
+    expect(LADDER[rough + 1].quality).toBe('minimal');
+    expect(renderingOf('light', 'auto', 0.5, pilot.rung.effects)).toMatchObject({
+      pixelated: true,
+      smooth: false,
+      antialias: false,
+      scale: 1,
+    });
+    // Em blocos, as bordas são sempre lisas, a cena não é em HDR e a fração da resolução não vale.
+    expect(renderingOf('light', 'auto', 0.5, PIXELATED_RUNG.effects)).toMatchObject({
+      pixelated: true,
+      smooth: true,
+      antialias: true,
+      hdr: false,
+      scale: 1,
+    });
+    expect(renderingOf('light', 'auto', 1, { pixels: 'on', bloom: 'high', grain: 'on' }).hdr).toBe(
+      false,
+    );
+    // Só o 3D leve tem blocos.
+    expect(applies('pixels', 'light')).toBe(true);
+    for (const quality of ['minimal', 'low', 'ultra'] as const) {
+      expect(applies('pixels', quality)).toBe(false);
+      expect(graphicsOf(quality, { pixels: 'on' }).pixelated).toBe(false);
+    }
+    expect(graphicsOf('light').pixelated).toBe(false);
+    expect(pilot.lower(40, always)).toBe(true);
+    expect(pilot.rung.quality).toBe('minimal');
+  });
+
+  it('cada bloco do pixelado é um quadrado inteiro de pontos, perto de 256 linhas na tela', () => {
+    expect(pixelBlocks(720)).toBe(3);
+    expect(pixelBlocks(1080)).toBe(4);
+    expect(pixelBlocks(2160)).toBe(8);
+    // Tela pequena ainda fica em blocos, e não na resolução cheia.
+    expect(pixelBlocks(360)).toBe(2);
   });
 
   it('do médio para baixo, cede nitidez antes de detalhe', () => {
@@ -126,7 +182,7 @@ describe('piloto automático', () => {
   });
 
   it('devolve a nitidez se perdê-la não deixou o show mais rápido', () => {
-    for (const quality of ['medium', 'minimal'] as const) {
+    for (const quality of ['medium', 'light'] as const) {
       const useless = Autopilot.startingAt(quality);
       while (useless.rung.scale === 1) useless.lower(50, always);
       const { scale: _, ...softer } = useless.rung;
@@ -142,9 +198,9 @@ describe('piloto automático', () => {
       expect(useless.rung).toMatchObject({ quality: 'minimal', density: 0.3 });
     }
 
-    const useful = Autopilot.startingAt('minimal');
+    const useful = Autopilot.startingAt('light');
     while (useful.rung.scale === 1) useful.lower(60, always);
-    expect(useful.lower(42, always)).toBe(true);
+    expect(useful.lower(30, always)).toBe(true);
     expect(useful.rung.scale).toBe(0.65);
     useful.settle();
     expect(useful.raise(always)).toBe(true);
@@ -203,14 +259,18 @@ describe('piloto automático', () => {
     expect(pilot.softestSolid).toBe(1);
   });
 
-  it('devolve a nitidez do 2D se a perda ajudou pouco e o show parou de descer', () => {
-    const pilot = Autopilot.startingAt('minimal');
-    while (pilot.rung.scale === 1) pilot.lower(40, always);
+  it('devolve a nitidez do 3D leve se a perda ajudou pouco, e segue para o pixelado', () => {
+    const pilot = Autopilot.startingAt('light');
+    while (pilot.rung.scale === 1) pilot.lower(34, always);
     expect(pilot.rung.scale).toBe(0.8);
-    // Passou de 28 quadros por segundo, mas ganhou menos de 15%: não valeu o borrão.
-    expect(pilot.lower(35, always)).toBe(true);
-    expect(pilot.rung.scale).toBe(1);
-    expect(pilot.lower(35, always)).toBe(false);
+    // Ganhou menos de 15% com menos pontos: não valeu o borrão.
+    while (pilot.rung.scale < 1) expect(pilot.lower(33, always)).toBe(true);
+    expect(pilot.rung.effects?.pixels).toBeUndefined();
+    expect(pilot.lower(33, always)).toBe(true);
+    expect(pilot.rung).toMatchObject({ scale: 1, effects: { pixels: 'on' } });
+    expect(pilot.lower(33, always)).toBe(true);
+    expect(pilot.rung).toMatchObject({ scale: 1, effects: { pixels: 'rough' } });
+    expect(pilot.lower(33, always)).toBe(false);
   });
 
   it('o que coube com menos pixels é testado de novo se a nitidez for devolvida', () => {
@@ -240,7 +300,11 @@ describe('piloto automático', () => {
   it('os personagens em 3D ficam até o fim: o 2D só vem depois do 3D mais simples', () => {
     const flat = LADDER.findIndex(({ quality }) => quality === 'minimal');
     const simplest = LADDER[flat - 1];
-    expect(simplest).toMatchObject({ quality: 'light', scale: 0.5 });
+    expect(simplest).toMatchObject({
+      quality: 'light',
+      scale: 0.5,
+      effects: { pixels: 'rough' },
+    });
     expect(optionsOf('light', simplest.effects)).toMatchObject({ lights: 'off', detail: 'low' });
     // Antes dele, o 3D leve inteiro: resolução cheia, bordas lisas e holofote.
     const first = LADDER.findIndex(({ quality }) => quality === 'light');
