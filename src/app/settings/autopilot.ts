@@ -161,6 +161,8 @@ export class Autopilot {
    * devolvida: é para onde voltar quando um teste não mede nada.
    */
   private safe?: number;
+  /** O teste da abertura acabou: daqui em diante nada sobe. */
+  private settled = false;
 
   constructor(
     private position: number,
@@ -226,11 +228,16 @@ export class Autopilot {
     if (pending && (!softer || blocked)) {
       this.pending = undefined;
       if (milliseconds > pending.milliseconds * WORTHWHILE) {
-        // O gargalo não são os pixels: devolve a nitidez e não mexe mais nela. O que já tinha
-        // cabido com menos pixels precisa ser testado de novo.
-        this.sharpest = pending.scale;
-        this.proven = undefined;
-        return true;
+        if (this.settled) {
+          // Durante o show nada volta a subir, nem a nitidez: ela só para de ser cedida.
+          this.sharpest = before.scale;
+        } else {
+          // O gargalo não são os pixels: devolve a nitidez e não mexe mais nela. O que já tinha
+          // cabido com menos pixels precisa ser testado de novo.
+          this.sharpest = pending.scale;
+          this.proven = undefined;
+          return true;
+        }
       }
     }
     if (!after) return false;
@@ -299,5 +306,6 @@ export class Autopilot {
     this.proven = undefined;
     this.safe = undefined;
     this.pending = undefined;
+    this.settled = true;
   }
 }

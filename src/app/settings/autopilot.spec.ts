@@ -355,6 +355,24 @@ describe('piloto automático', () => {
     }
   });
 
+  it('durante o show, nitidez que não ajudou não é devolvida: só para de ser cedida', () => {
+    for (const quality of ['medium', 'low', 'light'] as const) {
+      const pilot = Autopilot.startingAt(quality);
+      pilot.approve();
+      pilot.settle();
+      // Lento sem parar, e menos pixels não mudam nada.
+      let last = pilot.rung;
+      while (pilot.lower(30, always)) {
+        const now = pilot.rung;
+        if (now.quality === last.quality) expect(now.scale).toBeLessThanOrEqual(last.scale);
+        expect(LADDER.findIndex((rung) => rung.quality === now.quality)).toBeGreaterThanOrEqual(
+          LADDER.findIndex((rung) => rung.quality === last.quality),
+        );
+        last = now;
+      }
+    }
+  });
+
   it('o médio fica sem o brilho, e com ele sem a cena em HDR, antes de perder as sombras', () => {
     const medium = LADDER.filter(({ quality }) => quality === 'medium');
     const [glowless, last] = medium.slice(-2);
