@@ -1,6 +1,7 @@
 import type { ProbeReport } from '../scene/probe';
 import type { TrialRequest } from '../scene/trial';
 import { Effects, Preset, Quality } from '../settings/graphics';
+import { COMPACT_MARK, compact, expand } from './compact';
 
 /**
  * Benchmark do aparelho: `?benchmark` roda o roteiro de medição uma vez com os ajustes
@@ -91,9 +92,15 @@ const encode = (lines: readonly string[]): string =>
     )
     .join('~');
 
-const decode = (hash: string): string[] =>
-  hash
-    .replace(/^#/, '')
+/** Lê o texto do endereço, no formato comum ou no curto do QR Code. */
+const decode = (hash: string): string[] => {
+  const text = hash.replace(/^#/, '');
+  if (text.startsWith(COMPACT_MARK)) return expand(text.slice(COMPACT_MARK.length)) ?? [];
+  return decodeLines(text);
+};
+
+const decodeLines = (text: string): string[] =>
+  text
     .split('~')
     .map((line) => {
       const plain = line.split(';').join(SEPARATOR).replace(/_/g, ' ');
@@ -249,6 +256,15 @@ export function nextOf(
 /** Endereço de uma etapa, do fim ou da leitura, com o texto junto. */
 export const addressOf = (stage: string, lines: readonly string[], origin = ''): string =>
   `${origin}/?benchmark=${stage}#${encode(lines)}`;
+
+/**
+ * Endereço que o QR Code leva, em duas partes: o começo, em bytes, e o texto no formato curto,
+ * que o QR Code guarda em modo alfanumérico.
+ */
+export const codeAddressOf = (lines: readonly string[], origin: string): [string, string] => [
+  `${origin}/?benchmark=ver#`,
+  COMPACT_MARK + compact(lines),
+];
 
 /** O que o navegador conta do aparelho, já lido. */
 export interface DeviceFacts {

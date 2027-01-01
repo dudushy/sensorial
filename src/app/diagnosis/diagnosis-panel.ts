@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
 import { ButtonComponent } from '@shyland-dev/ui';
 import { readDevice } from '../settings/graphics';
-import { DeviceFacts, PROGRESS_KEY, addressOf, deviceLines } from './diagnosis';
+import { DeviceFacts, PROGRESS_KEY, codeAddressOf, deviceLines } from './diagnosis';
 import { qrCode, qrPath } from './qr';
 
 /** Funções opcionais da placa de vídeo que o show usa, e o nome curto de cada uma. */
@@ -85,7 +85,7 @@ export class DiagnosisPanel {
   protected readonly code = computed(() => {
     if (this.viewing() || !this.ready()) return undefined;
     try {
-      const modules = qrCode(addressOf('ver', this.all(), location.origin));
+      const modules = qrCode(...codeAddressOf(this.all(), location.origin));
       return { size: modules.length, path: qrPath(modules) };
     } catch {
       // Texto grande demais: fica só o botão de copiar.
