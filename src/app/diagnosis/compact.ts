@@ -151,9 +151,9 @@ export function expand(text: string): string[] | undefined {
     else return undefined;
   }
   try {
-    return decodeURIComponent(escaped)
-      .split('\n')
-      .filter((line) => line);
+    // Uma falha pode trazer linha em branco no meio: ela fica, para o texto sair igual.
+    const plain = decodeURIComponent(escaped);
+    return plain ? plain.split('\n') : [];
   } catch {
     return undefined;
   }

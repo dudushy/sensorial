@@ -31,6 +31,10 @@ describe('formato curto do benchmark', () => {
     expect(expand(compact(TV))).toEqual(TV);
     const odd = ['Ação | 100% _~;#"<>` $* 😀', 'ABC xyz 0.5/7+1-2:3'];
     expect(expand(compact(odd))).toEqual(odd);
+    // Linha em branco no meio de uma falha não some.
+    const failure = ['low show | falhou: Shader: error\n\nsecond error', 'fim'];
+    expect(expand(compact(failure))!.join('\n')).toBe(failure.join('\n'));
+    expect(expand('')).toEqual([]);
   });
 
   it('só usa letras que o QR Code guarda em modo alfanumérico e o endereço aceita', () => {
