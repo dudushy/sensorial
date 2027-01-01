@@ -127,6 +127,24 @@ export function parseChoices(text: string | null): Choices {
 export const sameDrawing = (chosen: Quality | undefined, quality: Quality): boolean =>
   !chosen || (chosen === 'minimal') === (quality === 'minimal');
 
+/**
+ * A nitidez de um degrau para o nível que a pessoa escolheu. A de um degrau do outro tipo de
+ * desenho foi pensada para ele: o 2D escolhido à mão fica inteiro enquanto o automático está
+ * nos degraus em 3D, e o 3D escolhido à mão continua na menor nitidez dele depois que o
+ * automático passa para os degraus em 2D, em vez de voltar a subir. O mesmo vale para os degraus
+ * do 3D leve, que recomeçam na resolução cheia porque pintam cada pixel por muito menos: em
+ * outro nível 3D, essa volta só pesaria mais.
+ */
+export const scaleFor = (
+  softestSolid: number,
+  { quality, scale }: Rung,
+  chosen?: Quality,
+): number => {
+  if (!chosen || chosen === quality) return scale;
+  if (chosen === 'minimal') return quality === 'minimal' ? scale : 1;
+  return quality === 'minimal' || quality === 'light' ? Math.min(scale, softestSolid) : scale;
+};
+
 const MEASURING =
   typeof location !== 'undefined' && /[?&](benchmark|diagnostico|medir)\b/.test(location.search);
 
@@ -363,17 +381,6 @@ export class Settings {
     );
   }
 
-  /**
-   * A nitidez de um degrau para o nível que a pessoa escolheu. A de um degrau do outro tipo de
-   * desenho foi pensada para ele: o 2D escolhido à mão fica inteiro enquanto o automático está
-   * nos degraus em 3D, e o 3D escolhido à mão continua na menor nitidez dele depois que o
-   * automático passa para os degraus em 2D, em vez de voltar a subir.
-   */
-  private scaleOf({ quality, scale }: Rung, chosen?: Quality): number {
-    if (sameDrawing(chosen, quality)) return scale;
-    return chosen === 'minimal' ? 1 : Math.min(scale, this.autopilot.softestSolid);
-  }
-
   private readonly matters = (rung: Rung): boolean => {
     const visible = ({ quality, definition, scale, density, objects, effects }: Preset) =>
       JSON.stringify([density, objects, renderingOf(quality, definition, scale, effects)]);
@@ -390,7 +397,7 @@ export class Settings {
       speed: Math.min(speed, baby ? BABY.speed : 1),
       definition: 'auto',
       ...rung,
-      scale: this.scaleOf(rung, choices.quality),
+      scale: scaleFor(this.autopilot.softestSolid, rung, choices.quality),
       objects: rung.density,
       ...(baby && { density: BABY.density, objects: BABY.objects }),
       ...choices,

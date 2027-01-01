@@ -178,6 +178,10 @@ describe('piloto automático', () => {
     // O Baixo inteiro ficou com os 65%; o 3D leve recomeça na resolução cheia.
     expect(LADDER[LADDER.indexOf(pilot.rung) - 1]).toMatchObject({ quality: 'low' });
     expect(pilot.rung).toMatchObject({ quality: 'light', scale: 1 });
+    // E o 3D leve também não passa do piso de nitidez que já ajudou.
+    // A 30 ms por quadro ainda dá para assistir: ele para no 3D leve, sem virar desenho.
+    while (pilot.lower(30, always)) expect(pilot.rung.scale).toBeGreaterThanOrEqual(0.65);
+    expect(pilot.rung.quality).toBe('light');
   });
 
   it('julga a nitidez também quando outra coisa muda junto, como ao pular um degrau', () => {
