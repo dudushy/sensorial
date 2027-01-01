@@ -123,3 +123,21 @@ export function openingBudget(rhythm: number | undefined): number {
   const beats = Math.max(1, Math.floor(USUAL_RHYTHM / rhythm + 0.1));
   return rhythm * (beats + OPENING_LATE);
 }
+
+/**
+ * Diz se um teste da abertura coube. `settled` são os tempos entre quadros que contam, já sem os
+ * primeiros e sem o pior. A média sozinha engana em tela de várias batidas: em 120 Hz, quadros
+ * adiantados, de uma batida, compensam os que levam três, e um teste com metade dos quadros
+ * atrasados passaria. Por isso os atrasados também são contados, um a um.
+ */
+export function openingFits(settled: readonly number[], rhythm: number | undefined): boolean {
+  if (!settled.length) return false;
+  const mean = settled.reduce((sum, time) => sum + time, 0) / settled.length;
+  if (mean > openingBudget(rhythm)) return false;
+  if (rhythm === undefined) return true;
+  const beats = Math.max(1, Math.floor(USUAL_RHYTHM / rhythm + 0.1));
+  // Meia batida de folga: a hora do quadro oscila um pouco em torno da batida.
+  const deadline = rhythm * (beats + 0.5);
+  const late = settled.filter((time) => time > deadline).length;
+  return late <= Math.floor(settled.length * OPENING_LATE + 1e-9);
+}

@@ -40,7 +40,7 @@ import { setDetail } from './geometry';
 import { setOcclusion } from './occlusion';
 import { Look } from './looks';
 import { FrameProbe } from './probe';
-import { Pace, openingBudget } from './pace';
+import { Pace, openingBudget, openingFits } from './pace';
 import { Casting, TrialStage, castShow } from './trial';
 import { Mirror, Pipeline } from './pipeline';
 import { clearSurfaces, loadSurfaces, surfaceUniforms } from './surfaces';
@@ -88,10 +88,16 @@ const nextFrame = () =>
     });
   });
 
-/** Tempo típico entre quadros, sem os primeiros nem o pior, que costuma ser um soluço à parte. */
-const typicalOf = (times: number[], ignored: number): number => {
+/** Os tempos entre quadros que contam: sem os primeiros nem o pior, que costuma ser um soluço à parte. */
+const settledOf = (times: number[], ignored: number): number[] => {
   const settled = times.slice(ignored).sort((a, b) => a - b);
   if (settled.length > REHEARSAL.least) settled.pop();
+  return settled;
+};
+
+/** Tempo típico entre quadros. */
+const typicalOf = (times: number[], ignored: number): number => {
+  const settled = settledOf(times, ignored);
   return settled.reduce((sum, time) => sum + time, 0) / settled.length;
 };
 
@@ -488,14 +494,18 @@ export class SceneRenderer implements TrialStage {
       report(0.35 + 0.35 * done, `Montando os personagens: ${name}`),
     );
 
+    let fits = false;
     const test = async (step: number) => {
       const { quality, scale } = this.tuner.current();
       report(
         0.7 + 0.2 * (1 - 0.7 ** step),
         `Testando o aparelho: gráficos ${QUALITY_NAMES[quality]}`,
       );
-      const cost = await this.rehearse();
+      const times: number[] = [];
+      const cost = await this.rehearse(REHEARSAL.frames, times);
       this.opening.tests.push({ quality, scale, cost });
+      // Cabe quem fica no limite na média e também quase não perde a batida da tela.
+      fits = cost !== undefined && openingFits(settledOf(times, REHEARSAL.warmup), rhythm);
       return cost;
     };
     // Quem manda é o ritmo da tela: na bateria, o navegador pode limitar a 30 quadros.
@@ -509,13 +519,13 @@ export class SceneRenderer implements TrialStage {
     let step = 1;
     let cost = rhythm === undefined ? undefined : await test(step);
     // Coube: tenta o nível de cima inteiro, até não caber ou acabar o prazo.
-    while (cost !== undefined && cost <= budget) {
+    while (cost !== undefined && fits) {
       this.tuner.approve();
       if (performance.now() - testing > REHEARSAL.climbFor || !this.tuner.leap()) break;
       cost = await test(++step);
     }
     // Não coube: cede um efeito por vez, até caber ou voltar ao que já tinha cabido.
-    while (cost !== undefined && cost > budget && this.tuner.lower(cost)) {
+    while (cost !== undefined && !fits && this.tuner.lower(cost)) {
       if (this.tuner.approved) break;
       cost = await test(++step);
     }
