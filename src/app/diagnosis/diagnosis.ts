@@ -136,7 +136,8 @@ export interface OpeningTrace {
   rhythm?: number;
   /** Tempo por quadro que um nível precisa caber. */
   budget: number;
-  tests: { quality: Quality; scale: number; cost?: number }[];
+  /** `owed`: quanto a placa ainda devia no fim do teste, já repartido no custo. */
+  tests: { quality: Quality; scale: number; cost?: number; owed?: number }[];
   /** Ensaio longo com os ajustes escolhidos: primeiro e último terço. */
   sustained?: [number, number];
 }
@@ -176,7 +177,10 @@ export function lineOf(
     // O que o teste da abertura viu: o ritmo da tela, o limite e o custo de cada tentativa.
     if (opening) {
       const tests = opening.tests
-        .map(({ quality, scale, cost }) => `${quality}@${scale}:${cost ? tenth(cost) : '?'}`)
+        .map(
+          ({ quality, scale, cost, owed }) =>
+            `${quality}@${scale}:${cost ? tenth(cost) : '?'}${owed && owed >= 1 ? `+${Math.round(owed)}` : ''}`,
+        )
         .join(',');
       parts.push(
         `abertura ritmo ${opening.rhythm === undefined ? '?' : tenth(opening.rhythm)}`,

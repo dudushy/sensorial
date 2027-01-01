@@ -128,6 +128,12 @@ describe('diagnóstico do aparelho', () => {
     expect(lineOf('auto', REPORT, PRESET, 'show', opening)).toContain(
       '| abertura ritmo 11.1 | limite 19.2 | testes medium@1:31,low@0.65:?',
     );
+    // O que a placa ainda devia no fim de um teste aparece depois do custo.
+    const owing = {
+      ...opening,
+      tests: [{ quality: 'medium' as const, scale: 0.8, cost: 25.4, owed: 561.2 }],
+    };
+    expect(lineOf('auto', REPORT, PRESET, 'show', owing)).toContain('| testes medium@0.8:25.4+561');
     expect(
       lineOf('auto', REPORT, PRESET, 'show', { ...opening, sustained: [13.31, 30.96] }),
     ).toContain('| testes medium@1:31,low@0.65:? | longo 13.3>31');

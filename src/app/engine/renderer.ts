@@ -1532,6 +1532,22 @@ export class Renderer implements Drawing {
     return state;
   }
 
+  /**
+   * Espera a placa terminar tudo o que já foi pedido e devolve quanto esperou, em milissegundos.
+   * Os pedidos de desenho só entram em uma fila: em celular, a página segue no ritmo da tela
+   * enquanto a placa fica para trás, e só isto mostra o atraso dela. Ler um pixel obriga a
+   * placa a terminar. Não é para o show: trava a página enquanto espera.
+   */
+  drain(): number {
+    const { gl } = this;
+    const start = performance.now();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.drained);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.current);
+    return performance.now() - start;
+  }
+  private readonly drained = new Uint8Array(4);
+
   private bindTarget(): void {
     const { gl, target } = this;
     if (!target) {

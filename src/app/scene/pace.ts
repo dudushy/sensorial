@@ -31,6 +31,8 @@ export class Pace {
   private readonly times: number[] = [];
   /** Tempo entre quadros que a tela permite. */
   private rhythm = USUAL_RHYTHM;
+  /** Batida da tela medida na abertura, em milissegundos; ausente se não deu para medir. */
+  screen?: number;
   private probe?: number[];
   private validUntil = 0;
   private smoothSince?: number;
@@ -88,7 +90,19 @@ export class Pace {
   }
 
   private isSlow(): boolean {
-    return this.typical > Math.max(SLOW_MILLISECONDS, this.rhythm * 1.25);
+    return this.typical > Math.max(this.slowFrom(), this.rhythm * 1.25);
+  }
+
+  /**
+   * Tempo do quadro a partir do qual o show está lento. Em tela mais rápida que 60 Hz, perder a
+   * batida que ainda dá 60 quadros por segundo já conta: em 90 Hz, um show a 22 ms (45 por
+   * segundo, um quadro sim e outro não atrasado) passava por bom.
+   */
+  private slowFrom(): number {
+    const { screen } = this;
+    if (screen === undefined || screen >= USUAL_RHYTHM) return SLOW_MILLISECONDS;
+    const beats = Math.max(1, Math.floor(USUAL_RHYTHM / screen + 0.1));
+    return Math.min(SLOW_MILLISECONDS, screen * (beats + 0.5));
   }
 
   /** Se for lentidão mesmo, a próxima janela confirma: o atraso pode ter acabado agora. */
