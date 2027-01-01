@@ -23,6 +23,7 @@ export const OPTIONS = {
   detail: ['low', 'medium', 'high', 'ultra'],
   textures: ['off', 'on'],
   clearcoat: ['off', 'on'],
+  shading: ['low', 'high'],
   outline: ['low', 'medium', 'high'],
   fluidity: ['low', 'medium', 'high'],
   smoothing: ['off', 'low', 'medium', 'high'],
@@ -43,6 +44,7 @@ const SOLID_ONLY: readonly Option[] = [
   'rays',
   'textures',
   'clearcoat',
+  'shading',
   'lens',
   'grain',
 ];
@@ -63,6 +65,7 @@ const PLAIN: Options = {
   detail: 'medium',
   textures: 'off',
   clearcoat: 'off',
+  shading: 'high',
   outline: 'medium',
   fluidity: 'medium',
   smoothing: 'medium',
@@ -139,6 +142,11 @@ export interface Graphics {
   reflections: number;
   /** Verniz na casca, com reflexos do estúdio. */
   clearcoat: boolean;
+  /**
+   * Luz calculada por vértice, e não por pixel: o 3D que cabe em placa de vídeo de TV. Sem
+   * verniz, sem texturas realistas e sem sombra de holofote.
+   */
+  simple: boolean;
   /** Fração do detalhe das malhas. */
   detail: number;
   /** Desenho animado em 2D: cores chapadas e contorno preto (`cartoon.ts`). */
@@ -180,8 +188,9 @@ const OUTLINE: Record<Options['outline'], number> = { low: 0.6, medium: 1, high:
 export function graphicsOf(quality: Quality, effects: Effects = {}): Graphics {
   const options = optionsOf(quality, effects);
   const economy = quality === 'minimal';
+  const simple = !economy && options.shading === 'low';
   const on = (option: 'textures' | 'fog' | 'rays' | 'flares' | 'lens' | 'grain' | 'clearcoat') =>
-    !economy && options[option] === 'on';
+    !economy && options[option] === 'on' && !(simple && (option === 'textures' || option === 'clearcoat'));
   const bloom = BLOOM[options.bloom],
     reflections = REFLECTIONS[options.reflections];
   const [rays, lens, grain] = [on('rays'), on('lens'), on('grain')];
@@ -193,7 +202,7 @@ export function graphicsOf(quality: Quality, effects: Effects = {}): Graphics {
     samples: hdr ? samples : 0,
     smooth: samples > 0,
     spotlights: LIGHTS[options.lights],
-    shadowSize: economy ? 0 : SHADOWS[options.shadows],
+    shadowSize: economy || simple ? 0 : SHADOWS[options.shadows],
     // No 3D, quem encosta no chão o escurece mesmo sem sombra de holofote.
     contact: economy
       ? CONTACT[options.shadows]
@@ -203,6 +212,7 @@ export function graphicsOf(quality: Quality, effects: Effects = {}): Graphics {
     occlusion: OCCLUSION[options.occlusion],
     reflections,
     clearcoat: on('clearcoat') || on('textures'),
+    simple,
     detail: DETAIL[options.detail],
     economy,
     outline: OUTLINE[options.outline],

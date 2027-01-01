@@ -108,7 +108,7 @@ export class ShaderMaterial extends Material {
 }
 
 /** Jeitos de iluminar das malhas comuns. */
-export type Shading = 'physical' | 'lambert' | 'basic' | 'depth';
+export type Shading = 'physical' | 'vertex' | 'lambert' | 'basic' | 'depth';
 
 export interface LitOptions extends MaterialOptions {
   color?: string | number | Color;
@@ -158,6 +158,16 @@ export class MeshPhysicalMaterial extends LitMaterial {
 
   constructor(options: LitOptions = {}) {
     super('physical', options);
+  }
+}
+
+/**
+ * A mesma superfície com a luz calculada por vértice: para placa de vídeo fraca, onde a conta
+ * por pixel é o que pesa. Sem verniz e sem sombra de holofote.
+ */
+export class MeshVertexLitMaterial extends LitMaterial {
+  constructor(options: LitOptions = {}) {
+    super('vertex', options);
   }
 }
 

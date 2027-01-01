@@ -42,6 +42,8 @@ ${defines({
   USE_COLOR: variant.vertexColors,
   USE_INSTANCING: variant.instanced,
   USE_INSTANCING_COLOR: variant.instanceColors,
+  SCREEN_OUTPUT: variant.screen,
+  TONE_MAPPING: variant.screen && variant.toneMapped,
 })}uniform mat4 modelMatrix, modelViewMatrix, projectionMatrix, viewMatrix;
 uniform mat3 normalMatrix;
 uniform vec3 cameraPosition;
@@ -134,6 +136,7 @@ const CHUNKS: Record<string, string> = {
   gl_FragColor.rgb = toneMapping(gl_FragColor.rgb);
   #endif`,
   colorspace_fragment: 'gl_FragColor = linearToOutputTexel(gl_FragColor);',
+  vertex_surface: '',
 };
 
 /** Troca os pontos de encaixe que sobraram pelo código padrão. */
@@ -434,10 +437,154 @@ const GLOSS_PHYSICAL = `
 #endif
 `;
 
+/**
+ * Luz calculada por vértice, para placa de vídeo fraca: lá o que pesa é a conta feita em cada
+ * pixel, e uma TV tem quase um milhão deles contra poucas dezenas de milhares de vértices. As
+ * luzes e as fórmulas são as mesmas do material completo; o pixel só recebe a cor pronta.
+ */
+const VERTEX_LIT_VERTEX = `
+#include <common>
+uniform vec3 diffuse;
+uniform float roughness, metalness;
+uniform vec3 emissive;
+uniform float toneMappingExposure;
+varying vec3 vViewPosition;
+varying vec3 vNormal;
+/** Sem textura: a cor final, já nas cores da tela. Com textura: a luz que a textura multiplica. */
+varying mediump vec3 vShade;
+#ifdef USE_MAP
+uniform mat3 mapTransform;
+varying vec2 vMapUv;
+/** O brilho não passa pela textura. */
+varying mediump vec3 vGloss;
+#endif
+vec3 vColor;
+#include <lights_pars>
+void main() {
+  #include <uv_vertex>
+  #include <color_vertex>
+  #include <beginnormal_vertex>
+  #include <begin_vertex>
+  vec4 placed = vec4(transformed, 1.0);
+  #ifdef USE_INSTANCING
+  placed = instanceMatrix * placed;
+  mat3 turn = mat3(instanceMatrix);
+  objectNormal /= vec3(dot(turn[0], turn[0]), dot(turn[1], turn[1]), dot(turn[2], turn[2]));
+  objectNormal = turn * objectNormal;
+  #endif
+  vec4 seen = modelViewMatrix * placed;
+  vec3 normal = normalize(normalMatrix * objectNormal);
+  vNormal = normal;
+  vViewPosition = -seen.xyz;
+  gl_Position = projectionMatrix * seen;
+  vec3 base = diffuse * vColor;
+  float roughnessFactor = roughness;
+  float metalnessFactor = metalness;
+  vec3 totalEmissiveRadiance = emissive;
+  #include <vertex_surface>
+  PhysicalMaterial material;
+  material.diffuseColor = base * (1.0 - metalnessFactor);
+  material.specularColor = mix(vec3(0.04), base, metalnessFactor);
+  // Brilho fino demais pularia de um vértice para o outro: o mais nítido aqui já é largo.
+  material.roughness = clamp(roughnessFactor, 0.3, 1.0);
+  material.clearcoat = 0.0;
+  material.clearcoatRoughness = 1.0;
+  #include <lights_vertex>
+}
+`;
+
+const VERTEX_LIT_FRAGMENT = `
+#include <common>
+uniform float opacity;
+varying vec3 vViewPosition;
+varying vec3 vNormal;
+varying mediump vec3 vShade;
+#ifdef USE_MAP
+uniform sampler2D map;
+varying vec2 vMapUv;
+varying mediump vec3 vGloss;
+#endif
+#ifdef USE_EMISSIVEMAP
+uniform sampler2D emissiveMap;
+uniform vec3 emissive;
+#endif
+void main() {
+  mediump vec4 diffuseColor = vec4(1.0, 1.0, 1.0, opacity);
+  #ifdef USE_MAP
+  mediump vec4 texel = texture(map, vMapUv);
+  diffuseColor.a *= texel.a;
+  mediump vec3 outgoingLight = vShade * texel.rgb + vGloss;
+  #ifdef USE_EMISSIVEMAP
+  outgoingLight += emissive * texture(emissiveMap, vMapUv).rgb;
+  #endif
+  #else
+  mediump vec3 outgoingLight = vShade;
+  #endif
+  #include <opaque_fragment>
+  #ifdef USE_MAP
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #endif
+}
+`;
+
+/** As cores da tela calculadas no vértice, com as mesmas curvas do pixel. */
+const VERTEX_SCREEN = `
+vec3 vertexScreen(vec3 color) {
+  #ifdef TONE_MAPPING
+  const float start = 0.76;
+  color *= toneMappingExposure;
+  float low = min(color.r, min(color.g, color.b));
+  color -= low < 0.08 ? low - 6.25 * low * low : 0.04;
+  float peak = max(color.r, max(color.g, color.b));
+  if (peak >= start) {
+    float d = 1.0 - start;
+    float squeezed = 1.0 - d * d / (peak + d - start);
+    color *= squeezed / peak;
+    float gray = 1.0 - 1.0 / (0.15 * (peak - squeezed) + 1.0);
+    color = mix(color, vec3(squeezed), gray);
+  }
+  #endif
+  #ifdef SCREEN_OUTPUT
+  color = mix(pow(max(color, 0.0), vec3(0.41666)) * 1.055 - 0.055, color * 12.92,
+    vec3(lessThanEqual(color, vec3(0.0031308))));
+  #endif
+  return color;
+}
+`;
+
+const VERTEX_LIT_END = `
+  vec3 lightIn = directDiffuse / PI;
+  vec3 glossOut = directGloss;
+  vec3 sky = mix(hemiGround, hemiSky, 0.5 * dot(normal, hemiUp) + 0.5);
+  lightIn += sky / PI;
+  if (envLook.z > 0.0) {
+    mat3 toWorld = transpose(mat3(viewMatrix));
+    float nv = clamp(dot(normal, viewWay), 0.0, 1.0);
+    vec2 share = mirrorShare(nv, material.roughness);
+    lightIn += studioLight(toWorld * normal, 1.0);
+    glossOut += studioLight(toWorld * reflect(-viewWay, normal), material.roughness)
+      * (material.specularColor * share.x + share.y);
+  }
+  #ifdef USE_MAP
+  vShade = lightIn * material.diffuseColor;
+  #ifdef USE_EMISSIVEMAP
+  vGloss = glossOut;
+  #else
+  vGloss = glossOut + totalEmissiveRadiance;
+  #endif
+  #else
+  vShade = vertexScreen(lightIn * material.diffuseColor + glossOut + totalEmissiveRadiance);
+  #endif
+`;
+
 /** Código de um material iluminado, ainda com os pontos de encaixe. */
 export function litSource(shading: Shading): { vertexShader: string; fragmentShader: string } {
   if (shading === 'depth') {
     return { vertexShader: LIT_VERTEX, fragmentShader: 'void main() {}\n' };
+  }
+  if (shading === 'vertex') {
+    return { vertexShader: VERTEX_LIT_VERTEX, fragmentShader: VERTEX_LIT_FRAGMENT };
   }
   return { vertexShader: LIT_VERTEX, fragmentShader: LIT_FRAGMENT };
 }
@@ -448,6 +595,20 @@ export function litChunks(
   setup: LightSetup,
   features: { map: boolean; emissiveMap: boolean; clearcoat: boolean },
 ): { defines: string; chunks: Record<string, string> } {
+  if (shading === 'vertex') {
+    // Sem sombra de holofote: ela é lida pixel a pixel, e este material existe para não fazer isso.
+    return {
+      defines: defines({
+        USE_MAP: features.map,
+        USE_EMISSIVEMAP: features.emissiveMap && features.map,
+        NUM_SPOTS: setup.spots,
+      }),
+      chunks: {
+        lights_pars: `${LIGHT_UNIFORMS}${ENVIRONMENT}${BRDF}${GLOSS_PHYSICAL}${VERTEX_SCREEN}`,
+        lights_vertex: `${lighting({ ...setup, spotShadows: false })}${VERTEX_LIT_END}`,
+      },
+    };
+  }
   const lit = shading === 'physical' || shading === 'lambert';
   const spotMaps = Array.from(
     { length: setup.spotShadows ? setup.spots : 0 },

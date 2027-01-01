@@ -9,6 +9,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  MeshVertexLitMaterial,
   Object3D,
   OneFactor,
   Quaternion,
@@ -616,8 +617,11 @@ export class CharacterModel {
           blendDstAlpha: OneFactor,
         })
       : // Fosco: um reflexo forte em cima do traço apagaria o rosto.
-        new MeshStandardMaterial({ ...decal, roughness: 0.7 });
-    if (look.face.visage.eyes === 'screen' && faceMaterial instanceof MeshStandardMaterial) {
+        new (graphics.simple ? MeshVertexLitMaterial : MeshStandardMaterial)({
+          ...decal,
+          roughness: 0.7,
+        });
+    if (look.face.visage.eyes === 'screen' && !(faceMaterial instanceof MeshBasicMaterial)) {
       // Tela acesa: brilha até no escuro.
       faceMaterial.emissive.set('#ffffff');
       faceMaterial.emissiveMap = this.texture;
