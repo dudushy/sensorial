@@ -69,3 +69,9 @@ shy-tab shy-accordion {
 shy-slider {
   --shy-slider-width: 100%;
 }
+
+// Sete níveis numa linha só, até no celular mais estreito.
+.levels {
+  --shy-segmented-pad-x: calc(var(--shy-responsive-unit) * 1);
+  --shy-segmented-gap: 0;
+}

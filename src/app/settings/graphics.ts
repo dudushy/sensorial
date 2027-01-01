@@ -1,6 +1,6 @@
 import { PATIENCE, measurePower } from './benchmark';
 
-export const QUALITIES = ['minimal', 'low', 'medium', 'high', 'ultra'] as const;
+export const QUALITIES = ['minimal', 'light', 'low', 'medium', 'high', 'ultra'] as const;
 export type Quality = (typeof QUALITIES)[number];
 
 /** Nitidez da imagem, separada dos efeitos. */
@@ -23,7 +23,6 @@ export const OPTIONS = {
   detail: ['low', 'medium', 'high', 'ultra'],
   textures: ['off', 'on'],
   clearcoat: ['off', 'on'],
-  shading: ['low', 'high'],
   outline: ['low', 'medium', 'high'],
   fluidity: ['low', 'medium', 'high'],
   smoothing: ['off', 'low', 'medium', 'high'],
@@ -44,14 +43,17 @@ const SOLID_ONLY: readonly Option[] = [
   'rays',
   'textures',
   'clearcoat',
-  'shading',
   'lens',
   'grain',
 ];
 
-/** Se o ajuste faz diferença no nível: o desenho em 2D tem os dele. */
+/** O que o 3D leve não tem: tudo isto é conta feita por pixel. */
+const HEAVY_ONLY: readonly Option[] = ['shadows', 'textures', 'clearcoat'];
+
+/** Se o ajuste faz diferença no nível: o desenho em 2D e o 3D leve têm os deles. */
 export const applies = (option: Option, quality: Quality): boolean =>
-  !(quality === 'minimal' ? SOLID_ONLY : FLAT_ONLY).includes(option);
+  !(quality === 'minimal' ? SOLID_ONLY : FLAT_ONLY).includes(option) &&
+  !(quality === 'light' && HEAVY_ONLY.includes(option));
 
 const PLAIN: Options = {
   lights: 'low',
@@ -65,7 +67,6 @@ const PLAIN: Options = {
   detail: 'medium',
   textures: 'off',
   clearcoat: 'off',
-  shading: 'high',
   outline: 'medium',
   fluidity: 'medium',
   smoothing: 'medium',
@@ -85,6 +86,8 @@ const PACKAGES: Record<Quality, Options> = {
     bloom: 'low',
     detail: 'high',
   },
+  // O 3D de placa de vídeo fraca: os mesmos personagens, com a luz calculada por vértice.
+  light: PLAIN,
   low: PLAIN,
   medium: { ...PLAIN, lights: 'medium', shadows: 'low', bloom: 'high', clearcoat: 'on' },
   high: {
@@ -188,9 +191,11 @@ const OUTLINE: Record<Options['outline'], number> = { low: 0.6, medium: 1, high:
 export function graphicsOf(quality: Quality, effects: Effects = {}): Graphics {
   const options = optionsOf(quality, effects);
   const economy = quality === 'minimal';
-  const simple = !economy && options.shading === 'low';
+  const simple = quality === 'light';
   const on = (option: 'textures' | 'fog' | 'rays' | 'flares' | 'lens' | 'grain' | 'clearcoat') =>
-    !economy && options[option] === 'on' && !(simple && (option === 'textures' || option === 'clearcoat'));
+    !economy &&
+    options[option] === 'on' &&
+    !(simple && (option === 'textures' || option === 'clearcoat'));
   const bloom = BLOOM[options.bloom],
     reflections = REFLECTIONS[options.reflections];
   const [rays, lens, grain] = [on('rays'), on('lens'), on('grain')];
@@ -346,7 +351,7 @@ export const comfortOf = ({ tv, mobile, reducedMotion }: Device) => ({
  * Força mínima da placa de vídeo para cada nível, na escala de `measurePower`. Referência:
  * uma RTX 4060 marca de 800 (parada) a 2200.
  */
-const POWER = { medium: 80, high: 400, ultra: 1000 };
+const POWER = { low: 20, medium: 80, high: 400, ultra: 1000 };
 
 /**
  * Por onde o teste da abertura começa. A medição decide; o nome da placa é o palpite quando
@@ -369,6 +374,9 @@ export function firstGuess({
     }
     return STRONG_GPU.test(gpu) && !mobile && cores >= 6 ? 'high' : 'medium';
   }
+  // Muito abaixo do 3D comum (a TV que o benchmark mediu marca 3): começa pelo 3D leve e sobe
+  // se couber, em vez de gastar a abertura em testes que não têm como passar.
+  if (power < POWER.low) return 'light';
   if (power < POWER.medium) return 'low';
   if (power < POWER.high) return 'medium';
   // Celular esquenta e perde força depois de alguns minutos: começa um nível abaixo.

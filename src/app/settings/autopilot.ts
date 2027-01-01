@@ -45,6 +45,12 @@ const MEDIUM = stages(
  * personagens de verdade.
  */
 const LOW = stages({ smoothing: 'off' }, { lights: 'off' }, { detail: 'low' });
+/**
+ * O 3D leve, com a luz calculada por vértice: em placa de TV, o que pesa é a conta feita em cada
+ * pixel, e sem ela o pixel quase não custa. Por isso ele recomeça na resolução cheia e com as
+ * bordas lisas, e só cede nitidez depois de ceder o resto.
+ */
+const LIGHT = stages({ smoothing: 'off' }, { lights: 'off' }, { detail: 'low' });
 export const BEST_CARTOON: Effects = { fluidity: 'high' };
 const [NO_GLOW, SPARSE_CARTOON, LIGHTEST_CARTOON] = stages(
   { reflections: 'off', bloom: 'off' },
@@ -91,6 +97,14 @@ export const LADDER: readonly Rung[] = [
   { quality: 'low', density: 0.4, scale: SOFTER },
   ...LOW.map((effects): Rung => ({ quality: 'low', density: 0.4, scale: SOFTER, effects })),
   { quality: 'low', density: 0.4, scale: SOFTEST, effects: LOW[LOW.length - 1] },
+  { quality: 'light', density: 0.4, scale: 1 },
+  ...LIGHT.map((effects): Rung => ({ quality: 'light', density: 0.4, scale: 1, effects })),
+  ...[SOFT, SOFTER, SOFTEST].map((scale): Rung => ({
+    quality: 'light',
+    density: 0.4,
+    scale,
+    effects: LIGHT[LIGHT.length - 1],
+  })),
   { quality: 'minimal', density: 0.4, scale: 1, effects: BEST_CARTOON },
   { quality: 'minimal', density: 0.4, scale: 1 },
   { quality: 'minimal', density: 0.4, scale: 1, effects: NO_GLOW },

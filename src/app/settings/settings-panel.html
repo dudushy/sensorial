@@ -57,6 +57,7 @@
               <span class="status">{{ qualityStatus() }}</span>
             </div>
             <shy-segmented
+              class="levels"
               label="Gráficos"
               block
               [value]="quality()"
@@ -64,6 +65,7 @@
             >
               <shy-segmented-item value="auto">Auto</shy-segmented-item>
               <shy-segmented-item value="minimal">2D</shy-segmented-item>
+              <shy-segmented-item value="light">Leve</shy-segmented-item>
               <shy-segmented-item value="low">Baixo</shy-segmented-item>
               <shy-segmented-item value="medium">Médio</shy-segmented-item>
               <shy-segmented-item value="high">Alto</shy-segmented-item>

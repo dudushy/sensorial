@@ -10,6 +10,7 @@ import {
   Mesh,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
+  MeshVertexLitMaterial,
   PlaneGeometry,
   Quaternion,
   Scene,
@@ -221,11 +222,13 @@ function texturize(shader: ShaderSource): void {
     );
 }
 
-const solidMaterial = (cinematic = false) => {
+const solidMaterial = (cinematic = false, simple = false) => {
   const base = { vertexColors: true, roughness: 0.38 };
-  const material = cinematic
-    ? new MeshPhysicalMaterial({ ...base, clearcoat: 0.8, clearcoatRoughness: 0.08 })
-    : new MeshStandardMaterial(base);
+  const material = simple
+    ? new MeshVertexLitMaterial(base)
+    : cinematic
+      ? new MeshPhysicalMaterial({ ...base, clearcoat: 0.8, clearcoatRoughness: 0.08 })
+      : new MeshStandardMaterial(base);
   // Cada objeto tem dois tons. A cor, única, serve de semente.
   material.onBeforeCompile = (shader) => {
     if (cinematic) texturize(shader);
@@ -301,11 +304,11 @@ export class Ambience {
   }
 
   /** Monta as malhas no detalhe atual; quem já está voando continua de onde estava. */
-  build({ economy, textures }: Partial<Graphics> = {}, ink?: Ink): void {
+  build({ economy, textures, simple }: Partial<Graphics> = {}, ink?: Ink): void {
     this.clear();
     this.ink = ink;
     this.materials = {
-      solid: economy ? economyToyMaterial() : solidMaterial(textures),
+      solid: economy ? economyToyMaterial() : solidMaterial(textures, simple),
       bubble: bubbleMaterial(),
       glow: glowMaterial(),
     };
