@@ -59,6 +59,44 @@ describe('ritmo dos quadros', () => {
   });
 });
 
+describe('ritmo dos quadros em tela rápida', () => {
+  const beat = 1000 / 90;
+
+  it('em 90 Hz, show que perde a batida em todo quadro é lento, se a batida foi medida', () => {
+    // 15 ms de desenho: cada quadro leva duas batidas, 22 ms, 45 por segundo.
+    const unaware = run(new Pace(), 1000, 60, beat, 15);
+    expect(unaware.verdicts).not.toContain('slow');
+    const pace = new Pace();
+    pace.screen = beat;
+    expect(run(pace, 1000, 60, beat, 15).verdicts).toContain('slow');
+  });
+
+  it('em 90 Hz, show na batida da tela continua bom', () => {
+    const pace = new Pace();
+    pace.screen = beat;
+    const { verdicts } = run(pace, 1000, 60, beat, 8);
+    expect(verdicts).not.toContain('slow');
+    expect(verdicts).toContain('smooth');
+  });
+
+  it('tela que caiu para 60 Hz depois da abertura não vira aparelho lento', () => {
+    const pace = new Pace();
+    pace.screen = beat;
+    expect(run(pace, 1000, 120, 1000 / 60, 8).verdicts).not.toContain('slow');
+  });
+
+  it('em 60 e 120 Hz nada muda', () => {
+    for (const hertz of [60, 120]) {
+      const known = new Pace();
+      known.screen = 1000 / hertz;
+      const work = 18;
+      expect(run(known, 1000, 60, 1000 / hertz, work).verdicts).toEqual(
+        run(new Pace(), 1000, 60, 1000 / hertz, work).verdicts,
+      );
+    }
+  });
+});
+
 describe('limite do teste da abertura', () => {
   const frame = (hertz: number) => 1000 / hertz;
 

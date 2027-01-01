@@ -388,7 +388,7 @@ export class SceneRenderer implements TrialStage {
   readonly opening: {
     rhythm?: number;
     budget: number;
-    tests: { quality: Quality; scale: number; cost?: number }[];
+    tests: { quality: Quality; scale: number; cost?: number; owed?: number }[];
     /** Ensaio longo do benchmark: tempo por quadro no primeiro e no último terço. */
     sustained?: [number, number];
   } = { budget: 0, tests: [] };
@@ -510,7 +510,12 @@ export class SceneRenderer implements TrialStage {
       );
       const times: number[] = [];
       const cost = await this.rehearse(REHEARSAL.frames, times);
-      this.opening.tests.push({ quality, scale, cost });
+      this.opening.tests.push({
+        quality,
+        scale,
+        cost,
+        owed: cost === undefined ? undefined : this.owed,
+      });
       // Cabe quem fica no limite na média e também quase não perde a batida da tela.
       fits = cost !== undefined && openingFits(settledOf(times, REHEARSAL.warmup), rhythm);
       return cost;
@@ -520,6 +525,8 @@ export class SceneRenderer implements TrialStage {
     const rhythm = this.tuner.fixed ? undefined : await this.rhythm();
     const budget = openingBudget(rhythm);
     this.opening.rhythm = rhythm;
+    // O show também precisa saber a batida da tela, para notar atraso em tela rápida.
+    this.pace.screen = rhythm;
     this.opening.budget = budget;
     // O prazo da subida conta daqui: aparelho que demorou a montar o elenco também é testado.
     const testing = performance.now();
@@ -661,6 +668,9 @@ export class SceneRenderer implements TrialStage {
    * desenho por quadro da tela. Cronometrar a placa de vídeo à força engana, principalmente no
    * celular, onde ela trabalha por blocos. `undefined` se a aba está escondida.
    */
+  /** Quanto a placa ainda devia no fim do último ensaio, em milissegundos. */
+  private owed = 0;
+
   private async rehearse(
     frames = REHEARSAL.frames,
     times: number[] = [],
@@ -683,7 +693,15 @@ export class SceneRenderer implements TrialStage {
         (frames === REHEARSAL.frames &&
           times.length >= REHEARSAL.warmup + REHEARSAL.least &&
           last - start > REHEARSAL.milliseconds);
-      if (enough) return typicalOf(times, REHEARSAL.warmup);
+      if (enough) {
+        // A página pode ter seguido no ritmo da tela com a placa atrasada: o que ela ainda
+        // deve entra na conta, repartido entre os quadros do teste.
+        this.draw();
+        this.owed = this.renderer.drain();
+        const share = this.owed / (times.length + 1);
+        for (let index = 0; index < times.length; index++) times[index] += share;
+        return typicalOf(times, REHEARSAL.warmup);
+      }
       this.draw();
       const now = await nextFrame(
         times.length < REHEARSAL.hitchFrames ? REHEARSAL.hitch : REHEARSAL.patience,
