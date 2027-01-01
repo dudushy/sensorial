@@ -54,7 +54,14 @@ const MEASURE = {
 };
 /** `?benchmark` mede o aparelho em etapas e termina em um texto para copiar (`diagnosis.ts`). */
 const DIAGNOSIS = parseDiagnosis(query, location.hash);
-const TRIAL = DIAGNOSIS?.stage === 'run' ? trialOf(DIAGNOSIS) : parseTrial(query);
+/**
+ * `?benchmark&carga=6` desenha cada quadro seis vezes: simula uma placa fraca em uma forte, para
+ * ver o automático ceder sem ter o aparelho na mão. O texto sai marcado, para não se confundir
+ * com uma medição de verdade.
+ */
+const SIMULATED_LOAD = Math.max(1, Math.round(Number(query.get('carga')) || 1));
+const TRIAL =
+  DIAGNOSIS?.stage === 'run' ? { ...trialOf(DIAGNOSIS), load: SIMULATED_LOAD } : parseTrial(query);
 /** O que a tela de carregamento e o aviso dizem enquanto uma etapa do benchmark roda. */
 const STEP_LABEL =
   DIAGNOSIS?.stage === 'run'
@@ -270,7 +277,8 @@ export class App {
   private leaveStep(outcome: { milliseconds: number } | 'failed', line: string): void {
     if (DIAGNOSIS?.stage !== 'run' || this.left) return;
     this.left = true;
-    const measured = outcome === 'failed' ? failureLine(DIAGNOSIS, line) : line;
+    const result = outcome === 'failed' ? failureLine(DIAGNOSIS, line) : line;
+    const measured = SIMULATED_LOAD > 1 ? `${result} | carga ${SIMULATED_LOAD}` : result;
     const lines = [
       ...DIAGNOSIS.lines,
       hiddenDuringStep ? `${measured} | janela escondida` : measured,
@@ -278,7 +286,9 @@ export class App {
     // Com a janela escondida, nem a lentidão nem a falha são do aparelho: não pula o resto do
     // modo por elas.
     const fair = hiddenDuringStep ? { milliseconds: 0 } : outcome;
-    location.replace(nextOf(DIAGNOSIS.step, lines, fair));
+    const next = nextOf(DIAGNOSIS.step, lines, fair);
+    // A carga simulada vale para o roteiro inteiro.
+    location.replace(SIMULATED_LOAD > 1 ? next.replace('#', `&carga=${SIMULATED_LOAD}#`) : next);
   }
 
   /** Rodada de medição: espera o show assentar e deixa o resultado na página. */
