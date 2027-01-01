@@ -213,7 +213,8 @@ export function graphicsOf(quality: Quality, effects: Effects = {}): Graphics {
       ? CONTACT[options.shadows]
       : options.occlusion !== 'off'
         ? 1
-        : CONTACT[options.shadows],
+        : // O 3D leve não tem sombras, nem o ajuste delas: uma escolha antiga não vale nele.
+          CONTACT[simple ? 'off' : options.shadows],
     occlusion: OCCLUSION[options.occlusion],
     reflections,
     clearcoat: on('clearcoat') || on('textures'),

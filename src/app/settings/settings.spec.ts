@@ -7,6 +7,7 @@ import {
   applies,
   comfortOf,
   firstGuess,
+  graphicsOf,
   renderingOf,
   valuesOf,
 } from './graphics';
@@ -163,9 +164,17 @@ describe('ajustes dos gráficos', () => {
 });
 
 describe('nível escolhido pela pessoa', () => {
+  it('o 3D leve não escurece o chão por uma escolha antiga de sombras, que ele não mostra', () => {
+    const plain = { occlusion: 'off', shadows: 'high' } as const;
+    expect(graphicsOf('light', plain).contact).toBe(
+      graphicsOf('light', { occlusion: 'off', shadows: 'off' }).contact,
+    );
+    expect(graphicsOf('low', plain).contact).toBeGreaterThan(graphicsOf('light', plain).contact);
+  });
+
   it('um nível 3D escolhido à mão nunca ganha nitidez de volta enquanto o automático desce', () => {
-    for (const chosen of ['low', 'medium'] as const) {
-      const from = LADDER.findIndex(({ quality }) => quality === 'medium');
+    for (const chosen of ['light', 'low', 'medium', 'high'] as const) {
+      const from = LADDER.findIndex(({ quality }) => quality === 'high');
       const scales = LADDER.slice(from).map((rung) => scaleFor(0.5, rung, chosen));
       scales.forEach((scale, index) => expect(scale).toBeLessThanOrEqual(scales[index - 1] ?? 1));
       expect(scales[scales.length - 1]).toBe(0.5);
@@ -173,6 +182,7 @@ describe('nível escolhido pela pessoa', () => {
     // O 3D leve escolhido à mão usa os degraus dele, e o 2D fica inteiro até chegar aos dele.
     const light = LADDER.find(({ quality }) => quality === 'light')!;
     expect(scaleFor(0.5, light, 'light')).toBe(1);
+    expect(scaleFor(0.5, { ...light, quality: 'low', scale: 0.5 }, 'light')).toBe(1);
     expect(scaleFor(0.5, { ...light, scale: 0.65 }, 'minimal')).toBe(1);
     expect(scaleFor(0.5, light)).toBe(1);
   });
