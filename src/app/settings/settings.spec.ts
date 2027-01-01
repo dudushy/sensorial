@@ -10,7 +10,8 @@ import {
   renderingOf,
   valuesOf,
 } from './graphics';
-import { BABY, parseChoices, parseMode, sameDrawing } from './settings';
+import { LADDER } from './autopilot';
+import { BABY, parseChoices, parseMode, sameDrawing, scaleFor } from './settings';
 
 const desktop: Device = {
   gpu: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060)',
@@ -162,6 +163,20 @@ describe('ajustes dos gráficos', () => {
 });
 
 describe('nível escolhido pela pessoa', () => {
+  it('um nível 3D escolhido à mão nunca ganha nitidez de volta enquanto o automático desce', () => {
+    for (const chosen of ['low', 'medium'] as const) {
+      const from = LADDER.findIndex(({ quality }) => quality === 'medium');
+      const scales = LADDER.slice(from).map((rung) => scaleFor(0.5, rung, chosen));
+      scales.forEach((scale, index) => expect(scale).toBeLessThanOrEqual(scales[index - 1] ?? 1));
+      expect(scales[scales.length - 1]).toBe(0.5);
+    }
+    // O 3D leve escolhido à mão usa os degraus dele, e o 2D fica inteiro até chegar aos dele.
+    const light = LADDER.find(({ quality }) => quality === 'light')!;
+    expect(scaleFor(0.5, light, 'light')).toBe(1);
+    expect(scaleFor(0.5, { ...light, scale: 0.65 }, 'minimal')).toBe(1);
+    expect(scaleFor(0.5, light)).toBe(1);
+  });
+
   it('o automático só usa os degraus do mesmo tipo de desenho: 3D com 3D, 2D com 2D', () => {
     for (const quality of QUALITIES) expect(sameDrawing(undefined, quality)).toBe(true);
     for (const chosen of ['low', 'medium', 'high', 'ultra'] as const) {
