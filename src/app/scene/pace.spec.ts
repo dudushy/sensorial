@@ -71,6 +71,20 @@ describe('ritmo dos quadros em tela rápida', () => {
     expect(run(pace, 1000, 60, beat, 15).verdicts).toContain('slow');
   });
 
+  it('em 100 e 110 Hz, show a uma batida sim e outra não também é lento', () => {
+    for (const hertz of [100, 110]) {
+      // 15 ms de desenho: duas batidas por quadro, 20 ms e 18,2 ms, abaixo dos 20,8 ms do palpite.
+      const pace = new Pace();
+      pace.screen = 1000 / hertz;
+      expect(run(pace, 1000, 60, 1000 / hertz, 15).verdicts).toContain('slow');
+      const steady = new Pace();
+      steady.screen = 1000 / hertz;
+      const { verdicts } = run(steady, 1000, 60, 1000 / hertz, 7);
+      expect(verdicts).not.toContain('slow');
+      expect(verdicts).toContain('smooth');
+    }
+  });
+
   it('em 90 Hz, show na batida da tela continua bom', () => {
     const pace = new Pace();
     pace.screen = beat;
