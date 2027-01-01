@@ -1,4 +1,10 @@
-import { Color, Material, MeshPhysicalMaterial, MeshStandardMaterial } from '../engine';
+import {
+  Color,
+  Material,
+  MeshPhysicalMaterial,
+  MeshStandardMaterial,
+  MeshVertexLitMaterial,
+} from '../engine';
 import type { Graphics } from '../settings/graphics';
 import { economyMaterial } from './economy';
 import { Markings, blushColor } from './markings';
@@ -198,6 +204,82 @@ vec3 skinColor(vec3 color) {
 }
 `;
 
+/**
+ * A casca calculada por vértice, para o material de luz por vértice: manchas, riscos, polpa, lado
+ * corado e giro de matiz. O que é miúdo demais para um vértice (poros, pintas, rede, gotas) fica
+ * de fora.
+ */
+const SIMPLE_VERTEX = `
+attribute float steady;
+uniform float uHue, uFuzz, uRim, uWet;
+uniform vec2 uMottle, uStreaks, uVary;
+uniform vec3 uFlesh, uStreakColor, uBlushColor;
+uniform vec4 uBlush;
+${SKIN_NOISE}
+vec3 skinTint(vec3 tint, vec3 p) {
+  float peel = 1.0 - smoothstep(uFlesh.x - 0.8, uFlesh.x + 0.2, p.z);
+  if (uMottle.y > 0.0) {
+    tint *= 1.0 + (skinNoise((p + uVary.x) / uMottle.x) - 0.5) * 1.6 * uMottle.y;
+  }
+  if (uStreaks.y > 0.0) {
+    vec2 side = p.xz / (length(p.xz) + 4.0);
+    float n = skinNoise(vec3(side * uStreaks.x, p.y * 0.012 + uVary.x));
+    tint = mix(tint, uStreakColor, smoothstep(0.52, 0.8, n) * uStreaks.y * peel);
+  }
+  if (uFlesh.z > 0.0) {
+    vec2 ray = p.xy / (length(p.xy) + 1.0);
+    float n = skinNoise(vec3(ray * uFlesh.y, length(p.xy) * 0.03));
+    tint *= 1.0 + (n - 0.5) * 2.0 * uFlesh.z * (1.0 - peel);
+  }
+  if (uBlush.w > 0.0) {
+    float side = dot(normalize(p + 0.001), normalize(uBlush.xyz));
+    tint = mix(tint, uBlushColor, smoothstep(0.1, 1.1, side) * uBlush.w * peel);
+  }
+  vec3 gray = vec3(0.57735);
+  float turning = uHue * (1.0 - steady);
+  tint = tint * cos(turning) + cross(gray, tint) * sin(turning)
+    + gray * dot(gray, tint) * (1.0 - cos(turning));
+  return clamp(tint, 0.0, 1.0);
+}
+`;
+
+/** A mesma casca com a luz por vértice: nenhuma conta de textura ou de luz é feita por pixel. */
+function simpleSkinMaterial(
+  skin: Skin,
+  uniforms: Record<string, { value: unknown }>,
+  motion: MotionUniforms,
+  brightness: number,
+): Material {
+  const material = new MeshVertexLitMaterial({
+    vertexColors: true,
+    roughness: skin.roughness,
+    metalness: 0,
+  });
+  material.color.setScalar(brightness);
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    addMotion(shader, motion);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${SIMPLE_VERTEX}`)
+      .replace(
+        '#include <color_vertex>',
+        '#include <color_vertex>\nvColor = skinTint(vColor, position);',
+      )
+      .replace(
+        '#include <vertex_surface>',
+        `#include <vertex_surface>
+        {
+          // Casca molhada brilha mais; penugem e quem é quase preto ganham contorno de luz.
+          roughnessFactor = mix(roughnessFactor, 0.3, 0.6 * uWet);
+          float edge = 1.0 - abs(dot(normal, normalize(vViewPosition)));
+          totalEmissiveRadiance += mix(base, vec3(1.0), 0.35) * edge * edge * uFuzz;
+          totalEmissiveRadiance += vec3(1.1) * pow(edge, 2.6) * uRim;
+        }`,
+      );
+  };
+  return material;
+}
+
 /** Peças de cor fixa de doces, instrumentos e brinquedos. */
 export const trimSkin = (surface: Surface = 'plastic'): Skin => ({
   ...FOLIAGE,
@@ -206,7 +288,10 @@ export const trimSkin = (surface: Surface = 'plastic'): Skin => ({
 });
 
 /** `clearcoat` é o verniz com reflexos nítidos; `economy`, a versão para TV. */
-export type SkinGraphics = Pick<Graphics, 'clearcoat' | 'detail' | 'economy' | 'textures'>;
+export type SkinGraphics = Pick<
+  Graphics,
+  'clearcoat' | 'detail' | 'economy' | 'simple' | 'textures'
+>;
 
 interface SkinOptions {
   /** Giro de matiz, em graus. */
@@ -269,6 +354,7 @@ export function skinMaterial(
     const gloss = (skin.fuzz ? 0.05 : Math.max(0.08, 0.55 - skin.roughness)) + wet * 0.25;
     return economyMaterial({ ...uniforms, ...motion }, brightness, gloss);
   }
+  if (graphics?.simple) return simpleSkinMaterial(skin, uniforms, motion, brightness);
   const base = {
     vertexColors: true,
     roughness: skin.roughness,
