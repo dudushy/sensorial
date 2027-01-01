@@ -145,7 +145,7 @@ O que o site faz para não fechar:
 - Entre uma etapa e outra do benchmark, a memória de vídeo é devolvida antes de a página seguinte carregar.
 - No modo bebê, sem objetos em cena, nenhum objeto é montado.
 - Em aparelho que informa 1 ou 2 GB de memória, o desenho em 2D guarda menos poses por personagem e usa folhas menores para os objetos (`THRIFT` em `cartoon.ts`).
-- Vigia de fechamento (`settings/guard.ts`): ao começar a desenhar um nível, o site anota qual é, e apaga a anotação depois de 30 segundos no ar ou quando a página sai de vista. Se a anotação ainda estiver lá na visita seguinte, o navegador fechou com aquele nível: o automático passa a ter um teto um nível abaixo, a escolha manual acima do teto é desfeita e um aviso aparece antes do primeiro toque. Escolher à mão um nível acima do teto tira o teto; se fechar de novo, ele volta.
+- Vigia de fechamento (`settings/guard.ts`): ao começar a desenhar um nível, o site anota qual é, com a hora, e renova a anotação a cada 2 segundos; ela é apagada 30 segundos depois de o show carregar ou quando a página sai de vista. Anotação renovada há menos de 6 segundos é de outra aba aberta, e não de um fechamento. Se a anotação ainda estiver lá na visita seguinte, o navegador fechou com aquele nível: o automático passa a ter um teto um nível abaixo, a escolha manual acima do teto é desfeita e um aviso aparece antes do primeiro toque. Escolher à mão um nível acima do teto tira o teto; se fechar de novo, ele volta.
 
 ### Medir o show
 
