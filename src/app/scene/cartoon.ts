@@ -42,6 +42,16 @@ const FLUIDITY: Record<Graphics['fluidity'], Fluidity> = {
 };
 /** Por personagem. Os desenhos que não se usam há mais tempo dão lugar aos novos. */
 const KEPT = { least: 8, most: 120 };
+/**
+ * Em aparelho de pouca memória (em GB, como o navegador conta), o teto encolhe e cada personagem
+ * guarda menos desenhos: o movimento repete mais poses, mas o navegador não fecha. Com o teto
+ * cheio, o desenho mais leve ocupava mais memória de vídeo que o Médio em 3D (217 MB contra
+ * 27 MB no modo bebê, em 720p), justo nos aparelhos que mais precisam dele.
+ */
+const THRIFT = [
+  { memory: 1, share: 0.25, least: 3 },
+  { memory: 2, share: 0.5, least: 5 },
+];
 /** Força do reflexo no chão. */
 const MIRROR = 0.42;
 
@@ -114,15 +124,24 @@ export class Cartoon {
   drawn = 0;
   readonly ink: Ink;
   private readonly fluidity: Fluidity;
+  /** Teto dos desenhos guardados, em pixels, e o mínimo por personagem, para este aparelho. */
+  private readonly pixels: number;
+  private readonly least: number;
   private readonly reflections: number;
 
   constructor(
     private readonly renderer: Renderer,
     private readonly scene: Scene,
     { fluidity, outline, reflections }: Pick<Graphics, 'fluidity' | 'outline' | 'reflections'>,
+    /** Memória do aparelho em GB, se o navegador conta. */
+    memory?: number,
   ) {
     this.ink = new Ink(renderer, outline);
     this.fluidity = FLUIDITY[fluidity];
+    const thrift = THRIFT.find((entry) => memory !== undefined && memory <= entry.memory);
+    this.pixels = this.fluidity.pixels * (thrift?.share ?? 1);
+    this.least = thrift?.least ?? KEPT.least;
+    this.ink.frugal = !!thrift;
     this.reflections = reflections * 2 * MIRROR;
   }
 
@@ -349,8 +368,8 @@ export class Cartoon {
     const fits = (drawing: Drawing) => drawing.size === size && drawing.reducible === reduced;
     let sheet = old && fits(old) ? old.sheet : undefined;
     if (old && !sheet) old.sheet.dispose();
-    const share = floor(this.fluidity.pixels / (size * size * this.puppets.size));
-    const kept = max(KEPT.least, min(KEPT.most, share));
+    const share = floor(this.pixels / (size * size * this.puppets.size));
+    const kept = max(this.least, min(KEPT.most, share));
     while (!old && drawings.size >= kept) {
       // A folha mais esquecida é apagada e serve para a nova.
       const [key, last] = [...drawings].reduce((a, b) => (b[1].usedAt < a[1].usedAt ? b : a));

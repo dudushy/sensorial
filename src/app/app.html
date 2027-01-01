@@ -21,7 +21,12 @@
   } @else if (failure()) {
     <p class="hint">Este aparelho não conseguiu desenhar o show. {{ failure() }}</p>
   } @else if (loaded() && !started() && !panels()) {
-    <p class="hint">Toque na tela para começar</p>
+    <p class="hint">
+      @if (recovery()) {
+        {{ recovery() }}
+      }
+      Toque na tela para começar
+    </p>
   }
 
   @if (!diagnosis) {

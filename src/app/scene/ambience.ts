@@ -349,7 +349,7 @@ export class Ambience {
     const sheet = ink.draw(
       studio,
       reach,
-      detailOf() < 1 ? CUTOUT_PIXELS.least : CUTOUT_PIXELS.most,
+      detailOf() < 1 || ink.frugal ? CUTOUT_PIXELS.least : CUTOUT_PIXELS.most,
       // Eles passam em todos os tamanhos: a folha guarda também as versões menores.
       { outlined: look === 'solid', mipmaps: true },
     );
@@ -396,7 +396,9 @@ export class Ambience {
    * abertura chama até acabar; no show, vai uma por quadro, para a troca de nível não engasgar.
    */
   prepare(): BufferGeometry | undefined {
-    if (this.shapes.size === MODELS.length) return undefined;
+    // Sem objetos em cena, como no modo bebê, nenhum é montado: em 2D, as folhas de todos
+    // ocupavam 73 MB de memória de vídeo sem nunca aparecer.
+    if (!this.density || this.shapes.size === MODELS.length) return undefined;
     for (let index = 0; index < MODELS.length; index++) {
       const { kind, model } = MODELS[index];
       if (!this.shapes.has(`${kind} ${model}`)) return this.shapeOf(kind, model);

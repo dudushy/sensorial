@@ -124,7 +124,8 @@ type Matters = (rung: Rung) => boolean;
 export class Autopilot {
   /** Uma segunda chance por degrau, para não ficar trocando sem parar. */
   private readonly retried = new Set<number>();
-  private readonly highest = 0;
+  /** Degrau mais pesado a que o automático sobe: o começo do teto, ou o topo da escada. */
+  private highest: number;
   /**
    * Perda de nitidez que ainda não se sabe se valeu a pena: o tempo por quadro e a fração da
    * resolução de antes dela. Só é julgada no fim da sequência, e não a cada passo: a tela anda
@@ -141,10 +142,23 @@ export class Autopilot {
    */
   private safe?: number;
 
-  constructor(private position: number) {}
+  constructor(
+    private position: number,
+    highest = 0,
+  ) {
+    this.highest = highest;
+  }
 
-  static startingAt(quality: Quality): Autopilot {
-    return new Autopilot(LADDER.findIndex((rung) => rung.quality === quality && !rung.effects));
+  /** `ceiling` é o nível mais pesado que o aparelho pode usar, se houver um. */
+  static startingAt(quality: Quality, ceiling?: Quality): Autopilot {
+    const first = (wanted: Quality) =>
+      LADDER.findIndex((rung) => rung.quality === wanted && !rung.effects);
+    return new Autopilot(first(quality), ceiling ? first(ceiling) : 0);
+  }
+
+  /** Tira o teto: a pessoa escolheu um nível acima dele. */
+  unbind(): void {
+    this.highest = 0;
   }
 
   get rung(): Rung {

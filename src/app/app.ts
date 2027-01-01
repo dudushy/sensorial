@@ -4,6 +4,7 @@ import {
   DestroyRef,
   ElementRef,
   afterNextRender,
+  computed,
   effect,
   inject,
   signal,
@@ -23,6 +24,7 @@ import {
   PROGRESS_KEY,
   failureLine,
   lineOf,
+  StepMemory,
   nameOf,
   nextOf,
   parseDiagnosis,
@@ -32,7 +34,7 @@ import {
 import { DiagnosisPanel } from './diagnosis/diagnosis-panel';
 import { MusicPlayer } from './music/music-player';
 import { FrameProbe } from './scene/probe';
-import { SceneRenderer, Tuner } from './scene/scene-renderer';
+import { QUALITY_NAMES, SceneRenderer, Tuner } from './scene/scene-renderer';
 import { TRIAL_STEP, parseTrial, planTakes, runTrial, scoreOf } from './scene/trial';
 import { Preset, renderingOf } from './settings/graphics';
 import { BABY, Settings } from './settings/settings';
@@ -71,6 +73,28 @@ const STEP_LABEL =
  * A janela ficou escondida durante a etapa: o navegador para de desenhar, e o tempo medido não
  * diz nada sobre o aparelho.
  */
+/** Tempo para o navegador devolver a memória de vídeo de uma etapa antes de abrir a seguinte. */
+const RELEASE_MILLISECONDS = 300;
+
+/** Memória no fim de uma etapa do benchmark, em MB. */
+function memoryOf(scene: SceneRenderer): StepMemory {
+  const megabyte = 2 ** 20;
+  const { targets, shadows, textures, meshes } = scene.videoMemory;
+  const video = targets + shadows + textures + meshes;
+  const heap = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory
+    ?.usedJSHeapSize;
+  return {
+    video: video / megabyte,
+    parts: {
+      targets: targets / megabyte,
+      shadows: shadows / megabyte,
+      textures: textures / megabyte,
+      meshes: meshes / megabyte,
+    },
+    heap: heap === undefined ? undefined : heap / megabyte,
+  };
+}
+
 let hiddenDuringStep = document.hidden;
 if (STEP_LABEL) {
   document.addEventListener('visibilitychange', () => {
@@ -141,6 +165,8 @@ export class App {
   private hideTimer = 0;
   /** A etapa do diagnóstico já acabou e a página está de saída. */
   private left = false;
+  /** A cena da etapa do benchmark, para soltar a memória dela ao sair. */
+  private stepScene?: SceneRenderer;
   private recording?: ShyOverlayRef;
   private wakeLock?: WakeLockSentinel;
 
@@ -151,6 +177,16 @@ export class App {
   protected readonly musicOn = signal(false);
   /** Motivo de a cena não abrir, como falta de WebGL 2. */
   protected readonly failure = signal('');
+  /** Aviso de que o navegador fechou na última visita e o automático ficou mais leve. */
+  protected readonly recovery = computed(() => {
+    const { crashed } = this.settings;
+    const ceiling = this.settings.ceiling();
+    if (!crashed || !ceiling) return '';
+    const fell = `Da última vez o navegador fechou com os gráficos ${QUALITY_NAMES[crashed]}.`;
+    return crashed === ceiling
+      ? `${fell} Eles já são os mais leves.`
+      : `${fell} Agora o automático vai até os gráficos ${QUALITY_NAMES[ceiling]}.`;
+  });
   protected readonly controlsVisible = signal(true);
   /** Com os ajustes ou a gravação abertos, os botões não se escondem, e o convite sai da frente. */
   protected readonly panels = signal(0);
@@ -227,6 +263,8 @@ export class App {
         return;
       }
       const scene = this.createScene();
+      // Se o navegador fechar carregando este nível, a próxima visita começa abaixo dele.
+      this.settings.watch();
       await scene.load(reportBoot);
       this.scene = scene;
       // Os ajustes podem ter mudado durante o teste.
@@ -287,8 +325,16 @@ export class App {
     // modo por elas.
     const fair = hiddenDuringStep ? { milliseconds: 0 } : outcome;
     const next = nextOf(DIAGNOSIS.step, lines, fair);
+    // Solta a memória de vídeo antes de carregar a etapa seguinte: em TV de 1 GB, a página nova
+    // começava a montar o show com a anterior ainda ocupando a placa, e o navegador fechava.
+    try {
+      this.stepScene?.release();
+    } catch {
+      // Uma cena que falhou no meio pode não ter o que soltar.
+    }
     // A carga simulada vale para o roteiro inteiro.
-    location.replace(SIMULATED_LOAD > 1 ? next.replace('#', `&carga=${SIMULATED_LOAD}#`) : next);
+    const address = SIMULATED_LOAD > 1 ? next.replace('#', `&carga=${SIMULATED_LOAD}#`) : next;
+    setTimeout(() => location.replace(address), RELEASE_MILLISECONDS);
   }
 
   /** Rodada de medição: espera o show assentar e deixa o resultado na página. */
@@ -372,6 +418,7 @@ export class App {
         sustained: DIAGNOSIS?.stage === 'run' && !fixed ? SUSTAINED_FRAMES : undefined,
       },
     );
+    this.stepScene = scene;
     await scene.load(reportStep);
     this.loaded.set(true);
     const chosen = fixed ? preset! : settings.current();
@@ -412,6 +459,7 @@ export class App {
             mode,
             fixed ? undefined : scene.opening,
             DIAGNOSIS.tag,
+            memoryOf(scene),
           ),
         );
       })
@@ -507,11 +555,14 @@ export class App {
 
   protected syncWithVisibility(): void {
     if (document.hidden) {
+      // Fechar o navegador com a página escondida não é culpa dos gráficos.
+      this.settings.rest();
       this.clock.pause();
       void this.music.suspend();
       return;
     }
     if (this.loaded()) this.clock.resume();
+    this.settings.wake();
     if (this.started()) void this.music.resume();
     void this.keepScreenOn();
   }
