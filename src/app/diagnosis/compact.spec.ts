@@ -64,5 +64,9 @@ describe('formato curto do benchmark', () => {
     expect(letters.startsWith(COMPACT_MARK)).toBe(true);
     const url = new URL(start + letters);
     expect(parseDiagnosis(url.searchParams, url.hash)).toEqual({ stage: 'view', lines: TV });
+    // Um leitor que reescreva o endereço com `%` não muda o texto.
+    const rewritten = `#${encodeURIComponent(letters).replace(/\*/g, '%2A')}`;
+    expect(rewritten).not.toContain('$');
+    expect(parseDiagnosis(url.searchParams, rewritten)).toEqual({ stage: 'view', lines: TV });
   });
 });

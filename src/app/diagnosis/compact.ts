@@ -13,7 +13,7 @@
  * - `$` e dois algarismos em base 16 é um byte do texto em UTF-8, para todo o resto.
  */
 
-/** Marca do começo: nenhum texto escrito aqui tem dois `$` seguidos. */
+/** Marca do começo do endereço: nenhum texto escrito aqui começa com dois `$`. */
 export const COMPACT_MARK = '$$';
 
 /** Os nomes dos trechos, na ordem de `WORDS`: primeiro os de `*`, depois os de `$`. */
@@ -25,7 +25,7 @@ const KEYS = [
 export const WORD_ROOM = KEYS.length;
 const PLAIN = /[0-9a-z+\-./:]/;
 
-/** Os trechos mais repetidos do texto, do mais longo para o mais curto dentro de cada começo. */
+/** Os trechos mais repetidos do texto. A ordem dá o nome de cada um: só se acrescenta no fim. */
 export const WORDS: readonly string[] = [
   '\n',
   ' | q ',
