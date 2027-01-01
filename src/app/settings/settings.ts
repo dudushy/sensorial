@@ -176,7 +176,6 @@ export class Settings {
   private readonly autopilot = Autopilot.startingAt(
     capped(firstGuess(this.device), this.recovery.ceiling),
     this.recovery.ceiling,
-    (this.device.memory ?? Infinity) <= SCARCE_MEMORY,
   );
   private readonly rung = signal<Rung>(this.autopilot.rung);
   readonly mode = signal<Mode>(parseMode(this.read(MODE_KEY)));
@@ -344,7 +343,10 @@ export class Settings {
    * Devolve se mudou; o que a pessoa escolheu continua como está.
    */
   lower(milliseconds: number): boolean {
-    return this.autopilot.lower(milliseconds, this.matters) && this.climbed();
+    // Quem escolheu o 2D à mão já está nele: aí o automático pode deixá-lo mais leve.
+    const solidOnly =
+      (this.device.memory ?? Infinity) <= SCARCE_MEMORY && this.choices().quality !== 'minimal';
+    return this.autopilot.lower(milliseconds, this.matters, solidOnly) && this.climbed();
   }
 
   /** O show andou sem atraso com os ajustes atuais. */

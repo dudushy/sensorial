@@ -47,7 +47,7 @@ const MEDIUM = stages(
 const LOW = stages({ smoothing: 'off' }, { lights: 'off' }, { detail: 'low' });
 /**
  * O 3D leve, com a luz calculada por vértice: em placa de TV, o que pesa é a conta feita em cada
- * pixel quase não custa. Por isso ele recomeça na resolução cheia e com as
+ * pixel, e sem ela o pixel quase não custa. Por isso ele recomeça na resolução cheia e com as
  * bordas lisas, e só cede nitidez depois de ceder o resto. Primeiro vão as malhas finas, que é o
  * que pesa nele: na TV de 1 GB, o show inteiro andava a 23,7 ms com 60 quadros atrasados em 180,
  * e só com a malha leve a 17 ms com 3. Sem as bordas lisas eram 21,4 ms com 41 atrasados, e sem
@@ -170,24 +170,15 @@ export class Autopilot {
   constructor(
     private position: number,
     highest = 0,
-    /**
-     * O 3D nunca vira desenho em 2D sozinho. É para aparelho de pouca memória: o 2D guarda os
-     * recortes em folhas e gasta o triplo da memória de vídeo do 3D leve, e na TV de 1 GB ele
-     * fechou o navegador e, quando rodou, foi mais lento que o 3D leve.
-     */
-    private readonly solidOnly = false,
   ) {
     this.highest = highest;
   }
 
-  /**
-   * `ceiling` é o nível mais pesado que o aparelho pode usar, se houver um. Com `solidOnly`, quem
-   * começa em 3D não desce para o 2D.
-   */
-  static startingAt(quality: Quality, ceiling?: Quality, solidOnly = false): Autopilot {
+  /** `ceiling` é o nível mais pesado que o aparelho pode usar, se houver um. */
+  static startingAt(quality: Quality, ceiling?: Quality): Autopilot {
     const first = (wanted: Quality) =>
       LADDER.findIndex((rung) => rung.quality === wanted && !rung.effects);
-    return new Autopilot(first(quality), ceiling ? first(ceiling) : 0, solidOnly);
+    return new Autopilot(first(quality), ceiling ? first(ceiling) : 0);
   }
 
   /** Tira o teto: a pessoa escolheu um nível acima dele. */
@@ -216,8 +207,13 @@ export class Autopilot {
     return JSON.stringify(rung) !== JSON.stringify(this.rung) && matters(rung);
   }
 
-  /** Cede alguma coisa. Devolve se mudou. */
-  lower(milliseconds: number, matters: Matters): boolean {
+  /**
+   * Cede alguma coisa. Devolve se mudou. Com `solidOnly`, o 3D não vira desenho em 2D, por mais
+   * lento que esteja. É para aparelho de pouca memória: o 2D guarda os recortes em folhas e gasta
+   * o triplo da memória de vídeo do 3D leve, e na TV de 1 GB ele fechou o navegador e, quando
+   * rodou, foi mais lento que o 3D leve.
+   */
+  lower(milliseconds: number, matters: Matters, solidOnly = false): boolean {
     // Muito longe de caber, pula um degrau: são muitos, e cada um custa um teste. Mas nunca o
     // último de um tipo de desenho, que é a última chance dele.
     const last = this.position < FIRST_FLAT ? FIRST_FLAT - 1 : SHARPEST_FLAT;
@@ -235,8 +231,7 @@ export class Autopilot {
     // Só acima deste tempo vale trocar o 3D pelo desenho.
     const costly = next === FIRST_FLAT || next > SHARPEST_FLAT;
     const flatter = this.position < FIRST_FLAT && next >= FIRST_FLAT;
-    const blocked =
-      (costly && milliseconds <= UNWATCHABLE_MILLISECONDS) || (this.solidOnly && flatter);
+    const blocked = (costly && milliseconds <= UNWATCHABLE_MILLISECONDS) || (solidOnly && flatter);
     const { pending } = this;
     // A sequência acaba quando o próximo passo não é de nitidez, ou não vai ser dado.
     if (pending && (!softer || blocked)) {
@@ -258,6 +253,13 @@ export class Autopilot {
     if (this.proven !== undefined && next >= this.proven) {
       // Daqui para baixo já foi testado: não precisa descer mais que isto.
       this.position = this.proven;
+      return true;
+    }
+    const flat = this.proven ?? this.safe;
+    if (solidOnly && flatter && flat !== undefined && flat >= FIRST_FLAT) {
+      // Quem começou no 2D, sem placa de vídeo, e subiu no teste volta ao 2D que coube: lá ele
+      // já rodou. A aprovação pode ter caído no caminho, com a nitidez devolvida.
+      this.position = this.proven = flat;
       return true;
     }
     if (blocked) return false;

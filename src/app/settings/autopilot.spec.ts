@@ -114,13 +114,37 @@ describe('piloto automático', () => {
   });
 
   it('com pouca memória, o 3D não vira 2D nem quando quase para', () => {
-    const pilot = Autopilot.startingAt('low', undefined, true);
-    while (pilot.lower(80, always));
+    const pilot = Autopilot.startingAt('low');
+    while (pilot.lower(80, always, true));
     expect(pilot.rung).toMatchObject({ quality: 'light', effects: { pixels: 'rough' } });
     // Quem já começa no 2D, por não ter placa de vídeo, continua descendo nele.
-    const flat = Autopilot.startingAt('minimal', undefined, true);
-    expect(flat.lower(80, always)).toBe(true);
+    const flat = Autopilot.startingAt('minimal');
+    expect(flat.lower(80, always, true)).toBe(true);
     expect(flat.rung.quality).toBe('minimal');
+  });
+
+  it('com pouca memória, quem começou no 2D e não coube no 3D volta ao 2D aprovado', () => {
+    const pilot = Autopilot.startingAt('minimal');
+    // O teste da abertura aprova o 2D, depois o 2D com todas as poses, e só então tenta o 3D.
+    pilot.approve();
+    expect(pilot.leap(always)).toBe(true);
+    const best = pilot.rung;
+    expect(best.quality).toBe('minimal');
+    pilot.approve();
+    expect(pilot.leap(always)).toBe(true);
+    expect(pilot.rung.quality).toBe('light');
+    while (!pilot.approved && pilot.lower(80, always, true));
+    expect(pilot.rung).toBe(best);
+    expect(pilot.approved).toBe(true);
+  });
+
+  it('com pouca memória, o 2D escolhido à mão ainda fica mais leve', () => {
+    // Todos os degraus em 3D dão a mesma imagem para quem escolheu o 2D: só os de 2D mudam algo.
+    const pilot = Autopilot.startingAt('light');
+    const flat = LADDER.findIndex(({ quality }) => quality === 'minimal');
+    const matters = (rung: Rung) => LADDER.indexOf(rung) > flat;
+    expect(pilot.lower(30, matters)).toBe(true);
+    expect(pilot.rung.quality).toBe('minimal');
   });
 
   it('o 3D leve cede as malhas finas antes das bordas lisas e do holofote', () => {
