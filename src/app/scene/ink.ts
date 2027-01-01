@@ -178,7 +178,8 @@ const penMaterial = (outline: number) =>
         }
         // Longe do corpo também não: nove leituras bem reduzidas cobrem tudo o que as buscas
         // alcançam, e só a faixa em volta do corpo segue adiante.
-        float close = textureLod(uDraft, vAt, uFar).a;
+        // O próprio ponto conta: um pontinho solto pode sumir na versão reduzida.
+        float close = max(body, textureLod(uDraft, vAt, uFar).a);
         ${NEARBY.map((way) => `close = max(close, ${seek(way, outline + RIM, 'uFar')});`).join('\n        ')}
         if (close <= 0.0) {
           gl_FragColor = vec4(0.0);
