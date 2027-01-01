@@ -93,6 +93,7 @@ export const WORDS: readonly string[] = [
   'ultra',
   '+sem-',
   ' | falhou: ',
+  ' | poses ',
 ];
 
 /** Os trechos pela ordem em que são procurados: o mais longo primeiro. */

@@ -178,7 +178,7 @@ export function lineOf(
   tag?: string,
   memory?: StepMemory,
 ): string {
-  const { frame, script, gpu, late, frames, width, height, triangles, drawCalls } = report;
+  const { frame, script, gpu, late, frames, width, height, triangles, drawCalls, poses } = report;
   const parts = [
     `${level}${level === 'auto' ? `=${preset.quality}` : ''}${tag ? `+${tag}` : ''} ${mode === 'baby' ? 'bebe' : 'show'}`,
     `q ${tenth(frame.average)}/${tenth(frame.p99)}/${tenth(frame.max)}`,
@@ -189,6 +189,8 @@ export function lineOf(
     `tri ${Math.round(triangles / 1000)}k`,
     `des ${drawCalls}`,
   ];
+  // No 2D, cada pose nova é um desenho inteiro: muitas durante a medição explicam as travadas.
+  if (preset.quality === 'minimal') parts.push(`poses ${poses}`);
   if (memory) {
     const { targets, shadows, textures, meshes } = memory.parts;
     const megabytes = [targets, shadows, textures, meshes].map(Math.round);

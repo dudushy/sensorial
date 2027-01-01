@@ -24,6 +24,7 @@ const REPORT: ProbeReport = {
   late: 170,
   drawCalls: 41,
   triangles: 123456,
+  poses: 0,
   width: 1920,
   height: 1080,
 };

@@ -20,7 +20,7 @@ const CRISP = 1.12;
 /** O movimento das partes se repete a cada duas batidas. */
 const LOOP_BEATS = 2;
 
-interface Fluidity {
+export interface Fluidity {
   /** Quantas direções o corpo pode olhar. */
   views: number;
   /** Desenhos por volta do movimento. */
@@ -47,11 +47,36 @@ const KEPT = { least: 8, most: 120 };
  * guarda menos desenhos: o movimento repete mais poses, mas o navegador não fecha. Com o teto
  * cheio, o desenho mais leve ocupava mais memória de vídeo que o Médio em 3D (217 MB contra
  * 27 MB no modo bebê, em 720p), justo nos aparelhos que mais precisam dele.
+ *
+ * Guardar menos só funciona se a volta do movimento couber no que é guardado: com 3 desenhos e
+ * uma volta de 8 poses, toda troca de pose era um desenho novo, para sempre, e numa TV de 1 GB
+ * cada um custava de 4 a 12 quadros. Por isso a volta também encolhe (`loop`), a folha tem um
+ * tamanho máximo (`sheet`), que deixa caber mais desenhos no mesmo teto, e entra um desenho novo
+ * por quadro.
  */
 const THRIFT = [
-  { memory: 1, share: 0.25, least: 3 },
-  { memory: 2, share: 0.5, least: 5 },
+  { memory: 1, share: 0.25, least: 3, loop: 4, sheet: 768 },
+  { memory: 2, share: 0.5, least: 5, loop: 6, sheet: 1024 },
 ];
+const thriftOf = (memory?: number) =>
+  THRIFT.find((entry) => memory !== undefined && memory <= entry.memory);
+
+/** As poses do desenho para a fluidez pedida e a memória do aparelho, em GB. */
+export function fluidityOf(fluidity: Graphics['fluidity'], memory?: number): Fluidity {
+  const full = FLUIDITY[fluidity];
+  const thrift = thriftOf(memory);
+  if (!thrift) return full;
+  const { loop } = thrift;
+  return {
+    views: Math.min(full.views, 8),
+    loop: Math.min(full.loop, loop),
+    few: Math.min(full.few, loop),
+    trick: { front: Math.min(full.trick.front, loop * 2), back: Math.min(full.trick.back, loop) },
+    pixels: full.pixels,
+    fresh: 1,
+  };
+}
+
 /** Força do reflexo no chão. */
 const MIRROR = 0.42;
 
@@ -127,6 +152,8 @@ export class Cartoon {
   /** Teto dos desenhos guardados, em pixels, e o mínimo por personagem, para este aparelho. */
   private readonly pixels: number;
   private readonly least: number;
+  /** Maior folha de um personagem neste aparelho. */
+  private readonly largest: number;
   private readonly reflections: number;
 
   constructor(
@@ -137,8 +164,9 @@ export class Cartoon {
     memory?: number,
   ) {
     this.ink = new Ink(renderer, outline);
-    this.fluidity = FLUIDITY[fluidity];
-    const thrift = THRIFT.find((entry) => memory !== undefined && memory <= entry.memory);
+    const thrift = thriftOf(memory);
+    this.fluidity = fluidityOf(fluidity, memory);
+    this.largest = thrift?.sheet ?? SHEETS[SHEETS.length - 1];
     this.pixels = this.fluidity.pixels * (thrift?.share ?? 1);
     this.least = thrift?.least ?? KEPT.least;
     this.ink.frugal = !!thrift;
@@ -158,6 +186,7 @@ export class Cartoon {
     // Miniatura desenhada no próprio tamanho sai com o contorno picotado: ela é feita maior e
     // mostrada pela versão reduzida da folha, que já vem lisa.
     if (size === SHEETS[0]) size = SHRUNK;
+    if (size > this.largest) size = this.largest;
     if (size > puppet.size || size <= puppet.size / 2) puppet.size = size;
     // Encolhido pelo número ou longe, o recorte mostra a folha reduzida: sem as versões
     // menores dela, serrilha e cintila.
