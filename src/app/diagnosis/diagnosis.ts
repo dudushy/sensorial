@@ -30,7 +30,9 @@ const PLAINEST: Effects = { smoothing: 'off', lights: 'off', detail: 'low' };
 
 /**
  * O modo bebê é o padrão do site e o show é o mais pesado: o 2D e o 3D mais simples são medidos
- * nos dois, porque em aparelho fraco o 2D pode travar no script e o 3D não.
+ * nos dois, porque em aparelho fraco o 2D pode travar no script e o 3D não. Os níveis leves dos
+ * dois modos vêm antes dos pesados de qualquer um: um nível pesado pode deixar o aparelho sem
+ * memória, e o que for medido depois dele já não vale.
  */
 export const DIAGNOSIS_STEPS: readonly DiagnosisStep[] = [
   { level: 'auto' },
@@ -40,15 +42,15 @@ export const DIAGNOSIS_STEPS: readonly DiagnosisStep[] = [
   { level: 'light', mode: 'baby', tag: 'leve', effects: PLAINEST },
   { level: 'light', mode: 'baby' },
   { level: 'low', mode: 'baby' },
-  { level: 'medium', mode: 'baby' },
-  { level: 'high', mode: 'baby' },
-  { level: 'ultra', mode: 'baby' },
   // No show, o 2D mais leve vem antes: se o comum derrubar o navegador, este já foi medido.
   { level: 'minimal', mode: 'show', tag: 'leve', effects: LIGHT },
   { level: 'minimal', mode: 'show' },
   { level: 'light', mode: 'show', tag: 'leve', effects: PLAINEST },
   { level: 'light', mode: 'show' },
   { level: 'low', mode: 'show' },
+  { level: 'medium', mode: 'baby' },
+  { level: 'high', mode: 'baby' },
+  { level: 'ultra', mode: 'baby' },
   // Do baixo para o médio entram a cena em HDR com brilho e as sombras: cada um é medido fora.
   { level: 'medium', mode: 'show', tag: 'sem-brilho', effects: { bloom: 'off' } },
   { level: 'medium', mode: 'show', tag: 'sem-sombra', effects: { shadows: 'off' } },
@@ -249,25 +251,55 @@ export function lineOf(
 export const failureLine = ({ level, mode, tag }: DiagnosisStep, reason: string): string =>
   `${level}${tag ? `+${tag}` : ''}${mode ? (mode === 'baby' ? ' bebe' : ' show') : ''} | falhou: ${reason.slice(0, 120)}`;
 
+const CRASHED = 'o navegador fechou nesta etapa';
+const STEP_LINE = /^([a-z]+)(\+[a-z-]+)? (bebe|show) \| (?:q ([\d.]+)\/|falhou: (.*))/;
+
+/** Se o resultado de uma etapa encerra o modo dela: as que faltam dele seriam mais pesadas. */
+const closes = (
+  { level, tag }: Pick<DiagnosisStep, 'level' | 'tag'>,
+  outcome: { milliseconds: number } | 'failed' | 'crashed',
+): boolean => {
+  const heavy = level !== 'auto' && level !== 'minimal' && !tag;
+  // Etapa que fechou o navegador encerra o modo dela, seja qual for o nível.
+  return outcome === 'crashed'
+    ? level !== 'auto'
+    : heavy && (outcome === 'failed' || outcome.milliseconds > TOO_SLOW_MILLISECONDS);
+};
+
+/** Os modos que as etapas já medidas encerraram, lidos das linhas delas. */
+function closedModes(lines: readonly string[]): Set<'baby' | 'show'> {
+  const closed = new Set<'baby' | 'show'>();
+  for (const line of lines) {
+    const found = STEP_LINE.exec(line);
+    if (!found) continue;
+    const [, level, tag, mode, average, reason] = found;
+    const outcome =
+      reason === undefined
+        ? { milliseconds: Number(average) }
+        : reason.startsWith(CRASHED)
+          ? 'crashed'
+          : 'failed';
+    const step = { level: level as DiagnosisStep['level'], tag: tag?.slice(1) };
+    if (closes(step, outcome)) closed.add(mode === 'bebe' ? 'baby' : 'show');
+  }
+  return closed;
+}
+
 /**
  * Para onde ir depois de uma etapa: a próxima. Se um nível em 3D falhou ou passou do limite, os
- * mais pesados do mesmo modo são pulados e a medição segue no outro modo. O automático, o 2D e
- * as variações nunca pulam nada.
+ * mais pesados do mesmo modo são pulados, agora ou quando a vez deles chegar, e a medição segue
+ * com o que resta do outro modo. O automático, o 2D e as variações nunca pulam nada.
  */
 export function nextOf(
   step: number,
   lines: readonly string[],
   outcome: { milliseconds: number } | 'failed' | 'crashed',
 ): string {
-  const { level, mode, tag } = DIAGNOSIS_STEPS[step];
-  const heavy = level !== 'auto' && level !== 'minimal' && !tag;
-  // Etapa que fechou o navegador encerra o modo dela, seja qual for o nível.
-  const gaveUp =
-    outcome === 'crashed'
-      ? level !== 'auto'
-      : heavy && (outcome === 'failed' || outcome.milliseconds > TOO_SLOW_MILLISECONDS);
+  const current = DIAGNOSIS_STEPS[step];
+  const closed = closedModes(lines);
+  if (current.mode && closes(current, outcome)) closed.add(current.mode);
   let next = step + 1;
-  while (gaveUp && next < DIAGNOSIS_STEPS.length && DIAGNOSIS_STEPS[next].mode === mode) next++;
+  while (next < DIAGNOSIS_STEPS.length && closed.has(DIAGNOSIS_STEPS[next].mode!)) next++;
   return addressOf(next < DIAGNOSIS_STEPS.length ? String(next) : 'fim', lines);
 }
 
@@ -499,6 +531,6 @@ export function resumeOf(saved: string | null, now: number, running?: number): s
   if (!step || !Array.isArray(progress.lines) || now - progress.at > STALE_MILLISECONDS) {
     return undefined;
   }
-  const lines = [...progress.lines, failureLine(step, 'o navegador fechou nesta etapa')];
+  const lines = [...progress.lines, failureLine(step, CRASHED)];
   return nextOf(progress.step, lines, 'crashed');
 }

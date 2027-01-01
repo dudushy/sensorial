@@ -730,9 +730,12 @@ export class SceneRenderer implements TrialStage {
     if (this.choreographer.density !== density) this.choreographer.restart(true);
     await this.assemble(this.choreographer.opening, () => undefined);
     this.stage.rehearsing = true;
-    // Os primeiros compilam os materiais e não contam.
+    // Os primeiros compilam os materiais e não contam. Em placa fraca a compilação fica devendo
+    // por centenas de milissegundos: espera a placa terminar, para a dívida não cair na conta
+    // do teste e fazer um nível que cabe parecer lento.
     this.draw();
     this.draw();
+    this.renderer.drain();
     const start = await nextFrame(REHEARSAL.hitch);
     let last = start;
     while (last !== undefined && start !== undefined) {

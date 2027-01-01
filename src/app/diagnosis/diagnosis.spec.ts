@@ -62,14 +62,14 @@ describe('diagnóstico do aparelho', () => {
       'light baby leve',
       'light baby',
       'low baby',
-      'medium baby',
-      'high baby',
-      'ultra baby',
       'minimal show leve',
       'minimal show',
       'light show leve',
       'light show',
       'low show',
+      'medium baby',
+      'high baby',
+      'ultra baby',
       'medium show sem-brilho',
       'medium show sem-sombra',
       'medium show',
@@ -102,19 +102,40 @@ describe('diagnóstico do aparelho', () => {
       expect(parse(nextOf(step, ['a'], { milliseconds: 90 }))).toMatchObject({ step: step + 1 });
     }
     // O automático, o 2D e as variações seguem mesmo falhando.
-    for (const step of [0, 1, 2, 3, 4, 10, 11, 12, 15, 16]) {
+    for (const step of [0, 1, 2, 3, 4, 7, 8, 9, 15, 16]) {
       expect(parse(nextOf(step, ['a'], 'failed'))).toMatchObject({ stage: 'run', step: step + 1 });
     }
-    // O 3D do modo bebê falhou ou quase parou: pula para o show, que começa pelo 2D.
-    expect(parse(nextOf(6, ['a'], 'failed'))).toMatchObject({ step: 10, level: 'minimal' });
-    expect(parse(nextOf(7, ['a'], { milliseconds: 251 }))).toMatchObject({
-      step: 10,
+    // O 3D do modo bebê falhou ou quase parou: segue com o show, que começa pelo 2D.
+    expect(parse(nextOf(6, ['a'], 'failed'))).toMatchObject({ step: 7, level: 'minimal' });
+    expect(parse(nextOf(12, ['a'], { milliseconds: 251 }))).toMatchObject({
+      step: 15,
       mode: 'show',
     });
     // O 3D leve também: se nem ele anda, os de cima não têm como andar.
-    expect(parse(nextOf(5, ['a'], 'failed'))).toMatchObject({ step: 10, level: 'minimal' });
-    // No show, que é o último modo, acaba.
-    expect(parse(nextOf(14, ['a'], 'failed'))).toEqual({ stage: 'done', lines: ['a'] });
+    expect(parse(nextOf(5, ['a'], 'failed'))).toMatchObject({ step: 7, level: 'minimal' });
+    // Os pesados vêm depois dos leves dos dois modos: o que um modo já encerrou, as linhas
+    // lembram quando a vez dos pesados dele chega.
+    const slow = ['low bebe | q 260.5/300/310 | js 3/5/9'];
+    expect(parse(nextOf(11, slow, { milliseconds: 20 }))).toMatchObject({ step: 15, mode: 'show' });
+    const failed = ['light show | falhou: tempo esgotado'];
+    expect(parse(nextOf(10, failed, 'failed'))).toMatchObject({ step: 12, mode: 'baby' });
+    expect(parse(nextOf(14, failed, { milliseconds: 20 }))).toEqual({
+      stage: 'done',
+      lines: failed,
+    });
+    // Variação, 2D e automático lentos ou com falha não encerram nada, nem lidos das linhas.
+    const harmless = [
+      'auto=low bebe | q 300/400/500',
+      'minimal show | falhou: tempo esgotado',
+      'light+leve bebe | q 300/400/500',
+    ];
+    expect(parse(nextOf(11, harmless, { milliseconds: 20 }))).toMatchObject({ step: 12 });
+    expect(parse(nextOf(14, harmless, { milliseconds: 20 }))).toMatchObject({ step: 15 });
+    // No fim do show, que é o último, acaba.
+    expect(parse(nextOf(11, [...slow, 'a'], 'failed'))).toEqual({
+      stage: 'done',
+      lines: [...slow, 'a'],
+    });
     expect(parse(nextOf(17, ['a'], { milliseconds: 300 }))).toEqual({
       stage: 'done',
       lines: ['a'],
@@ -192,21 +213,21 @@ describe('diagnóstico do aparelho', () => {
     expect(resumeOf(JSON.stringify({ step: 99, lines: [], at: now }), now)).toBeUndefined();
     // Medição de outro dia não é retomada.
     expect(resumeOf(saved(10, now - 31 * 60_000), now)).toBeUndefined();
-    // Fechou no 2D do show: anota e termina, porque o resto do show seria mais pesado.
-    const ended = parse(resumeOf(saved(10), now)!);
-    expect(ended).toMatchObject({ stage: 'done' });
+    // Fechou no 2D do show: anota e segue com o bebê, porque o resto do show seria mais pesado.
+    const ended = parse(resumeOf(saved(7), now)!);
+    expect(ended).toMatchObject({ stage: 'run', step: 12, mode: 'baby' });
     expect(ended?.lines).toEqual([
       'auto=low show | q 11',
       'minimal+leve show | falhou: o navegador fechou nesta etapa',
     ]);
     // Fechou no Ultra do bebê: segue para o show.
-    expect(parse(resumeOf(saved(9), now)!)).toMatchObject({ stage: 'run', step: 10 });
-    expect(parse(resumeOf(saved(7), now)!)).toMatchObject({ stage: 'run', step: 10 });
+    expect(parse(resumeOf(saved(14), now)!)).toMatchObject({ stage: 'run', step: 15 });
+    expect(parse(resumeOf(saved(12), now)!)).toMatchObject({ stage: 'run', step: 15 });
     // Fechou no automático: o roteiro continua inteiro.
     expect(parse(resumeOf(saved(0), now)!)).toMatchObject({ stage: 'run', step: 1 });
     // O navegador reabriu sozinho a etapa que o derrubou: é ela, e não outra, que é pulada.
-    expect(parse(resumeOf(saved(9), now, 9)!)).toMatchObject({ stage: 'run', step: 10 });
-    expect(resumeOf(saved(8), now, 9)).toBeUndefined();
+    expect(parse(resumeOf(saved(14), now, 14)!)).toMatchObject({ stage: 'run', step: 15 });
+    expect(resumeOf(saved(13), now, 14)).toBeUndefined();
   });
 
   it('abre o texto com os dados do aparelho', () => {
