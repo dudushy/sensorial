@@ -72,7 +72,9 @@ const VALUE_NAMES: Record<Options[Option], string> = {
   ultra: 'Ultra',
   rough: 'Serrilhado',
 };
-const nameOf = (value: string): string => VALUE_NAMES[value as Options[Option]];
+/** No pixelado, "sim" não diz qual dos dois: o ligado é o de bordas suaves. */
+const nameOf = (value: string, key?: Option): string =>
+  key === 'pixels' && value === 'on' ? 'Suave' : VALUE_NAMES[value as Options[Option]];
 const SECTIONS: { label: string; options: Option[] }[] = [
   {
     label: 'Luz e palco',
@@ -177,11 +179,14 @@ export class SettingsPanel {
       : 'Escolhido por você',
   );
   protected readonly definition = computed(() => this.settings.current().definition);
-  protected readonly definitionStatus = computed(() =>
-    this.definition() === 'auto'
+  protected readonly definitionStatus = computed(() => {
+    // No pixelado, quem decide o tamanho da imagem são os blocos.
+    if (graphicsOf(this.settings.current().quality, this.settings.options()).pixelated)
+      return 'Não vale no pixelado';
+    return this.definition() === 'auto'
       ? `Automático: ${this.settings.current().scale < 1 ? 'reduzida' : 'alta'}`
-      : 'Escolhido por você',
-  );
+      : 'Escolhido por você';
+  });
   protected readonly levels = computed(() => {
     const choices = this.settings.choices(),
       current = this.settings.current();
@@ -222,14 +227,14 @@ export class SettingsPanel {
           // Um nível que aqui não existe conta como ligado.
           const shown = (value: string) => (values.includes(value) ? value : 'on');
           const name = OPTION_NAMES[key];
-          const automatic = nameOf(shown(active[key])).toLowerCase();
+          const automatic = nameOf(shown(active[key]), key).toLowerCase();
           const choice = chosen[key];
           return {
             key,
             name,
             status: choice === undefined ? `Automático: ${automatic}` : 'Escolhido por você',
             value: choice === undefined ? 'auto' : shown(choice),
-            values: values.map((value) => ({ value, label: nameOf(value) })),
+            values: values.map((value) => ({ value, label: nameOf(value, key) })),
           };
         }),
     }));

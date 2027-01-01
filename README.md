@@ -103,7 +103,7 @@ Cada efeito é um ajuste próprio, em três seções do painel. Todos têm **Aut
 | Personagens e materiais | Verniz              | não, sim                                   | 3D      |
 | Personagens e materiais | Contorno            | leve, médio, alto                          | 2D      |
 | Personagens e materiais | Fluidez da animação | leve, médio, alto                          | 2D      |
-| Imagem e lente          | Pixelado            | não, sim, serrilhado                       | 3D leve |
+| Imagem e lente          | Pixelado            | não, suave, serrilhado                     | 3D leve |
 | Imagem e lente          | Bordas lisas        | não, leve, médio, alto (sem HDR: não, sim) | todos   |
 | Imagem e lente          | Lente de cinema     | não, sim                                   | 3D      |
 | Imagem e lente          | Grão de filme       | não, sim                                   | 3D      |

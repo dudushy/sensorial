@@ -1067,9 +1067,13 @@ export class SceneRenderer implements TrialStage {
     // Com a cena em imagem própria, quem encolhe é ela: a tela fica inteira, e o grão, fino.
     const { buffered } = this.pipeline;
     // No pixelado, cada bloco ocupa um quadrado inteiro de pontos da tela, e quem amplia é a
-    // página, sem borrar.
-    const blocks = this.graphics.pixelated ? pixelBlocks(Math.min(width, height) * ratio) : 1;
-    renderer.setPixelRatio(buffered ? ratio : (ratio * this.graphics.scale) / blocks);
+    // página, sem borrar. A conta usa os pontos de verdade do aparelho, sem os tetos acima: com
+    // eles, num celular de densidade 3 os blocos sairiam de tamanhos alternados.
+    const device = this.pixelRatio * this.enlargement;
+    const blocks = this.graphics.pixelated ? pixelBlocks(Math.min(width, height) * device) : 1;
+    renderer.setPixelRatio(
+      buffered ? ratio : blocks > 1 ? device / blocks : ratio * this.graphics.scale,
+    );
     renderer.setSize(width, height);
     const { style } = this.canvas as Partial<HTMLCanvasElement>;
     if (style) style.imageRendering = blocks > 1 ? 'pixelated' : '';
