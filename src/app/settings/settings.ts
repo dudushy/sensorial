@@ -164,6 +164,8 @@ export class Settings {
   private readonly device = readDevice();
   /** TV de pouca memória: a abertura não testa os níveis pesados, e o 2D não é último recurso. */
   private readonly tight = isTight(this.device);
+  /** O aparelho é uma TV. */
+  readonly tv = this.device.tv;
   private readonly keys = this.tight ? TIGHT_GUARD_KEYS : GUARD_KEYS;
   // O benchmark e o roteiro de medição medem o aparelho como ele é, sem teto de fechamento.
   private readonly recovery: Recovery = MEASURING
