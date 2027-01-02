@@ -38,6 +38,7 @@ import { limitHelpers } from './scene/character-model';
 import { FrameProbe } from './scene/probe';
 import { QUALITY_NAMES, SceneRenderer, Tuner } from './scene/scene-renderer';
 import { TRIAL_STEP, parseTrial, planTakes, runTrial, scoreOf } from './scene/trial';
+import { StillVideo } from './screen/still-video';
 import { Preset, renderingOf } from './settings/graphics';
 import { BABY, Settings } from './settings/settings';
 import { PanelData, SettingsPanel } from './settings/settings-panel';
@@ -145,6 +146,7 @@ const IGNORED_KEYS = ['Escape', 'Tab', 'Shift', 'Control', 'Alt', 'Meta'];
 })
 export class App {
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('scene');
+  private readonly still = viewChild<ElementRef<HTMLVideoElement>>('still');
   private readonly settings = inject(Settings);
   protected readonly studio = inject(VideoStudio);
   private readonly drawers = inject(DrawerService);
@@ -171,6 +173,7 @@ export class App {
   private stepScene?: SceneRenderer;
   private recording?: ShyOverlayRef;
   private wakeLock?: WakeLockSentinel;
+  private stillVideo?: StillVideo;
 
   /** O navegador só libera som e tela cheia depois do primeiro toque ou tecla. */
   protected readonly started = signal(false);
@@ -206,6 +209,8 @@ export class App {
   };
   protected readonly canFullscreen = document.fullscreenEnabled;
   protected readonly diagnosis = DIAGNOSIS;
+  /** Na TV, só um vídeo segura o protetor de tela. Fora da medição, para não pesar nela. */
+  protected readonly needsVideo = this.settings.tv && !TRIAL && !DIAGNOSIS;
   protected readonly stepLabel = STEP_LABEL;
 
   constructor() {
@@ -228,6 +233,11 @@ export class App {
       this.timeline.tune(styles, this.clock.seconds);
     });
 
+    // Sem show na tela, não há o que manter aceso: um aviso parado marcaria a TV.
+    effect(() => {
+      if (this.failure()) this.stillVideo?.stop();
+    });
+
     this.studio.framesOnScreen = () => this.scene?.reading.frames;
     effect(() => {
       const busy = this.studio.busy();
@@ -244,6 +254,7 @@ export class App {
       clearTimeout(this.hideTimer);
       void this.music.close();
       void this.wakeLock?.release();
+      this.stillVideo?.stop();
     });
   }
 
@@ -499,6 +510,7 @@ export class App {
     this.showControls();
     // Medindo ou mostrando o diagnóstico, não há show para começar.
     if (TRIAL || DIAGNOSIS) return;
+    this.playStillVideo();
     // Os botões e os painéis têm a própria ação; tocar fora de um painel só o fecha.
     if (event.target instanceof Element && event.target.closest('button, dialog')) return;
     if (this.started()) return;
@@ -567,6 +579,7 @@ export class App {
       this.settings.rest();
       this.clock.pause();
       void this.music.suspend();
+      this.stillVideo?.stop();
       return;
     }
     if (this.loaded()) this.clock.resume();
@@ -603,12 +616,21 @@ export class App {
   }
 
   private async keepScreenOn(): Promise<void> {
+    this.playStillVideo();
     if (!('wakeLock' in navigator) || (this.wakeLock && !this.wakeLock.released)) return;
     try {
       this.wakeLock = await navigator.wakeLock.request('screen');
     } catch {
       // Bateria fraca ou sem permissão: a tela apaga normalmente, e o site segue funcionando.
     }
+  }
+
+  private playStillVideo(): void {
+    const video = this.still()?.nativeElement;
+    // Durante o carregamento a memória da TV está no limite: o vídeo espera o show entrar.
+    if (!video || !this.loaded() || this.failure() || document.hidden) return;
+    this.stillVideo ??= new StillVideo(video);
+    this.stillVideo.play();
   }
 }
 

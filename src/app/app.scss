@@ -19,12 +19,25 @@
   cursor: none;
 }
 
+// A TV só conta o vídeo que ocupa a janela inteira, sem `transform` nem `opacity`.
+.still,
 canvas {
   position: absolute;
   top: 0;
   left: 0;
   width: 100%;
   height: 100%;
+}
+
+.still {
+  object-fit: fill;
+  pointer-events: none;
+}
+
+// Uma fresta preta de um ou dois pontos embaixo: totalmente coberto, o vídeo poderia ser descartado
+// pelo navegador antes de chegar à tela, e a TV não o contaria.
+.over-video {
+  clip-path: inset(0 0 0.2% 0);
 }
 
 .hint {

@@ -1,6 +1,10 @@
 <main>
   <h1 class="visually-hidden">Sensorial</h1>
+  @if (needsVideo) {
+    <video #still class="still" playsinline tabindex="-1" aria-hidden="true"></video>
+  }
   <canvas
+    [class.over-video]="needsVideo"
     #scene
     role="img"
     aria-label="Frutas, legumes, doces, instrumentos e brinquedos sorridentes dançam e dão cambalhotas bem devagar em um fundo preto"
