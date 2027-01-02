@@ -196,10 +196,16 @@ export function buildsApart(): boolean {
   return helpers !== null;
 }
 
+let mostHelpers = 2;
+/** Quantos ajudantes a memória do aparelho permite; zero monta tudo na página. Antes da cena. */
+export function limitHelpers(most: number): void {
+  mostHelpers = most;
+}
+
 function hireHelpers(): Worker[] | null {
-  if (typeof Worker === 'undefined' || typeof document === 'undefined') return null;
+  if (typeof Worker === 'undefined' || typeof document === 'undefined' || !mostHelpers) return null;
   try {
-    const count = (navigator.hardwareConcurrency || 2) >= 4 ? 2 : 1;
+    const count = Math.min(mostHelpers, (navigator.hardwareConcurrency || 2) >= 4 ? 2 : 1);
     const hired = Array.from({ length: count }, () => {
       const helper = new Worker(new URL('./species.worker', import.meta.url), { type: 'module' });
       helper.onmessage = ({ data }: MessageEvent<HelperDelivery>) => {

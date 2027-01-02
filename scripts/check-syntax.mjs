@@ -45,4 +45,10 @@ if (found.size) {
   console.error('Sintaxe nova demais para TVs antigas.');
   process.exit(1);
 }
+// O Chromium 120 (LG webOS 25) pode derrubar a página quando um CSS com `@starting-style`, como o da
+// @shyland-dev/ui, entra com `media="print"` e só depois passa a valer para a tela.
+if (/media="print"/.test(readFileSync(DIRECTORY + 'index.html', 'utf8'))) {
+  console.error('CSS adiado no index.html: mantenha "inlineCritical": false no angular.json.');
+  process.exit(1);
+}
 console.log(`${files.length} arquivos compatíveis com o Chrome 68.`);

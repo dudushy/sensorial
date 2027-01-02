@@ -1,4 +1,4 @@
-import { QUALITIES, Quality } from './graphics';
+import { QUALITIES, Quality, TIGHT_CEILING } from './graphics';
 
 /**
  * Vigia de fechamento. Carregar um nível pesado demais pode fechar o navegador de uma TV ou de
@@ -8,6 +8,14 @@ import { QUALITIES, Quality } from './graphics';
  * navegador fechou com aquele nível na tela, e o aparelho passa a ter um teto abaixo dele.
  */
 export const GUARD_KEYS = { watch: 'sensorial-guard', ceiling: 'sensorial-ceiling' } as const;
+/**
+ * As da TV de pouca memória. São outras porque o que ela guardou antes vale para uma abertura que
+ * gastava o dobro: um teto daquela época a deixaria no último recurso sem precisar.
+ */
+export const TIGHT_GUARD_KEYS = {
+  watch: 'sensorial-guard-tight',
+  ceiling: 'sensorial-ceiling-tight',
+} as const;
 
 /** Tempo no ar, em milissegundos, para um nível deixar de ser suspeito. */
 export const GUARD_MILLISECONDS = 30_000;
@@ -34,6 +42,8 @@ export interface Recovery {
   crashed?: Quality;
   /** O nível mais pesado que este aparelho pode usar; ausente se não há teto. */
   ceiling?: Quality;
+  /** Nem o 3D leve coube: o show abre no pixelado, que é o que menos gasta memória. */
+  sparing?: boolean;
 }
 
 /**
@@ -49,6 +59,23 @@ export function recoveryOf(watch: string | null, ceiling: string | null, now: nu
   if (!crashed) return { ceiling: known };
   const fresh = below(crashed);
   return { crashed, ceiling: known ? lower(known, fresh) : fresh };
+}
+
+/**
+ * O mesmo, para TV de pouca memória. Nela o 2D não serve de último recurso: ele guarda os recortes
+ * em folhas e gasta mais memória que o 3D leve, então depois de um fechamento o site abria de novo
+ * em algo mais pesado e fechava outra vez, para sempre. No lugar dele entra o 3D leve pixelado.
+ */
+export function tightRecoveryOf(
+  watch: string | null,
+  ceiling: string | null,
+  now: number,
+): Recovery {
+  const recovery = recoveryOf(watch, ceiling, now);
+  if (!recovery.ceiling) return recovery;
+  if (recovery.ceiling === 'minimal') return { ...recovery, ceiling: 'light', sparing: true };
+  // Fechou em um nível pesado escolhido à mão: o automático daqui não passa do teto do aparelho.
+  return { ...recovery, ceiling: lower(recovery.ceiling, TIGHT_CEILING) };
 }
 
 /** Diz se `quality` passa do teto. */

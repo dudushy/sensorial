@@ -34,6 +34,7 @@ import {
 } from './diagnosis/diagnosis';
 import { DiagnosisPanel } from './diagnosis/diagnosis-panel';
 import { MusicPlayer } from './music/music-player';
+import { limitHelpers } from './scene/character-model';
 import { FrameProbe } from './scene/probe';
 import { QUALITY_NAMES, SceneRenderer, Tuner } from './scene/scene-renderer';
 import { TRIAL_STEP, parseTrial, planTakes, runTrial, scoreOf } from './scene/trial';
@@ -183,6 +184,9 @@ export class App {
     const { crashed } = this.settings;
     const ceiling = this.settings.ceiling();
     if (!crashed || !ceiling) return '';
+    if (this.settings.sparing) {
+      return 'O site fechou sozinho da última vez. Agora os desenhos aparecem em quadradinhos, que pesam menos.';
+    }
     const fell = `Da última vez o navegador fechou com os gráficos ${QUALITY_NAMES[crashed]}.`;
     return crashed === ceiling
       ? `${fell} Eles já são os mais leves.`
@@ -206,6 +210,7 @@ export class App {
 
   constructor() {
     this.clock.pause();
+    limitHelpers(this.settings.helpers);
     afterNextRender(() => void this.open());
 
     effect(() => {

@@ -8,6 +8,7 @@ import {
   comfortOf,
   firstGuess,
   graphicsOf,
+  isTight,
   renderingOf,
   valuesOf,
 } from './graphics';
@@ -91,6 +92,17 @@ describe('palpite para o teste da abertura', () => {
     ['pouca memória', { memory: 2 }, 'low'],
   ])('%s', (_, changes, quality) => {
     expect(firstGuess({ ...desktop, ...changes })).toBe(quality);
+  });
+
+  it.each<[string, Partial<Device>, boolean]>([
+    ['TV com 1 GB', { tv: true, memory: 1 }, true],
+    ['TV com 2 GB', { tv: true, memory: 2 }, true],
+    ['TV que não conta a memória', { tv: true, memory: undefined }, true],
+    ['TV com 4 GB', { tv: true, memory: 4 }, false],
+    ['Brave, que inventa a memória', { memory: 0.5 }, false],
+    ['celular em que o Brave inventa a memória', { mobile: true, memory: 1 }, false],
+  ])('pouca memória: %s', (_, changes, tight) => {
+    expect(isTight({ ...desktop, ...changes })).toBe(tight);
   });
 
   it('quem reduz movimento recebe mais calma', () => {

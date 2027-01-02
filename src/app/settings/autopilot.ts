@@ -139,6 +139,10 @@ const SHARPEST_FLAT = LADDER.length - 1;
 /** Se perder nitidez não encurtar o quadro pelo menos até esta fração, não valeu a pena. */
 const WORTHWHILE = 0.85;
 
+/** O degrau em que um nível começa. */
+const startOf = (quality: Quality): number =>
+  LADDER.findIndex((rung) => rung.quality === quality && !rung.effects);
+
 /** Diz se um degrau mudaria algo: o que a pessoa escolheu não muda. */
 type Matters = (rung: Rung) => boolean;
 
@@ -176,14 +180,18 @@ export class Autopilot {
 
   /** `ceiling` é o nível mais pesado que o aparelho pode usar, se houver um. */
   static startingAt(quality: Quality, ceiling?: Quality): Autopilot {
-    const first = (wanted: Quality) =>
-      LADDER.findIndex((rung) => rung.quality === wanted && !rung.effects);
-    return new Autopilot(first(quality), ceiling ? first(ceiling) : 0);
+    return new Autopilot(startOf(quality), ceiling ? startOf(ceiling) : 0);
   }
 
-  /** Tira o teto: a pessoa escolheu um nível acima dele. */
-  unbind(): void {
-    this.highest = 0;
+  /** Preso no pixelado, para aparelho em que nem o 3D leve coube na memória. */
+  static sparing(): Autopilot {
+    const position = LADDER.findIndex(({ effects }) => effects === PIXELATED);
+    return new Autopilot(position, position);
+  }
+
+  /** Tira o teto de um fechamento: a pessoa escolheu um nível acima dele. Fica o do aparelho. */
+  unbind(ceiling?: Quality): void {
+    this.highest = ceiling ? startOf(ceiling) : 0;
   }
 
   get rung(): Rung {
