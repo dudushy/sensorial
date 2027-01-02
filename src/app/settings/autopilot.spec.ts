@@ -105,6 +105,22 @@ describe('piloto automático', () => {
     expect(free.rung.quality).toBe('ultra');
   });
 
+  it('poupando memória, abre no pixelado e não sobe dele', () => {
+    const pilot = Autopilot.sparing();
+    expect(pilot.rung.quality).toBe('light');
+    expect(pilot.rung.effects?.pixels).toBe('on');
+    expect(pilot.leap(() => true)).toBe(false);
+  });
+
+  it('tirar o teto de um fechamento não tira o do aparelho', () => {
+    const pilot = Autopilot.startingAt('light', 'light');
+    expect(pilot.leap(() => true)).toBe(false);
+    pilot.unbind('low');
+    expect(pilot.leap(() => true)).toBe(true);
+    expect(pilot.rung.quality).toBe('low');
+    expect(pilot.leap(() => true)).toBe(false);
+  });
+
   it('acima de 28 quadros por segundo, fica no 3D mais simples em vez de virar 2D', () => {
     const pilot = Autopilot.startingAt('ultra');
     for (let milliseconds = 33; pilot.lower(milliseconds, always); milliseconds *= 0.999);

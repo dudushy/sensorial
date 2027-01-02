@@ -34,6 +34,7 @@ import {
 } from './diagnosis/diagnosis';
 import { DiagnosisPanel } from './diagnosis/diagnosis-panel';
 import { MusicPlayer } from './music/music-player';
+import { limitHelpers } from './scene/character-model';
 import { FrameProbe } from './scene/probe';
 import { QUALITY_NAMES, SceneRenderer, Tuner } from './scene/scene-renderer';
 import { TRIAL_STEP, parseTrial, planTakes, runTrial, scoreOf } from './scene/trial';
@@ -184,6 +185,8 @@ export class App {
     const ceiling = this.settings.ceiling();
     if (!crashed || !ceiling) return '';
     const fell = `Da última vez o navegador fechou com os gráficos ${QUALITY_NAMES[crashed]}.`;
+    if (this.settings.sparing)
+      return `${fell} Agora o automático usa o pixelado, que gasta menos memória.`;
     return crashed === ceiling
       ? `${fell} Eles já são os mais leves.`
       : `${fell} Agora o automático vai até os gráficos ${QUALITY_NAMES[ceiling]}.`;
@@ -206,6 +209,7 @@ export class App {
 
   constructor() {
     this.clock.pause();
+    limitHelpers(this.settings.helpers);
     afterNextRender(() => void this.open());
 
     effect(() => {

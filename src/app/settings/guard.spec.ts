@@ -1,4 +1,4 @@
-import { above, capped, markOf, recoveryOf } from './guard';
+import { above, capped, markOf, recoveryOf, tightRecoveryOf } from './guard';
 
 const NOW = 1_000_000;
 /** Anotação de um minuto atrás: de um navegador que fechou. */
@@ -21,6 +21,17 @@ describe('vigia de fechamento', () => {
       crashed: 'minimal',
       ceiling: 'minimal',
     });
+  });
+
+  it('em TV de pouca memória, abaixo do 3D leve vem o pixelado, e nunca o 2D, que gasta mais', () => {
+    const sparing = { ceiling: 'light', sparing: true };
+    expect(tightRecoveryOf(OLD('low'), null, NOW)).toEqual({ crashed: 'low', ceiling: 'light' });
+    expect(tightRecoveryOf(OLD('light'), null, NOW)).toEqual({ crashed: 'light', ...sparing });
+    // O 2D escolhido à mão também fechou, e a visita seguinte continua poupando.
+    expect(tightRecoveryOf(OLD('minimal'), null, NOW)).toEqual({ crashed: 'minimal', ...sparing });
+    expect(tightRecoveryOf(null, 'minimal', NOW)).toEqual(sparing);
+    expect(tightRecoveryOf(OLD('light'), 'minimal', NOW)).toEqual({ crashed: 'light', ...sparing });
+    expect(tightRecoveryOf(null, null, NOW)).toEqual({ ceiling: undefined });
   });
 
   it('um fechamento novo nunca sobe o teto', () => {

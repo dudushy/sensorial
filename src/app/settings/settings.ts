@@ -11,7 +11,9 @@ import {
   QUALITIES,
   Quality,
   comfortOf,
+  TIGHT_CEILING,
   firstGuess,
+  isTight,
   optionsOf,
   readDevice,
   renderingOf,
@@ -23,10 +25,12 @@ import {
   GUARD_KEYS,
   GUARD_MILLISECONDS,
   Recovery,
+  TIGHT_GUARD_KEYS,
   above,
   capped,
   markOf,
   recoveryOf,
+  tightRecoveryOf,
 } from './guard';
 
 /** O do show tem o nome antigo do site, para não perder os ajustes de quem já usava. */
@@ -158,14 +162,28 @@ const MEASURING =
 @Service()
 export class Settings {
   private readonly device = readDevice();
-  // O benchmark e o roteiro de medição medem o aparelho como ele é, sem teto.
+  /** TV de pouca memória: a abertura não testa os níveis pesados, e o 2D não é último recurso. */
+  private readonly tight = isTight(this.device);
+  private readonly keys = this.tight ? TIGHT_GUARD_KEYS : GUARD_KEYS;
+  // O benchmark e o roteiro de medição medem o aparelho como ele é, sem teto de fechamento.
   private readonly recovery: Recovery = MEASURING
     ? {}
-    : recoveryOf(this.read(GUARD_KEYS.watch), this.read(GUARD_KEYS.ceiling), Date.now());
+    : (this.tight ? tightRecoveryOf : recoveryOf)(
+        this.read(this.keys.watch),
+        this.read(this.keys.ceiling),
+        Date.now(),
+      );
   /** O nível que estava na tela quando o navegador fechou, na última visita. */
   readonly crashed = this.recovery.crashed;
   /** O nível mais pesado que o automático usa neste aparelho, depois de um fechamento. */
   readonly ceiling = signal(this.recovery.ceiling);
+  /** Nem o 3D leve coube na memória: o automático abre no pixelado. */
+  readonly sparing = !!this.recovery.sparing;
+  /**
+   * Quantos ajudantes podem montar os personagens fora da página. Cada um carrega o próprio
+   * código e ocupa uns 30 MB, que fazem falta em TV de pouca memória.
+   */
+  readonly helpers = this.sparing ? 0 : this.tight ? 1 : 2;
   private watching = false;
   /** O show já carregou: só daí em diante o tempo no ar conta. */
   private shown = false;
@@ -173,10 +191,7 @@ export class Settings {
   private marked = false;
   private watchTimer?: ReturnType<typeof setTimeout>;
   private beat?: ReturnType<typeof setInterval>;
-  private readonly autopilot = Autopilot.startingAt(
-    capped(firstGuess(this.device), this.recovery.ceiling),
-    this.recovery.ceiling,
-  );
+  private readonly autopilot = this.pilot();
   private readonly rung = signal<Rung>(this.autopilot.rung);
   readonly mode = signal<Mode>(parseMode(this.read(MODE_KEY)));
   private readonly saved = signal<Record<Mode, Choices>>({
@@ -203,8 +218,10 @@ export class Settings {
   constructor() {
     if (this.crashed) {
       try {
-        localStorage.setItem(GUARD_KEYS.ceiling, this.recovery.ceiling!);
-        localStorage.removeItem(GUARD_KEYS.watch);
+        // Guardado como 2D, que é o degrau abaixo do 3D leve: quem lê troca pelo pixelado.
+        const ceiling = this.sparing ? 'minimal' : this.recovery.ceiling!;
+        localStorage.setItem(this.keys.ceiling, ceiling);
+        localStorage.removeItem(this.keys.watch);
       } catch {
         // Sem armazenamento, o teto vale só para esta visita.
       }
@@ -228,6 +245,17 @@ export class Settings {
     });
   }
 
+  /** O automático, com o começo e o teto que este aparelho permite. */
+  private pilot(): Autopilot {
+    const guess = firstGuess(this.device);
+    const { ceiling } = this.recovery;
+    if (!this.tight) return Autopilot.startingAt(capped(guess, ceiling), ceiling);
+    // Sem placa de vídeo não há 3D, nem pixelado: fica o palpite.
+    if (this.sparing && guess !== 'minimal') return Autopilot.sparing();
+    // Começa pelo que menos gasta, e só sobe até onde a memória deixa.
+    return Autopilot.startingAt(capped(guess, 'light'), capped(TIGHT_CEILING, ceiling));
+  }
+
   private change(update: (current: Choices) => Choices): void {
     const mode = this.mode();
     this.saved.update((saved) => ({ ...saved, [mode]: update(saved[mode]) }));
@@ -237,9 +265,9 @@ export class Settings {
     // Quem escolhe um nível acima do teto sabe o que quer: o teto sai, e volta se fechar de novo.
     if (choices.quality && above(choices.quality, this.ceiling())) {
       this.ceiling.set(undefined);
-      this.autopilot.unbind();
+      this.autopilot.unbind(this.tight ? TIGHT_CEILING : undefined);
       try {
-        localStorage.removeItem(GUARD_KEYS.ceiling);
+        localStorage.removeItem(this.keys.ceiling);
       } catch {
         // Sem armazenamento não havia teto guardado.
       }
@@ -277,7 +305,7 @@ export class Settings {
     if (!this.marked) return;
     this.marked = false;
     try {
-      localStorage.removeItem(GUARD_KEYS.watch);
+      localStorage.removeItem(this.keys.watch);
     } catch {
       // Sem armazenamento não há o que apagar.
     }
@@ -290,7 +318,7 @@ export class Settings {
     clearInterval(this.beat);
     const mark = () => {
       try {
-        localStorage.setItem(GUARD_KEYS.watch, markOf(this.current().quality, Date.now()));
+        localStorage.setItem(this.keys.watch, markOf(this.current().quality, Date.now()));
         this.marked = true;
       } catch {
         // Sem armazenamento não há vigia.
@@ -304,7 +332,9 @@ export class Settings {
 
   /** Tira das escolhas guardadas o nível que passa do teto: foi ele, ou um acima, que fechou. */
   private within(choices: Choices): Choices {
-    if (!choices.quality || !above(choices.quality, this.recovery.ceiling)) return choices;
+    // Se nem o 3D leve coube, nenhum nível escolhido à mão cabe, nem o 2D.
+    const fits = !this.sparing && !above(choices.quality ?? 'minimal', this.recovery.ceiling);
+    if (!choices.quality || fits) return choices;
     const { quality: _, ...others } = choices;
     return others;
   }
@@ -345,7 +375,8 @@ export class Settings {
   lower(milliseconds: number): boolean {
     // Quem escolheu o 2D à mão já está nele: aí o automático pode deixá-lo mais leve.
     const solidOnly =
-      (this.device.memory ?? Infinity) <= SCARCE_MEMORY && this.choices().quality !== 'minimal';
+      (this.tight || (this.device.memory ?? Infinity) <= SCARCE_MEMORY) &&
+      this.choices().quality !== 'minimal';
     return this.autopilot.lower(milliseconds, this.matters, solidOnly) && this.climbed();
   }
 

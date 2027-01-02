@@ -149,6 +149,8 @@ O que o site faz para não fechar:
 
 - Entre uma etapa e outra do benchmark, a memória de vídeo é devolvida antes de a página seguinte carregar.
 - No modo bebê, sem objetos em cena, nenhum objeto é montado.
+- Em TV que informa até 2 GB de memória, ou que não informa (`isTight` em `graphics.ts`), o automático começa no 3D leve e só testa até o Baixo. Testar um nível já gasta a memória dele, mesmo que ele não seja escolhido: na simulação em 1920x1080, a abertura do modo bebê levava o navegador de 451 MB no 3D leve para 950 MB no teste do Ultra. Um ajudante só monta os personagens, em vez de dois. A regra é só da TV porque, nos outros aparelhos, o Brave inventa a memória. Quem quiser um nível mais pesado ainda pode escolhê-lo nos ajustes.
+- Nessas TVs, se o navegador fechar até no 3D leve, a visita seguinte abre no pixelado e sem ajudante, e não no 2D, que gasta mais memória que o 3D leve.
 - Em aparelho que informa 1 ou 2 GB de memória, o desenho em 2D guarda menos poses por personagem e usa folhas menores para os objetos (`THRIFT` em `cartoon.ts`).
 - Vigia de fechamento (`settings/guard.ts`): ao começar a desenhar um nível, o site anota qual é, com a hora, e renova a anotação a cada 2 segundos; ela é apagada 30 segundos depois de o show carregar ou quando a página sai de vista. Anotação renovada há menos de 6 segundos é de outra aba aberta, e não de um fechamento. Se a anotação ainda estiver lá na visita seguinte, o navegador fechou com aquele nível: o automático passa a ter um teto um nível abaixo, a escolha manual acima do teto é desfeita e um aviso aparece antes do primeiro toque. Escolher à mão um nível acima do teto tira o teto; se fechar de novo, ele volta.
 

@@ -373,6 +373,24 @@ export function readDevice(): Device {
   return device;
 }
 
+/** Gigabytes até onde uma TV é tratada como de pouca memória. */
+const TIGHT_MEMORY = 2;
+
+/**
+ * TV de pouca memória, ou que não conta quanta tem: o navegador dela fecha a página que passa do
+ * limite. Só a TV entra na regra: nos outros aparelhos o número não é de confiança, porque o Brave
+ * inventa a memória de propósito.
+ */
+export const isTight = ({ tv, memory }: Pick<Device, 'tv' | 'memory'>): boolean =>
+  tv && (memory ?? 0) <= TIGHT_MEMORY;
+
+/**
+ * O nível mais pesado que o automático testa em TV de pouca memória. Testar já custa: na
+ * simulação em 1920x1080, a abertura do modo bebê levava o navegador de 451 MB no 3D leve e no
+ * Baixo para 505 no Médio, 586 no Alto e 950 no Ultra, mesmo que o nível não fosse escolhido.
+ */
+export const TIGHT_CEILING: Quality = 'low';
+
 /** Volume e velocidade para o aparelho. O resto vem da escada do `autopilot.ts`. */
 export const comfortOf = ({ tv, mobile, reducedMotion }: Device) => ({
   // Alto-falante de celular é fraco; o da TV enche a sala.
