@@ -250,8 +250,10 @@ export class Settings {
     const guess = firstGuess(this.device);
     const { ceiling } = this.recovery;
     if (!this.tight) return Autopilot.startingAt(capped(guess, ceiling), ceiling);
-    // Sem placa de vídeo não há 3D, nem pixelado: fica o palpite.
-    if (this.sparing && guess !== 'minimal') return Autopilot.sparing();
+    // Sem placa de vídeo não há 3D, nem pixelado: fica no 2D, sem testar o 3D que já fechou.
+    if (this.sparing) {
+      return guess === 'minimal' ? Autopilot.startingAt(guess, guess) : Autopilot.sparing();
+    }
     // Começa pelo que menos gasta, e só sobe até onde a memória deixa.
     return Autopilot.startingAt(capped(guess, 'light'), capped(TIGHT_CEILING, ceiling));
   }
@@ -332,8 +334,10 @@ export class Settings {
 
   /** Tira das escolhas guardadas o nível que passa do teto: foi ele, ou um acima, que fechou. */
   private within(choices: Choices): Choices {
-    // Se nem o 3D leve coube, nenhum nível escolhido à mão cabe, nem o 2D.
-    const fits = !this.sparing && !above(choices.quality ?? 'minimal', this.recovery.ceiling);
+    // Fechou até no 3D leve: nenhum nível escolhido à mão cabe, nem o 2D. Só na visita logo depois do
+    // fechamento: o que a pessoa escolher daí em diante fica, até fechar de novo.
+    const failed = this.sparing && !!this.crashed;
+    const fits = !failed && !above(choices.quality ?? 'minimal', this.recovery.ceiling);
     if (!choices.quality || fits) return choices;
     const { quality: _, ...others } = choices;
     return others;

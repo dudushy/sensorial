@@ -31,6 +31,7 @@ describe('vigia de fechamento', () => {
     expect(tightRecoveryOf(OLD('minimal'), null, NOW)).toEqual({ crashed: 'minimal', ...sparing });
     expect(tightRecoveryOf(null, 'minimal', NOW)).toEqual(sparing);
     expect(tightRecoveryOf(OLD('light'), 'minimal', NOW)).toEqual({ crashed: 'light', ...sparing });
+    expect(tightRecoveryOf(OLD('ultra'), null, NOW)).toEqual({ crashed: 'ultra', ceiling: 'low' });
     expect(tightRecoveryOf(null, null, NOW)).toEqual({ ceiling: undefined });
   });
 

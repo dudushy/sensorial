@@ -184,9 +184,10 @@ export class App {
     const { crashed } = this.settings;
     const ceiling = this.settings.ceiling();
     if (!crashed || !ceiling) return '';
+    if (this.settings.sparing) {
+      return 'O site fechou sozinho da última vez. Agora os desenhos aparecem em quadradinhos, que pesam menos.';
+    }
     const fell = `Da última vez o navegador fechou com os gráficos ${QUALITY_NAMES[crashed]}.`;
-    if (this.settings.sparing)
-      return `${fell} Agora o automático usa o pixelado, que gasta menos memória.`;
     return crashed === ceiling
       ? `${fell} Eles já são os mais leves.`
       : `${fell} Agora o automático vai até os gráficos ${QUALITY_NAMES[ceiling]}.`;

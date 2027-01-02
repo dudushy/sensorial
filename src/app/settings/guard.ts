@@ -1,4 +1,4 @@
-import { QUALITIES, Quality } from './graphics';
+import { QUALITIES, Quality, TIGHT_CEILING } from './graphics';
 
 /**
  * Vigia de fechamento. Carregar um nível pesado demais pode fechar o navegador de uma TV ou de
@@ -72,9 +72,10 @@ export function tightRecoveryOf(
   now: number,
 ): Recovery {
   const recovery = recoveryOf(watch, ceiling, now);
-  return recovery.ceiling === 'minimal'
-    ? { ...recovery, ceiling: 'light', sparing: true }
-    : recovery;
+  if (!recovery.ceiling) return recovery;
+  if (recovery.ceiling === 'minimal') return { ...recovery, ceiling: 'light', sparing: true };
+  // Fechou em um nível pesado escolhido à mão: o automático daqui não passa do teto do aparelho.
+  return { ...recovery, ceiling: lower(recovery.ceiling, TIGHT_CEILING) };
 }
 
 /** Diz se `quality` passa do teto. */
